@@ -295,3 +295,21 @@ def test_finite_beta_example_plot_summary_with_synthetic_data(tmp_path, monkeypa
     assert pdf.exists()
     assert png.stat().st_size > 10_000
     assert pdf.stat().st_size > 1_000
+
+
+def test_finite_beta_example_finds_a_checkout_named_after_the_repository(tmp_path, monkeypatch) -> None:
+    # `git clone https://github.com/uwplasma/VMEX` creates VMEX/, which a
+    # case-sensitive file system does not match against vmex/.
+    mod = _load_example_module()
+    package = tmp_path / "VMEX" / "vmex"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("MARKER = 'checkout'\n")
+    monkeypatch.setattr(mod, "_REPO_ROOT", tmp_path / "DKX")
+    monkeypatch.setattr(mod.Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("DKX_VMEX_ROOT", raising=False)
+    monkeypatch.delenv("DKX_VMEX_PATH", raising=False)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setitem(sys.modules, "vmex", None)
+    del sys.modules["vmex"]
+
+    assert mod._require_vmex().MARKER == "checkout"
