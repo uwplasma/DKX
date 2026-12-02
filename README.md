@@ -258,22 +258,6 @@ lighter on 3 of the 32 decks it completed ([performance](docs/benchmarks/perform
 On a GPU, keeping only the Legendre blocks the moments need fits 2.53M unknowns in 2.21 GB on
 one RTX A4000.
 
-## HPC and multi-device execution
-
-- **Multi-core CPUs:** DKX configures XLA and BLAS threads automatically from
-  available cores (respecting Slurm and cgroup limits; override with `DKX_CORES`).
-  Expose multiple logical CPU devices for sharded scans with
-  `DKX_CPU_DEVICES=4` (or `XLA_FLAGS="--xla_force_host_platform_device_count=4"`).
-- **Multi-node GPUs (Slurm / NERSC Perlmutter):** `dkx` auto-bootstraps
-  `jax.distributed` when `SLURM_NTASKS > 1` or `JAX_COORDINATOR_ADDRESS` is set
-  (opt out with `DKX_DISTRIBUTED=0`). Launch one rank per GPU:
-
-```bash
-srun -N 2 -n 8 --gpus-per-node=4 --gpu-bind=none \
-  shifter --module=gpu,nccl-cu13-plugin --image=nvcr.io/nvidia/jax:26.10-py3 \
-  dkx run case.toml --out result.nc
-```
-
 ## Learn DKX
 
 The [tutorial track](docs/tutorials/index.md) has eight pages, in Python and on the CLI:

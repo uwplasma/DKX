@@ -130,6 +130,20 @@ uneven batches, JIT and gradients on two forced CPU devices; forced CPU devices
 share one thread pool and demonstrate correctness, not speedup. A single solve
 always runs whole on one device.
 
+### Multi-node HPC execution (Slurm / Perlmutter)
+
+When launched under Slurm (`SLURM_NTASKS > 1`) or with `JAX_COORDINATOR_ADDRESS`
+set, `dkx.initialize_distributed_runtime_from_env()` initializes `jax.distributed`
+automatically (delegating to `solvax.initialize_distributed()` when available;
+opt out with `DKX_DISTRIBUTED=0`). Launch one rank per GPU with the cluster
+NCCL plugin enabled:
+
+```bash
+srun -N 2 -n 8 --gpus-per-node=4 --gpu-bind=none \
+  shifter --module=gpu,nccl-cu13-plugin --image=nvcr.io/nvidia/jax:26.10-py3 \
+  dkx run case.toml --out result.nc
+```
+
 ### Measured gain
 
 Because `vmap` amortizes per-solve dispatch, batching beats a Python loop even
