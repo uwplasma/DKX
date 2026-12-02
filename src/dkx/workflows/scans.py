@@ -567,7 +567,9 @@ def run_er_scan(
             emit(0, f"scan-er: progress {completed}/{len(vals)} {run_dir.name} FAILED: {reason}")
 
     if jobs_val > 1 and len(vals) > 1:
-        with concurrent.futures.ProcessPoolExecutor(max_workers=jobs_val) as pool:
+        # Threads overlap GIL-releasing XLA execution and avoid fork-after-JAX deadlocks
+        # and local-closure pickling failures under spawn.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs_val) as pool:
             payloads = [(v, i) for i, v in enumerate(vals, start=1)]
             futures = {pool.submit(_run_one_parallel, payload): payload[0] for payload in payloads}
             results: list[tuple[Path, Path, float, bool]] = []
