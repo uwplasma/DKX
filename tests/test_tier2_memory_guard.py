@@ -648,3 +648,23 @@ def test_float32_bands_take_over_where_float64_ones_do_not_fit(monkeypatch):
     assert int(result.iterations) <= 1.1 * int(reference.iterations)  # measured 170 against 164
     scale = float(jnp.max(jnp.abs(reference.x)))
     np.testing.assert_allclose(np.asarray(result.x), np.asarray(reference.x), rtol=0, atol=1e-8 * scale)
+
+
+def test_float32_rows_are_inverted_on_an_accelerator_only(monkeypatch):
+    """A triangular solve is latency-bound on a GPU and a stored inverse is one batched product.
+
+    Float32 rows, warm, A/B/A/B: on an RTX A4000 the inverses took the W7-X drifts deck at
+    13x31x40x6 from 3.2 to 1.75 s and a 13x31x40 W7-X PAS deck from 1.9 to 1.5 s; on 16 CPU cores
+    they slowed the 672k-unknown PAS deck from 30.3 to 32.5 s, so the CPU keeps the LU.
+    """
+    op = _small_op()
+    bands = coarse_precond.coarse_preconditioner_band_bytes(op)
+    monkeypatch.setattr("dkx.coarse_precond._coarse_memory_budget", lambda: 0.8 * bands)
+    seen = []
+    real = coarse_precond._factor_coarse_rows
+    monkeypatch.setattr(coarse_precond, "_factor_coarse_rows", lambda *a, **k: (seen.append(k["inverse"]), real(*a, **k))[1])
+    for backend, inverse in (("cpu", False), ("gpu", True)):
+        monkeypatch.setattr(coarse_precond.jax, "default_backend", lambda b=backend: b)
+        with pytest.warns(RuntimeWarning, match="float32"):
+            build_coarse_preconditioner(op)
+        assert seen[-1] is inverse

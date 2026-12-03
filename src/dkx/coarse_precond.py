@@ -1446,11 +1446,12 @@ def build_coarse_preconditioner(
         )  # fmt: skip
         # Explicit inverses on the rows whose blocks are well conditioned, decided in
         # the one elimination.  A traced operator cannot be inspected and keeps the LU.
-        # So do float32 rows: on 16 Perlmutter cores the inverses sped the W7-X drifts
-        # deck up 1.26x (170 -> 135 s) but slowed the 8-iteration 672k PAS deck 7%
-        # (30.3 -> 32.5 s warm), whose build they lengthen more than its applies gain.
+        # So do float32 rows on a CPU: there the inverses sped the W7-X drifts deck up
+        # 1.26x (16 cores, 170 -> 135 s) but slowed the 8-iteration 672k PAS deck 7%
+        # (30.3 -> 32.5 s warm).  On a GPU, where a triangular solve is latency-bound,
+        # they were never slower (A4000: drifts 3.2 -> 1.75 s, PAS 1.9 -> 1.5 s warm).
         traced = any(isinstance(a, jax.core.Tracer) for a in jax.tree_util.tree_leaves(subs))
-        factors = list(factor(inverse=not (traced or f32))[0])
+        factors = list(factor(inverse=not (traced or (f32 and jax.default_backend() == "cpu")))[0])
         upper = (
             _strict_upper_speed_coupling(op, mask) if retain_speed_triangle else None
         )
@@ -1544,8 +1545,8 @@ def build_coarse_preconditioner(
             # ExB blocks the route avoided storing.
             factors = tuple(replace(f, block_fn=None) for f in factors)
             gen = (coef, *gen_data)
-            static = dict(n_xi=n_xi, lengths=tuple(lengths), batch=batch, n_tz=n_tz,
-                          drop_l_coupling=bool(drop_l_coupling))  # fmt: skip
+            static = {"n_xi": n_xi, "lengths": tuple(lengths), "batch": batch, "n_tz": n_tz,
+                      "drop_l_coupling": bool(drop_l_coupling)}  # fmt: skip
 
             def _a_inv(transpose: bool) -> Callable[[jnp.ndarray], jnp.ndarray]:
                 # A plain function whose closure holds the arrays: SOLVAX passes them
