@@ -202,3 +202,44 @@ def test_a_second_solve_on_the_generated_routes_compiles_nothing(monkeypatch, re
         finally:
             logger.removeHandler(handler)
     assert compiled == []
+
+
+def test_the_coarse_guards_count_the_krylov_programs_copy_of_the_factors(monkeypatch):
+    """XLA's own memory analysis of the GCROT program against what the guards charge.
+
+    On an accelerator the reusable route and the speed triangle index their factors
+    inside a loop, and XLA copies them once into the program (an RTX A4000 measured
+    0.94-1.06 times the stored bytes); the dense route reads unstacked rows and makes
+    no copy, and XLA:CPU makes none at all.  The guards charge
+    ``_ACCELERATOR_LOOP_COPIES`` to exactly the first two on an accelerator.
+    """
+    import solvax
+
+    op = _load_op("quick_2species_FPCollisions_noEr")
+    b = op.rhs().reshape(-1)
+
+    def temp(precond) -> float:
+        def run(pc, op, b):
+            return solvax.krylov._gcrot_impl(op.apply, b, precond=pc, m=30, k=10, rtol=1e-8, max_restarts=3).x
+
+        return jax.jit(run).lower(precond, op, b).compile().memory_analysis().temp_size_in_bytes
+
+    unpreconditioned = temp(None)
+    fits, factors_fit = cp._coarse_bands_fit, cp._coarse_factors_fit
+    for route, charged in (("reusable", cp._loop_copies()), ("triangle", cp._loop_copies()), ("dense", 0.0)):
+        monkeypatch.setattr(cp, "_coarse_bands_fit", (lambda op, itemsize=8: False) if route == "reusable" else fits)
+        monkeypatch.setattr(cp, "_coarse_factors_fit", (lambda op: True) if route == "reusable" else factors_fit)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            precond, _ = build_coarse_preconditioner(op, retain_speed_triangle=route == "triangle")
+        packed = solvax._reuse._pack(precond)
+        stored = sum(leaf.nbytes for leaf in packed.leaves if leaf.ndim >= 3)
+        assert temp(packed) - unpreconditioned <= (charged + 0.1) * stored, route
+
+    # The guard charges the copy only on an accelerator.
+    monkeypatch.setattr(cp, "_coarse_factors_fit", factors_fit)
+    need = cp.coarse_preconditioner_factor_bytes(op) * cp._COARSE_RESIDENT_OVERHEAD
+    monkeypatch.setattr(cp, "_coarse_memory_budget", lambda: 1.5 * need)
+    assert cp._coarse_factors_fit(op)
+    monkeypatch.setattr(cp, "_device_memory_stats", lambda: (2.0 * need, 1.5 * need))
+    assert not cp._coarse_factors_fit(op)
