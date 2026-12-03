@@ -72,6 +72,18 @@ def test_run_reports_the_solver_route_and_residual(tmp_path, capsys) -> None:
     assert "block_tridiagonal" in captured
 
 
+def test_the_certificate_states_why_the_route_ran() -> None:
+    """``route_reason`` names the route's actual reason, one clause per differing surface."""
+    import numpy as np
+
+    import dkx
+    from dkx.execution import _route_reason
+
+    cert = dkx.run(dkx.Case.from_file(ANALYTIC_CASE)).certificate()
+    assert cert["route_reason"].startswith("auto: truncated block-Thomas direct solve"), cert["route_reason"]
+    assert _route_reason(["a", "b"], np.asarray([0.2, 0.3])) == "psi_N=0.2: a; psi_N=0.3: b"
+
+
 def test_run_without_out_writes_the_case_output_file(tmp_path, capsys) -> None:
     """Omitting --out saves to the case's [output].file, beside the case file."""
     case = tmp_path / "case.toml"
