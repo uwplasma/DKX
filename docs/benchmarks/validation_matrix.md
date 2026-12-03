@@ -291,7 +291,7 @@ These are not release blockers, and none is claimed:
 - W7-X ambipolar $E_r$ against a reconstructed discharge: no discharge with a
   pinned equilibrium and redistributable profiles is available, so none is claimed
   (the W7-X benchmark against hand-digitized published XICS $E_r$ is qualitative);
-- KNOSOS overlap and low-collisionality trend comparison with MONKES;
+- KNOSOS overlap;
 - production-resolution QI ladders and a true device-resident QI route;
 - single-case multi-device strong scaling;
 - full VMEC-boundary-to-kinetic-transport gradients ({doc}`../tutorials/08_phi1_bootstrap_gradients`).

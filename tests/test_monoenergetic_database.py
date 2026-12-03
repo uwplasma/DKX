@@ -165,6 +165,12 @@ def test_the_pitch_warning_reads_the_magnitude_of_a_signed_nu_star() -> None:
         _warn_if_pitch_underresolved(-0.96, 24)
     with pytest.warns(UserWarning, match="Nxi >= 80"):
         _warn_if_pitch_underresolved(-1.0e-3, 24)
+    # W7-X EIM at nu/v = 1e-5: 140 modes leave D11* 1.9% low; 280 agree with MONKES to 5e-5.
+    with pytest.warns(UserWarning, match="Nxi >= 245"):
+        _warn_if_pitch_underresolved(-6.7e-5, 140)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _warn_if_pitch_underresolved(-6.7e-5, 280)
 
 
 def test_normalization_physics_gates() -> None:
