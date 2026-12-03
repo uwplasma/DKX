@@ -617,7 +617,7 @@ def batched_er_scan(
     differentiable: bool = False,
     max_batch: int | None = None,
     memory_budget_gb: float | None = None,
-    devices: Sequence[Any] | str | None = None,
+    devices: Sequence[Any] | str | None = "auto",
     retain_legendre_tail: bool = False,
     retain_full_state: bool = False,
 ) -> Any:
@@ -643,8 +643,8 @@ def batched_er_scan(
             settings when omitted; a deck defaults to auto and 1e-10.
         differentiable: differentiable implicit solves (for ``jax.grad``).
         max_batch, memory_budget_gb: optional memory-budgeting overrides.
-        devices: None for one device, "auto" for local devices, or a sequence
-            of distinct devices. Forwarded to :func:`dkx.batch.batched_solve`.
+        devices: "auto" (default) for every local device, None for one device,
+            or a sequence of distinct devices. Forwarded to :func:`dkx.batch.batched_solve`.
         retain_full_state: recover all Legendre blocks for full-state residual
             certification/restart; includes the extra cost in chunk sizing.
         retain_legendre_tail: retain the selected-tail relative-L2 upper bound
@@ -690,7 +690,7 @@ def batched_surface_scan(
     differentiable: bool = False,
     max_batch: int | None = None,
     memory_budget_gb: float | None = None,
-    devices: Sequence[Any] | str | None = None,
+    devices: Sequence[Any] | str | None = "auto",
     retain_legendre_tail: bool = False,
     retain_full_state: bool = False,
 ) -> Any:
@@ -709,8 +709,8 @@ def batched_surface_scan(
             (:class:`SolveInputs` / namelist path) built into one per surface.
         solve_method, tol, differentiable: forwarded to the solve.
         max_batch, memory_budget_gb: optional memory-budgeting overrides.
-        devices: None for one device, "auto" for local devices, or a sequence
-            of distinct devices. Forwarded to :func:`dkx.batch.batched_solve`.
+        devices: "auto" (default) for every local device, None for one device,
+            or a sequence of distinct devices. Forwarded to :func:`dkx.batch.batched_solve`.
         retain_full_state: recover all Legendre blocks for full-state residual
             certification/restart; includes the extra cost in chunk sizing.
         retain_legendre_tail: retain the selected-tail relative-L2 upper bound

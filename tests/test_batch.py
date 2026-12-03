@@ -755,9 +755,9 @@ def close(a, b):
     return np.allclose(np.asarray(a), np.asarray(b), rtol=0.0, atol=1e-12)
 
 
-# Default config: single device vs the two-device split.
-single = batch_mod.batched_er_scan(prob, er_values)
-multi = batch_mod.batched_er_scan(prob, er_values, devices="auto")
+# Default config: single device vs the two-device split, which is the default.
+single = batch_mod.batched_er_scan(prob, er_values, devices=None)
+multi = batch_mod.batched_er_scan(prob, er_values)
 assert single.chunk_size == 8 and single.n_chunks == 1
 assert multi.chunk_size == 4 and multi.n_chunks == 1  # proves the split ran
 assert close(single.states, multi.states)
@@ -767,7 +767,7 @@ for key in single.moments:
 
 # Matched chunk width agrees to the last ulp (3.5e-18 on states of 1e-3): the single-device map is
 # one compiled per-operator executable, the sharded one another, and XLA fuses them differently.
-single2 = batch_mod.batched_er_scan(prob, er_values, max_batch=2)
+single2 = batch_mod.batched_er_scan(prob, er_values, max_batch=2, devices=None)
 multi2 = batch_mod.batched_er_scan(prob, er_values, max_batch=2, devices="auto")
 assert multi2.chunk_size == 2 and multi2.n_chunks == 2
 assert close(single2.states, multi2.states)
@@ -778,7 +778,7 @@ for key in single2.moments:
 
 # A batch smaller than the device count degrades to the single-device path.
 one = batch_mod.batched_er_scan(prob, er_values[:1], devices="auto")
-ref = batch_mod.batched_er_scan(prob, er_values[:1])
+ref = batch_mod.batched_er_scan(prob, er_values[:1], devices=None)
 assert one.chunk_size == ref.chunk_size == 1
 assert eq(one.states, ref.states)
 
@@ -821,7 +821,7 @@ roomy = batch_mod.batched_er_scan(prob, er_values, memory_budget_gb=64, devices=
 tight = batch_mod.batched_er_scan(prob, er_values, memory_budget_gb=1e-6, devices="auto")
 assert roomy.chunk_size == 4 and roomy.n_chunks == 1
 assert tight.chunk_size == 1 and tight.n_chunks == 4
-tight_ref = batch_mod.batched_er_scan(prob, er_values, memory_budget_gb=1e-6)
+tight_ref = batch_mod.batched_er_scan(prob, er_values, memory_budget_gb=1e-6, devices=None)
 assert tight.executed_method == tight_ref.executed_method
 assert close(tight.states, tight_ref.states)
 
