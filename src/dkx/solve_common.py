@@ -369,10 +369,12 @@ def _pinned_matvecs(
 # ``adjoint_residual_factor``.
 DEFAULT_ADJOINT_RESIDUAL_FACTOR = 1.0
 
-# Diagnostic backward-error scale; it does not enlarge the acceptance gate.
+# Backward-error scale of :func:`_backward_error_floor`.  Profile, scan, ambipolar
+# and transport-matrix solves accept a residual within it when the requested
+# tolerance is finer.
 _ADJOINT_FLOOR_SLACK = 32.0
 
-# Retain the historical cap for comparable diagnostics, not for admission.
+# Cap of that floor relative to ||b||, so it never admits more than 1e-6.
 _ADJOINT_FLOOR_MAX_RELATIVE = 1e-6
 
 # Rademacher probes used to estimate ``||A||`` for that floor.  Each costs one
