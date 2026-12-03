@@ -725,7 +725,8 @@ def _warn_if_pitch_underresolved(nu_star: float, n_xi: int) -> None:
     against 0.194; 0.194 at ``Nxi = 120``).  The solve converges either way, so
     nothing else flags it.
     """
-    if float(nu_star) <= 1e-2 and int(n_xi) < 80:
+    # nu* carries the sign of iota (and of nu_n on RHSMode 3); the threshold is on |nu*|.
+    if abs(float(nu_star)) <= 1e-2 and int(n_xi) < 80:
         warnings.warn(
             f"nu* = {float(nu_star):.2g} with Nxi = {int(n_xi)}: below nu* = 1e-2 the "
             "monoenergetic D11 needs Nxi >= 80 (17% low at Nxi = 40, nu* = 1e-3 on NCSX).",

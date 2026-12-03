@@ -150,6 +150,23 @@ def test_low_collisionality_with_few_legendre_modes_warns(tmp_path: Path) -> Non
         monoenergetic_database(MONO_DECK, [10.0], [0.0])
 
 
+def test_the_pitch_warning_reads_the_magnitude_of_a_signed_nu_star() -> None:
+    """nu* carries the sign of iota (and of nu_n on RHSMode 3 decks such as W7-X, iota -0.87).
+
+    The shipped W7-X monoenergetic deck at nuPrime = 1 has nu* = -0.96; it is not
+    at low collisionality and must not warn, while nu* = -1e-3 must.
+    """
+    import warnings
+
+    from dkx.monoenergetic import _warn_if_pitch_underresolved
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _warn_if_pitch_underresolved(-0.96, 24)
+    with pytest.warns(UserWarning, match="Nxi >= 80"):
+        _warn_if_pitch_underresolved(-1.0e-3, 24)
+
+
 def test_normalization_physics_gates() -> None:
     """The ICNTS normalization has exact anchors that pin the conversion.
 
