@@ -1375,9 +1375,11 @@ def build_coarse_preconditioner(
             store=jnp.float32 if op.include_phi1 or f32 else None,
         )  # fmt: skip
         # Explicit inverses where the blocks are well conditioned.  A traced
-        # operator cannot be inspected, so it keeps the LU it always had.
+        # operator cannot be inspected, so it keeps the LU it always had, and so do
+        # float32 rows: on the 672k-unknown W7-X PAS deck the inverses took the
+        # build from 12 s to 28 s and saved nothing in the apply.
         traced = any(isinstance(a, jax.core.Tracer) for a in jax.tree_util.tree_leaves(subs))
-        factors, cond = factor(inverse=not traced)
+        factors, cond = factor(inverse=not (traced or f32))
         if not (traced or isinstance(cond, jax.core.Tracer)) and not float(cond) <= _INVERSE_COND_LIMIT:
             factors, _ = factor(inverse=False)
 
