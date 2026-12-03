@@ -554,7 +554,8 @@ def _peak_host_memory_bytes() -> int:
 
 
 def _host_memory_budget_bytes() -> int:
-    """Physical host memory, which the case's fractional budget applies to.
+    """Physical memory of the default device (accelerator pool, else host RAM), which the
+    case's fractional budget applies to.
 
     Physical, not available: this budget picks the solver route, and a route that
     depends on what other processes hold makes the same deck run differently from

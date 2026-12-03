@@ -50,6 +50,7 @@ from dkx.coarse_precond import (
     _coarse_generated_fallback_message,
     _coarse_generated_peak_bytes,
     _coarse_reusable_fallback_message,
+    _available_memory_bytes,
     _host_memory_bytes,
     build_coarse_preconditioner,
     coarse_preconditioner_band_bytes,
@@ -256,6 +257,24 @@ def test_unknown_host_memory_does_not_cost_the_fast_route(monkeypatch):
     """A platform that cannot report its RAM must not be demoted on a guess."""
     monkeypatch.setattr("dkx.coarse_precond._coarse_memory_budget", lambda: None)
     assert _coarse_bands_fit(_small_op())
+
+
+def test_an_accelerator_is_budgeted_against_its_own_memory(monkeypatch):
+    """On a GPU the arrays live in device memory, so the guard reads the device.
+
+    Host RAM on a Perlmutter GPU node is 256 GB against 40 GB per A100: a guard
+    reading the host admits 53 GiB of float64 bands that the card cannot hold.
+    """
+    import dkx.coarse_precond as cp
+
+    class _Card:
+        def memory_stats(self):
+            return {"bytes_limit": 30 * 2**30, "bytes_in_use": 4 * 2**30}
+
+    monkeypatch.setattr(cp.jax, "default_backend", lambda: "gpu")
+    monkeypatch.setattr(cp.jax, "devices", lambda *a: [_Card()])
+    assert _host_memory_bytes() == 30 * 2**30
+    assert _available_memory_bytes() == 26 * 2**30
 
 
 def test_host_memory_is_readable_here():
@@ -533,7 +552,6 @@ def test_the_budget_prefers_available_memory_over_physical_ram(monkeypatch):
     from dkx import batch, execution
 
     assert execution._host_memory_budget_bytes() == 64.0e9
-    monkeypatch.setattr(batch, "_device_memory_bytes", lambda: None)
     monkeypatch.setattr(batch, "_host_memory_bytes", lambda: 64.0e9)  # bound at import
     assert batch.resolve_memory_budget_bytes() == batch._DEFAULT_BUDGET_FRACTION * 64.0e9
 

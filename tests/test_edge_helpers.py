@@ -29,17 +29,19 @@ def _factors(**kw) -> DirectFactors:
 
 
 def test_memory_budget_falls_back_from_device_to_host_to_constant(monkeypatch) -> None:
+    from dkx import coarse_precond as cp
+
     gb = batch._BYTES_PER_GB
     assert batch.resolve_memory_budget_bytes(2.0) == 2.0 * gb
+    monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
     dev = SimpleNamespace(memory_stats=lambda: {"bytes_limit": 8 * gb})
     monkeypatch.setattr(jax, "devices", lambda: [dev])
-    assert batch._device_memory_bytes() == 8 * gb
-    assert batch.resolve_memory_budget_bytes() == batch._DEFAULT_BUDGET_FRACTION * 8 * gb
+    assert cp._device_memory_stats() == (8 * gb, 0.0)
     for stats in ({}, {"bytes_limit": 0}, None):  # a backend without a limit
         monkeypatch.setattr(jax, "devices", lambda s=stats: [SimpleNamespace(memory_stats=lambda: s)])
-        assert batch._device_memory_bytes() is None
+        assert cp._device_memory_stats() is None
     monkeypatch.setattr(jax, "devices", lambda: [SimpleNamespace(memory_stats=lambda: 1 / 0)])
-    assert batch._device_memory_bytes() is None
+    assert cp._device_memory_stats() is None
     monkeypatch.setattr(batch, "_host_memory_bytes", lambda: 4.0 * gb)
     assert batch.resolve_memory_budget_bytes() == batch._DEFAULT_BUDGET_FRACTION * 4.0 * gb
     monkeypatch.setattr(batch, "_host_memory_bytes", lambda: None)

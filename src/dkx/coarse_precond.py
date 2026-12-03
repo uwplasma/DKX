@@ -151,8 +151,28 @@ def coarse_preconditioner_band_bytes(op: KineticOperator) -> float:
     n_s, n_x, n_xi, n_t, n_z = op.f_shape
     return 3.0 * n_s * n_x * n_xi * (n_t * n_z) ** 2 * 8.0
 
+def _device_memory_stats() -> tuple[float, float] | None:
+    """``(limit, in use)`` bytes of the default accelerator, ``None`` on CPU.
+
+    On a GPU the operator, the bands and the Krylov basis live in device memory,
+    so every guard reads the device: a Perlmutter node has 256 GB of host RAM
+    against 40 GB per A100.  ``bytes_limit`` is XLA's pool (75 % of the card by
+    default, ``XLA_PYTHON_CLIENT_MEM_FRACTION`` otherwise).
+    """
+    if jax.default_backend() == "cpu":
+        return None
+    try:
+        stats = jax.devices()[0].memory_stats() or {}
+    except Exception:  # noqa: BLE001 - backends without memory_stats
+        return None
+    limit = stats.get("bytes_limit")
+    return (float(limit), float(stats.get("bytes_in_use", 0))) if limit else None
+
 def _host_memory_bytes() -> float | None:
-    """Physical RAM, or ``None`` when it cannot be read on this platform."""
+    """Physical memory of the default device: the accelerator's pool when there is
+    one (:func:`_device_memory_stats`), else host RAM; ``None`` when unreadable."""
+    if (device := _device_memory_stats()) is not None:
+        return device[0]
     try:
         pages = os.sysconf("SC_PHYS_PAGES")
         return float(pages) * float(os.sysconf("SC_PAGE_SIZE"))
@@ -169,8 +189,10 @@ def _available_memory_bytes() -> float | None:
     for.  Measured, it ran **six hours** with its resident set oscillating between
     3.2 and 8.0 GB and 8.4 of 9.2 GB of swap in use, and produced nothing --- a
     worse outcome than the OOM kill this guard was written to prevent, because a
-    kill at least ends.
+    kill at least ends.  On an accelerator it is the device pool less what is in use.
     """
+    if (device := _device_memory_stats()) is not None:
+        return device[0] - device[1]
     try:  # Linux states it directly, and it is the honest number.
         with open("/proc/meminfo", encoding="ascii") as handle:
             for line in handle:

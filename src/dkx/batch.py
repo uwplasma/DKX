@@ -237,30 +237,16 @@ def solve_footprint_bytes(
     return route_bytes + state_bytes + tail_bytes + _RUNTIME_OVERHEAD_BYTES
 
 
-def _device_memory_bytes() -> float | None:
-    """Device memory limit (bytes) if the backend exposes it, else ``None``."""
-    try:
-        stats = jax.devices()[0].memory_stats()
-    except Exception:  # noqa: BLE001 - backends without memory_stats
-        return None
-    if not stats:
-        return None
-    limit = stats.get("bytes_limit")
-    return float(limit) if limit else None
-
-
 def resolve_memory_budget_bytes(memory_budget_gb: float | None = None) -> float:
     """Resolve the batch memory budget in bytes.
 
     An explicit ``memory_budget_gb`` is taken verbatim; otherwise a fraction
-    (:data:`_DEFAULT_BUDGET_FRACTION`) of the device memory limit is used, then
-    the physical host RAM, then a fixed fallback (:data:`_FALLBACK_BUDGET_GB`).
+    (:data:`_DEFAULT_BUDGET_FRACTION`) of the default device's memory (the
+    accelerator pool, else host RAM), then a fixed fallback (:data:`_FALLBACK_BUDGET_GB`).
     """
     if memory_budget_gb is not None:
         return float(memory_budget_gb) * _BYTES_PER_GB
-    total = _device_memory_bytes()
-    if total is None:
-        total = _host_memory_bytes()
+    total = _host_memory_bytes()
     if total is None:
         total = _FALLBACK_BUDGET_GB * _BYTES_PER_GB
     return _DEFAULT_BUDGET_FRACTION * total
