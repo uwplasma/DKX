@@ -199,3 +199,33 @@ def test_run_rejects_rhsmode1() -> None:
 
     with pytest.raises(NotImplementedError, match="RHSMode"):
         run_transport_matrix(REF / "pas_1species_PAS_noEr_tiny_scheme1.input.namelist", emit=None)
+
+
+def test_residual_at_floor_accepts_rounding_and_rejects_real_error(monkeypatch):
+    import numpy as np
+    from types import SimpleNamespace
+
+    import dkx.solve_common as sc
+
+    monkeypatch.setattr(sc, "_pinned_matvecs", lambda _op: (lambda v: 2.0 * v, None))
+    op = SimpleNamespace(total_size=4)
+    x = np.ones((4, 1))
+    rhs = 2.0 * np.ones((4, 1))
+    assert sc._residual_at_floor(op, x, rhs, np.array([1e-15]))
+    assert not sc._residual_at_floor(op, x, rhs, np.array([1e-3]))
+
+
+def test_a_profile_inside_its_rounding_floor_is_accepted_with_unchanged_moments() -> None:
+    """A tolerance finer than the backward-error floor is unreachable, not a failure.
+
+    The direct solve of this 111-unknown tokamak deck leaves a residual of about
+    7e-18 against a requested 1e-18 relative; main raised on it.
+    """
+    from dkx.run import run_profile
+
+    deck = REF / "output_scheme1_tokamak_1species_tiny.input.namelist"
+    reference = run_profile(deck, tol=1e-10)
+    tight = run_profile(deck, tol=1e-18)
+    assert not tight.solve_result.converged
+    for key in ("particleFlux_vm_psiHat", "heatFlux_vm_psiHat", "FSABFlow"):
+        np.testing.assert_allclose(tight.moments[key], reference.moments[key], rtol=1e-12, atol=0)
