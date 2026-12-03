@@ -92,8 +92,8 @@ $E^* = 0.003$, a finite radial electric field.
 ## Bounce-averaged $1/\nu$ transport
 
 `bounce_averaged_transport(geometry, ...)` evaluates the effective ripple, the geometry
-factor of $1/\nu$ transport (Velasco et al., J. Comput. Phys. 418, 109512, 2020; Nucl.
-Fusion 61, 116059, 2021):
+factor of $1/\nu$ transport (Nemov et al., Phys. Plasmas 6, 4622, 1999; Velasco et al.,
+J. Comput. Phys. 418, 109512, 2020; Nucl. Fusion 61, 116013, 2021):
 
 $$
 \epsilon_{\mathrm{eff}}^{3/2} = \frac{\pi R_0^2}{8\sqrt2\,\langle|\nabla\psi|\rangle^2}\,\Gamma_c,
