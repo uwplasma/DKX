@@ -842,23 +842,24 @@ def _coarse_chain_lengths(rows: tuple[tuple[int, ...], tuple[int, ...]]) -> tupl
 def _factor_coarse_active_chains(gen, *, rows: tuple, n_xi: int, drop_l_coupling: bool):
     """Factor each generated chain through its last non-identity row only.
 
-    One compiled program per layout, with the generator arrays as arguments: run
-    eagerly, each chain's elimination scan closed over freshly built generators and
-    compiled again on every solve (ten compilations and ~60 MB of process memory
-    per solve on a 10-chain deck).
+    One compiled program per chain length, with the generator arrays as arguments:
+    run eagerly, each chain's elimination scan closed over freshly built generators
+    and compiled again on every solve (ten compilations and ~60 MB of process memory
+    per solve on a 10-chain deck).  One call per chain, not one program for all of
+    them, so the working set stays one chain's.
     """
-    lengths = _coarse_chain_lengths(rows)
-    return _factor_chains(gen, n_xi=n_xi, lengths=lengths, drop_l_coupling=drop_l_coupling), lengths
-
-
-@functools.partial(jax.jit, static_argnames=("n_xi", "lengths", "drop_l_coupling"))
-def _factor_chains(gen, *, n_xi, lengths, drop_l_coupling):
     coef, subs, floor, gamma = gen
-    pinned = _coarse_pinned_block_fns(coef, n_xi, subs, floor, gamma, drop_l_coupling)
+    lengths = _coarse_chain_lengths(rows)
     return tuple(
-        replace(block_thomas_factor_fn(block_fn, length, store_offdiagonals=False), block_fn=None)
-        for block_fn, length in zip(pinned, lengths, strict=True)
-    )
+        _factor_chain(coef, sub, floor[b], gamma[b], n_xi=n_xi, length=length, drop_l_coupling=drop_l_coupling)
+        for b, (sub, length) in enumerate(zip(subs, lengths, strict=True))
+    ), lengths
+
+
+@functools.partial(jax.jit, static_argnames=("n_xi", "length", "drop_l_coupling"))
+def _factor_chain(coef, sub, floor, gamma, *, n_xi, length, drop_l_coupling):
+    block_fn = _coarse_subsystem_block_fn(coef, n_xi, sub, drop_l_coupling=drop_l_coupling, floor=floor, gamma=gamma)
+    return replace(block_thomas_factor_fn(block_fn, length, store_offdiagonals=False), block_fn=None)
 
 
 #: Largest 1-norm condition number of a Legendre-row block for which its explicit
