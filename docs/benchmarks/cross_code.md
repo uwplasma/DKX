@@ -28,10 +28,15 @@ devices span the geometry range:
 | --- | --- | --- |
 | DSHAPE (axisymmetric tokamak surface) | YANCC | 0.10% |
 | NCSX | YANCC | 1.66% |
-| W7-X EIM | MONKES database, at its authored $27 \times 55 \times 140$ resolution | 1.79%; converged ladders agree to 7e-4 ({doc}`validation_matrix`) |
+| W7-X EIM | MONKES `add6c3f`, at the same $27 \times 55 \times 140$ resolution | 0.0087% (gate 0.1%) |
 
 All four coefficients pass the 6% acceptance criterion, and $D_{33}^*$ differs
-by at most 0.065%. The threshold covers the measured cross-discretization
+by at most 0.036%. On W7-X, where MONKES reads the same Boozer file and keeps the
+same 78 modes, the two codes agree to 8.7e-5 at $\nu/v = 0.016$ m$^{-1}$, so that
+row carries its own 0.1% gate. MONKES before `a430aec` interpolated $\iota$,
+$B_\theta$ and $B_\zeta$ on the full radial grid of the Boozer file instead of the
+half grid ($\iota = -0.86166$ against $-0.86205$); that version gives a $D_{11}^*$
+1.8% below DKX on the same input. Use MONKES `a430aec` or later for this comparison. The threshold covers the measured cross-discretization
 spread, is fixed by the accepted artifact, and cannot be relaxed to admit a
 later regression.
 

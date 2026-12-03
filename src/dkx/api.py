@@ -518,8 +518,9 @@ def bounce_averaged_transport(
     low-collisionality (``1/nu``-regime) neoclassical radial transport of a flux
     surface -- the effective ripple ``epsilon_eff`` and the trapped-particle
     bounce integrals of the radial magnetic drift -- computed from the ``|B|``
-    Boozer spectrum of ``geometry`` (J. L. Velasco et al., J. Comput. Phys. 418,
-    109512 (2020); Nucl. Fusion 61, 116059 (2021); spectrally-accurate
+    Boozer spectrum of ``geometry`` (V. V. Nemov et al., Phys. Plasmas 6, 4622
+    (1999); J. L. Velasco et al., J. Comput. Phys. 418, 109512 (2020); Nucl.
+    Fusion 61, 116013 (2021); spectrally-accurate
     differentiable bounce points as in arXiv:2412.01724).  Pure JAX, jit/vmap
     safe, and differentiable in the Boozer amplitudes when ``geometry`` is built
     with :meth:`FluxSurfaceGeometry.from_fourier`.  The heavy JAX stack is

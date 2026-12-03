@@ -68,7 +68,7 @@ stay out of the manifest.
 | `sfincs_full_kinetic_tokamak_profile` | `release_ready` | full-FP tokamak profile, DKX against SFINCS, 2.69e-10 | {doc}`sfincs` |
 | `sfincs_full_kinetic_finite_er_tokamak` | `release_ready` | the same at normalized $E_r = -30$, 1.88e-9 | {doc}`sfincs` |
 | `sfincs_full_kinetic_stellarator_profile` | `release_ready` | full-FP W7-X surface, 1.37e-8 | {doc}`sfincs` |
-| `monkes_monoenergetic_overlap` | `release_ready` | DSHAPE, NCSX, W7-X EIM against YANCC and MONKES, within 6% | {doc}`cross_code` |
+| `monkes_monoenergetic_overlap` | `release_ready` | DSHAPE, NCSX, W7-X EIM against YANCC and MONKES, within 6%; W7-X EIM against MONKES within 1e-4 | {doc}`cross_code` |
 | `native_w7x_physical_flux_sfincs` | `release_ready` | native-path W7-X fluxes in physical units against SFINCS | {doc}`cross_code` |
 | `w7x_fixed_field_resolution_referee` | `release_ready` | fixed-field W7-X resolution referee | this page |
 | `w7x_ambipolar_profile_rung_gate` | `release_ready` | five-surface W7-X ambipolar profile, two-rung gate | this page |
@@ -116,8 +116,9 @@ YANCC (0.529) use their own. $D_{11}$ scales as $1/(d\psi/dr)^2$, which is the w
 0.27985, 0.27965 and 0.27983 (spread 7e-4), and $D_{31}^*$ agrees to 5e-4. NTX on the same
 surface matches DKX's $D_{11}$ per unit $\psi^2$ to 4e-4 (`tests/test_physics_limits.py`).
 On an axisymmetric DSHAPE wout DKX and YANCC agree to 0.09%. The W7-X sealed case in
-`independent_cross_code` is re-sealed on the corrected deck at a 3% gate (1.8% measured, the
-pinned table being a coarser MONKES run). `RHSMode = 4/5` runs in SFINCS, but its
+`independent_cross_code` compares against MONKES `add6c3f` at the same $27 \times 55 \times 140$
+grid and agrees to 8.7e-5 under a 0.1% gate; MONKES before `a430aec` read $\iota$, $B_\theta$
+and $B_\zeta$ off the wrong radial grid of the Boozer file and sits 1.8% low in $D_{11}^*$. `RHSMode = 4/5` runs in SFINCS, but its
 adjoint output differs from its own finite-difference check by 0.05% to 66% on W7-X at
 9x25x24x4, so there is no Fortran oracle; DKX has no `RHSMode` 4/5 solver.
 

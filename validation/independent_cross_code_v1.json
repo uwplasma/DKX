@@ -30,7 +30,7 @@
     "scipy": "1.17.1",
     "dkx_commit": "ef58bf99c3042b4e7157096d8925701eea485df1",
     "yancc_commit": "6f399a21ecfcc03008e466bb09811a330321b9be",
-    "monkes_commit": "fb5c302efeb191b9a36818bc4ce337623c865938",
+    "monkes_commit": "add6c3f7f6de01404f29309ad52a19516e420a58",
     "sfincs_commit": "8df5453472e982df0f6ae005243ce38d57a83711"
   },
   "normalization_contract": {
@@ -252,9 +252,7 @@
         "dkx_deck_sha256": "d1de511428f3c37ad69178b52dc9c7cb827303c10d7c5fda17bce086a339848f",
         "external_booz_xform": "YANCC/tests/data/boozmn_wout_w7x_eim.nc",
         "external_booz_xform_sha256": "4b1b08d71fc1a40b3b7116f1779e42bfbeca990e0d0687d9ac0f983a6daacff6",
-        "external_reference_table": "YANCC/tests/data/monkes_Monoenergetic_Database_w7x_eim.dat",
-        "external_reference_table_sha256": "a16f0748c572d6f091af2843219d89119dfa06c74403e950f08cd714c4ebbdd2",
-        "spectrum_derivation": "interpax interpolation at s=0.2, abs(Bmn)>1e-5*B00, booz_xform n sign mapped to the DKX m*theta-NPeriods*n*zeta convention"
+        "spectrum_derivation": "interpax interpolation at s=0.2, abs(Bmn)>1e-5*B00, booz_xform n sign mapped to the DKX m*theta-NPeriods*n*zeta convention; MONKES reads the same boozmn file and truncates at the same 1e-5 B00, so both codes keep the same 78 modes; their amplitudes differ by at most 4.1e-6 T (1.7e-6 B00) because the two codes interpolate between surfaces differently"
       },
       "normalization": {
         "g_hat_T_m": 14.087580278729147,
@@ -270,25 +268,26 @@
       },
       "reference": {
         "code": "MONKES",
-        "reference_table_row_one_based_including_header": 17,
+        "run": "MONKES add6c3f built from source (gfortran 16.2, netcdf-fortran 4.6.4, Apple Accelerate), reading external_booz_xform at s = 0.2 with N_theta = 27, N_zeta = 55, N_xi = 140, nu/v = 1.601328885557698e-2 1/m, E_r = 0. The Boozer reader of MONKES a430aec and later interpolates iota, B_theta and B_zeta on the half grid; MONKES fb5c302 (the earlier reference of this row) did not, gave iota = -0.861655 instead of -0.862053, and on the same input reproduces the earlier table to every printed digit (D11 = 3.95176e-3, 1.79% below DKX).",
         "raw_dkes": {
-          "D11": 0.003951764768928341,
-          "D31": -0.03225198123122337,
-          "D13": 0.03225198123119525,
-          "D33": 37.77081347118479,
-          "D33_spitzer": 41.39411569807503
+          "D11": 0.004022229453414876,
+          "D31": -0.03274460897045258,
+          "D13": 0.03274460897042571,
+          "D33": 37.74441112997069,
+          "D33_spitzer": 41.39193315423358
         },
-        "raw_output_sha256": "8a2c3f3d3b5a3f22954de8e25de5e030ef6a977987631ef9ab867f994ef487f0",
+        "raw_output_sha256": "0dc4b90333074fe4dba09745141b97d36d0aa2874ebddcf2fa422d41eb5fa65e",
         "beidler": {
-          "D11_star": 0.2749289264346969,
-          "D31_star": -0.013115608705983035,
-          "D13_star": 0.0131156087059716,
-          "D33_star": 0.9124681813879468
+          "D11_star": 0.2798312374755174,
+          "D31_star": -0.013315940977638593,
+          "D13_star": 0.013315940977627666,
+          "D33_star": 0.9118784326725795
         },
         "measurement": {
-          "reported_wall_seconds": 4.9852,
-          "reported_cpu_seconds": 178.4657260000004,
-          "hardware": "not_recorded_in_source_table",
+          "wall_seconds": 6.453,
+          "cpu_seconds": 10.99,
+          "process_peak_rss_bytes": 321208320,
+          "hardware": "Apple M3 Max, 14 cores, 36 GiB, shared (load average 30-50)",
           "timing_scope": "provenance_only_not_cross_code_performance_evidence"
         }
       },
@@ -305,17 +304,20 @@
         "measurement": {
           "cold_wall_seconds": 57.29,
           "timing_scope": "one cold process, 4 pinned cores of a shared host (load about 20); provenance only"
-        }
+        },
+        "reproduced_at_dkx_commit": "697e2a7b036ba43337b1433c2f17e3a1105eb8f7",
+        "reproduced_note": "DKX at this commit reproduces the stored D* to 1e-13 relative (D11* 0.2798535056308679)"
       },
       "comparison": {
-        "relative_tolerance": 0.03,
+        "relative_tolerance": 0.001,
         "relative_error": {
-          "D11_star": 0.017912190106759485,
-          "D31_star": 0.01536271531835051,
-          "D13_star": 0.015362715318644965,
-          "D33_star": 0.0006488788641470172
+          "D11_star": 7.957708912689327e-05,
+          "D31_star": 8.704537841410825e-05,
+          "D13_star": 8.7045378652842e-05,
+          "D33_star": 2.5580183261345987e-06
         },
-        "pass": true
+        "pass": true,
+        "tolerance_origin": "matched geometry, equations and resolution: the remaining 8e-5 is the difference of two discretizations at 27 x 55 x 140 (both Fourier collocation in angles and Legendre in pitch); 1e-3 is an order of magnitude above it"
       }
     }
   ],
