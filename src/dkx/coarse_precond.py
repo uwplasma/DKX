@@ -823,29 +823,18 @@ def _factor_coarse_active_chains(pinned, *, rows: tuple):
 #: inverse replaces the LU in the apply.  Inverting loses ``cond * eps`` and the
 #: inverse loses what an LU solve keeps on a near-singular block: the 2-species
 #: magnetic-drift test deck (cond up to 1e16) went from 18 GCROT iterations to
-#: 6000 without converging.  Production decks measure 3e4 or below.
+#: 6000 without converging.  The choice is made per row: the ill-conditioned rows
+#: are the lowest Legendre ones (W7-X PAS, 672,610 unknowns: l = 0 at 6e9, every
+#: other row below 3e6; HSX PAS: l = 0 to 4, up to 2.5e10), so the other rows keep
+#: their inverses and nothing is eliminated twice.
 _INVERSE_COND_LIMIT = 1e7
-
-
-def _explicit_inverse(blocks):
-    """Inverses of a stack of square blocks, from one LU each, and their 1-norm
-    condition numbers.
-
-    The apply runs two sweeps over every Legendre row on each Krylov iteration.
-    A triangular solve is a latency-bound pair of kernels on a GPU, where a stored
-    inverse makes each row one batched product; the LU is spent once, here.
-    """
-    eye = jnp.eye(blocks.shape[-1], dtype=blocks.dtype)
-    inverse = jax.vmap(lambda a: lu_solve(lu_factor(a), eye))(blocks)
-    one_norm = lambda a: jnp.max(jnp.sum(jnp.abs(a), axis=-2), axis=-1)  # noqa: E731
-    return inverse, one_norm(blocks) * one_norm(inverse)
 
 
 def _row_solve(solver: tuple, v, *, transpose: bool):
     """``Delta^-1 v`` (or ``Delta^-T v``) for every active chain of one row.
 
     ``solver`` is ``(inverse,)``, applied as a batched product, or ``(lu, piv)``,
-    the triangular solves of :func:`_explicit_inverse`'s fallback.
+    applied as triangular solves.
     """
     if len(solver) == 1:
         return jax.vmap(lambda b, x: x @ b if transpose else b @ x)(solver[0], v)
@@ -880,10 +869,14 @@ def _factor_coarse_rows(
     One ``lax.scan`` per run of equal ``counts`` (:func:`_row_segments`) eliminates the
     rows, so the program does not grow with ``Nxi``; a run starts from the row above
     it padded with identity solves and zero couplings, which subtract nothing.
-    Returns, per run, the stacked rows ``(delta_inverse, lower, upper)`` with
-    ``inverse`` and ``(delta_lu, delta_piv, lower, upper)`` without, each shaped
-    ``(rows, counts[l], ...)``.  ``store`` keeps the returned blocks at that (lower)
-    precision, the elimination itself staying in float64.
+    Returns, per run, the stacked rows ``(delta, delta_piv, lower, upper, ok)``, each
+    shaped ``(rows, counts[l], ...)`` and ``ok`` shaped ``(rows,)``, and the largest
+    1-norm condition number of a row block.  With ``inverse``, ``delta`` is the
+    explicit inverse on the rows whose blocks are all within
+    :data:`_INVERSE_COND_LIMIT` (``ok``) and the LU on the others, and the Schur
+    update below each row uses the same choice; without it, ``delta`` is the LU and
+    ``ok`` is false.  ``store`` keeps the returned blocks at that (lower) precision,
+    the elimination itself staying in float64.
     """
     order, counts = rows
     take = functools.partial(jnp.take, indices=jnp.asarray(order), axis=0)
@@ -903,19 +896,33 @@ def _factor_coarse_rows(
     def step(nxt, ell, c):
         head = (tuple(a[:c] for a in subs), floor[:c], gamma[:c])
         lower, diag, upper = jax.vmap(row_blocks, in_axes=(0, 0, 0, None))(*head, ell)
-        diag = diag - upper @ _row_solve(nxt[:-2], nxt[-2], transpose=False)
-        if inverse:
-            inv, cond = _explicit_inverse(diag)
-            return (inv, lower, upper), jnp.max(cond)
-        return (*jax.vmap(lu_factor)(diag), lower, upper), jnp.zeros(())
+        mat, piv, below = nxt[0], nxt[1], nxt[2]
+        coupled = jax.lax.cond(
+            nxt[4],
+            lambda: _row_solve((mat,), below, transpose=False),
+            lambda: _row_solve((mat, piv), below, transpose=False),
+        ) if inverse else _row_solve((mat, piv), below, transpose=False)
+        diag = diag - upper @ coupled
+        lu, piv = jax.vmap(lu_factor)(diag)
+        if not inverse:
+            return (lu, piv, lower, upper, jnp.zeros((), bool)), jnp.zeros(())
+        eye = jnp.eye(m, dtype=diag.dtype)
+        inv = jax.vmap(lambda a, q: lu_solve((a, q), eye))(lu, piv)
+        one_norm = lambda a: jnp.max(jnp.sum(jnp.abs(a), axis=-2), axis=-1)  # noqa: E731
+        cond = jnp.max(one_norm(diag) * one_norm(inv))
+        ok = cond <= _INVERSE_COND_LIMIT
+        return (jnp.where(ok, inv, lu), piv, lower, upper, ok), cond
 
     def pad(fac, c):  # no-op rows for the chains that stop at the row below
+        # The identity is its own inverse and its own LU, so it pads either kind of row.
         fac = None if fac is None else tuple(a.astype(low) if a.dtype == store else a for a in fac)
         k = c - (0 if fac is None else fac[0].shape[0])
         eye = jnp.broadcast_to(jnp.eye(m, dtype=low), (k, m, m))
         piv = jnp.broadcast_to(jnp.arange(m, dtype=jnp.int32), (k, m))
-        fill = (eye, *(() if inverse else (piv,)), jnp.zeros_like(eye), jnp.zeros_like(eye))
-        return fill if fac is None else tuple(jnp.concatenate([a, f]) for a, f in zip(fac, fill))
+        fill = (eye, piv, jnp.zeros_like(eye), jnp.zeros_like(eye))
+        if fac is None:
+            return (*fill, jnp.asarray(inverse))
+        return (*(jnp.concatenate([a, f]) for a, f in zip(fac[:4], fill)), fac[4])
 
     fac = None
     runs = _row_segments(counts)
@@ -1007,11 +1014,17 @@ def _apply_dense_coarse_factors(factors, floor, rhs, *, transpose, rows):
 
 
 def _unstack(runs: list) -> tuple:
-    """Per-row ``(solver, lower, upper)`` from the stacked runs, releasing each run once sliced."""
+    """Per-row ``(*solver, lower, upper)`` from the stacked runs of
+    :func:`_factor_coarse_rows`, releasing each run once sliced: ``(inverse,)`` on
+    the rows it inverted, ``(lu, piv)`` on the others."""
     rows: list = []
     for i in range(len(runs)):
         run, runs[i] = runs[i], None
-        rows += [tuple(a[j] for a in run) for j in range(run[0].shape[0])]
+        *arrays, ok = run
+        ok = np.zeros(ok.shape, bool) if isinstance(ok, jax.core.Tracer) else np.asarray(ok)
+        for j in range(arrays[0].shape[0]):
+            mat, piv, lower, upper = (a[j] for a in arrays)
+            rows.append((mat, lower, upper) if ok[j] else (mat, piv, lower, upper))
     return tuple(rows)
 
 
@@ -1431,16 +1444,13 @@ def build_coarse_preconditioner(
             # its Schur complement, and they only precondition: keep them in float32.
             store=jnp.float32 if op.include_phi1 or f32 else None,
         )  # fmt: skip
-        # Explicit inverses where the blocks are well conditioned.  A traced
-        # operator cannot be inspected, so it keeps the LU it always had, and so do
-        # float32 rows: on the 672k-unknown W7-X PAS deck trying the inverses
-        # first took the build from 12 s to 28 s, more than the apply gained.
+        # Explicit inverses on the rows whose blocks are well conditioned, decided in
+        # the one elimination.  A traced operator cannot be inspected and keeps the LU.
+        # So do float32 rows: on 16 Perlmutter cores the inverses sped the W7-X drifts
+        # deck up 1.26x (170 -> 135 s) but slowed the 8-iteration 672k PAS deck 7%
+        # (30.3 -> 32.5 s warm), whose build they lengthen more than its applies gain.
         traced = any(isinstance(a, jax.core.Tracer) for a in jax.tree_util.tree_leaves(subs))
-        factors, cond = factor(inverse=not (traced or f32))
-        if not (traced or isinstance(cond, jax.core.Tracer)) and not float(cond) <= _INVERSE_COND_LIMIT:
-            factors, _ = factor(inverse=False)
-
-        factors = list(factors)
+        factors = list(factor(inverse=not (traced or f32))[0])
         upper = (
             _strict_upper_speed_coupling(op, mask) if retain_speed_triangle else None
         )
@@ -1450,6 +1460,13 @@ def build_coarse_preconditioner(
         sweeps = 0 if retain_speed_triangle is True else int(retain_speed_triangle or 0)
         split = lengths = offsets = None
         if upper is not None and retain_speed_triangle is True:
+            # The speed-triangle apply reads whole chains, so its rows share one kind.
+            if traced:
+                factors = [run[:4] for run in factors]
+            elif all(bool(np.all(np.asarray(run[4]))) for run in factors):
+                factors = [(run[0], run[2], run[3]) for run in factors]
+            else:
+                factors = [run[:4] for run in factor(inverse=False)[0]]
             split, lengths, offsets = _split_factors_by_speed(factors, rows, n_s)  # empties the list
             factors = None
         else:

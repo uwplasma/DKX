@@ -117,17 +117,18 @@ def test_the_dense_route_is_the_reusable_route_to_rounding(name: str, monkeypatc
     dense = _inverses(op, monkeypatch)
     reusable = _inverses(op, monkeypatch, **REUSABLE)
     rng = np.random.default_rng(0)
-    limit = 2e-3 if op.include_phi1 else 1e-10  # the Phi1 dense route stores float32 factors
+    # The Phi1 dense route stores float32 factors.  Otherwise each inverted row loses
+    # cond * eps (cond <= 1e7) where its LU would not, and the loss adds up down the 16-row chain.
+    limit = 2e-3 if op.include_phi1 else 5e-8
     for _ in range(2):
         f = jnp.asarray(rng.standard_normal(op.f_size))
         v = jnp.asarray(rng.standard_normal(op.total_size))
         for got, ref in zip(dense[:2], reusable[:2], strict=True):  # forward, transposed
-            # An explicit inverse loses cond * eps (cond <= 1e7 here), the LU does not.
             assert _relative(got(f), ref(f)) <= limit
         for got, ref in zip(dense[2:], reusable[2:], strict=True):
             out = np.asarray(got(v))
             assert np.all(np.isfinite(out))
-            assert _relative(out, ref(v)) <= max(1e-9, limit)
+            assert _relative(out, ref(v)) <= limit
 
 
 @pytest.mark.parametrize("name", TRUNCATING)
@@ -237,12 +238,29 @@ def test_only_the_active_rows_are_stored(name: str, monkeypatch):
 
     monkeypatch.setattr(cp, "_factor_coarse_rows", factor)
     cp.build_coarse_preconditioner(op)
-    chains, _ = captured[-1]  # the LU rebuild follows an inverse whose blocks are too ill-conditioned
+    chains = [run[:4] for run in captured[-1][0]]  # (delta, pivots, lower, upper) per run
     m = op.n_theta * op.n_zeta
     active = sum(min(max(int(op.n_xi_for_x[b % op.n_x]), 1), op.n_xi) for b in range(op.n_species * op.n_x))
     stored = sum(leaf.nbytes for leaf in jax.tree_util.tree_leaves(chains))
     assert sum(cp._coarse_row_layout(op)[1]) == active
-    assert stored == active * (3 * m * m * 8 + (m * 4 if len(chains[0]) == 4 else 0))  # inverse or LU+pivots, and both bands
+    assert stored == active * (3 * m * m * 8 + m * 4)  # inverse or LU, pivots, and both bands
     rectangular = op.n_species * op.n_x * op.n_xi
     assert (active < rectangular) == (name in TRUNCATING)
     assert stored <= cp.coarse_preconditioner_band_bytes(op) + rectangular * m * 4
+
+
+@pytest.mark.parametrize("name", sorted(DECKS))
+def test_the_rows_are_eliminated_once(name: str, monkeypatch):
+    """Inverses, where the blocks allow them, come from the LU the elimination made.
+
+    Trying the inverses first and eliminating again when they were refused cost the
+    672,610-unknown W7-X PAS deck (condition 4.3e9) a second elimination: 28.4 s of
+    factorization against 11.2 s with the LU alone.
+    """
+    op = DECKS[name]()
+    calls = []
+    real = cp._factor_coarse_rows
+    monkeypatch.setattr(cp, "_factor_coarse_rows", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    cp.build_coarse_preconditioner(op)
+    assert len(calls) == 1
+
