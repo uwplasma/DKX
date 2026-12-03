@@ -240,6 +240,7 @@ def test_the_coarse_guards_count_the_krylov_programs_copy_of_the_factors(monkeyp
     monkeypatch.setattr(cp, "_coarse_factors_fit", factors_fit)
     need = cp.coarse_preconditioner_factor_bytes(op) * cp._COARSE_RESIDENT_OVERHEAD
     monkeypatch.setattr(cp, "_coarse_memory_budget", lambda: 1.5 * need)
+    monkeypatch.setattr(cp, "_device_memory_stats", lambda: None)
     assert cp._coarse_factors_fit(op)
     monkeypatch.setattr(cp, "_device_memory_stats", lambda: (2.0 * need, 1.5 * need))
     assert not cp._coarse_factors_fit(op)
