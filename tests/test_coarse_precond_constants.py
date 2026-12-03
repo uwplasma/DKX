@@ -163,3 +163,42 @@ def test_solves_on_the_reusable_route_release_their_factors():
 
     first = live_bytes_after_solve()
     assert live_bytes_after_solve() <= first
+
+
+@pytest.mark.parametrize("reusable", [True, False], ids=["reusable", "generated"])
+def test_a_second_solve_on_the_generated_routes_compiles_nothing(monkeypatch, reusable):
+    """Both bands-do-not-fit routes compile once per layout, not once per solve.
+
+    The reusable route's chain eliminations ran as eager scans over freshly built
+    generators, and its layout reached SOLVAX's compile key as a new dict each time;
+    the generated route built a new ``jax.jit`` per solve.  Every later solve then
+    compiled again (11 programs, +60 MB of process memory and about 4 s per solve on
+    this deck; the generated route spent 21-26 s of its 22-27 s compiling).
+    """
+    import logging
+
+    from dkx.solve import solve
+
+    monkeypatch.setattr(cp, "_coarse_bands_fit", lambda op, itemsize=8: False)
+    monkeypatch.setattr(cp, "_coarse_factors_fit", lambda op: reusable)
+    op = _load_op("quick_2species_FPCollisions_noEr")
+    compiled = []
+
+    class Count(logging.Handler):
+        def emit(self, record):
+            if record.getMessage().startswith("Compiling"):
+                compiled.append(record.getMessage().split(" ")[1])
+
+    handler = Count()
+    logger = logging.getLogger("jax")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        solve(op, op.rhs(), method="gmres", preconditioner="coarse", tol=1e-8)
+        rhs = 1.1 * op.rhs()
+        logger.addHandler(handler)
+        try:
+            with jax.log_compiles():
+                solve(op, rhs, method="gmres", preconditioner="coarse", tol=1e-8)
+        finally:
+            logger.removeHandler(handler)
+    assert compiled == []
