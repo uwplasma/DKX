@@ -35,6 +35,7 @@ not the constants.
 
 from __future__ import annotations
 
+import re
 import warnings
 from dataclasses import replace
 from pathlib import Path
@@ -588,8 +589,19 @@ def test_the_42gb_bands_are_refused_on_a_62gb_box(monkeypatch):
 
 
 def test_float32_bands_take_over_where_float64_ones_do_not_fit(monkeypatch):
-    """Between the two band sizes the factors are stored in float32 and still converge."""
-    op = _load_op("quick_2species_FPCollisions_noEr")
+    """Between the two band sizes the factors are stored in float32 and keep float64's iterations.
+
+    The elimination runs in float64 and only the stored rows are rounded, the
+    storage-only reduced precision of Anzt et al., Concurrency Computat. Pract.
+    Exper. 31, e4460 (2019).  This deck is chosen because Nx = 16 makes its
+    electron speed chains ill-conditioned: rounding each row before the Schur
+    update instead took 232 iterations here against float64's 164.
+    """
+    text = (REF / "multispecies_HSX_FPCollisions_DKESTrajectories.input.namelist").read_text()
+    for key, value in (("Ntheta", 5), ("Nzeta", 5), ("Nxi", 8), ("Nx", 16)):
+        text, count = re.subn(rf"(?m)^(\s*{key}\s*=\s*)\S+", rf"\g<1>{value}", text)
+        assert count == 1, key
+    op = KineticOperator.from_namelist(parse_sfincs_input_text(text))
     rhs = op.rhs()
     reference = solve(op, rhs, method="gmres", preconditioner="coarse", tol=1e-10, emit=None)
     bands = coarse_precond.coarse_preconditioner_band_bytes(op)
@@ -599,7 +611,6 @@ def test_float32_bands_take_over_where_float64_ones_do_not_fit(monkeypatch):
     with pytest.warns(RuntimeWarning, match="float32"):
         result = solve(op, rhs, method="gmres", preconditioner="coarse", tol=1e-10, emit=None)
     assert result.converged
-    # Measured 90 against 102 iterations here; within one iteration on larger decks.
-    assert int(result.iterations) <= 1.25 * int(reference.iterations)
+    assert int(result.iterations) <= 1.1 * int(reference.iterations)  # measured 170 against 164
     scale = float(jnp.max(jnp.abs(reference.x)))
     np.testing.assert_allclose(np.asarray(result.x), np.asarray(reference.x), rtol=0, atol=1e-8 * scale)

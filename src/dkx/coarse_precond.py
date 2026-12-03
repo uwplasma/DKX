@@ -829,11 +829,11 @@ def _row_segments(counts: tuple[int, ...]) -> tuple[tuple[int, int, int], ...]:
 
 
 @functools.partial(
-    jax.jit, static_argnames=("n_xi", "rows", "drop_l_coupling", "inverse", "store", "f32")
+    jax.jit, static_argnames=("n_xi", "rows", "drop_l_coupling", "inverse", "store")
 )
 def _factor_coarse_rows(
     coef, subs, floor, gamma, *, n_xi: int, rows: tuple, drop_l_coupling: bool,
-    inverse: bool = False, store=None, f32: bool = False,
+    inverse: bool = False, store=None,
 ):  # fmt: skip
     """Block-Thomas elimination of every active row, one Legendre row at a time.
 
@@ -853,7 +853,6 @@ def _factor_coarse_rows(
     ``inverse`` and ``(delta_lu, delta_piv, lower, upper)`` without, each shaped
     ``(rows, counts[l], ...)``.  ``store`` keeps the returned blocks at that (lower)
     precision, the elimination itself staying in float64.
-    With f32, form the pins and Schur update before rounding each row for factorization.
     """
     order, counts = rows
     take = functools.partial(jnp.take, indices=jnp.asarray(order), axis=0)
@@ -868,13 +867,12 @@ def _factor_coarse_rows(
     block = jax.eval_shape(
         row_blocks, tuple(a[0] for a in subs), floor[0], gamma[0], jnp.zeros((), jnp.int32)
     )[1]
-    m, low = block.shape[-1], jnp.float32 if f32 else block.dtype
+    m, low = block.shape[-1], block.dtype
 
     def step(nxt, ell, c):
         head = (tuple(a[:c] for a in subs), floor[:c], gamma[:c])
         lower, diag, upper = jax.vmap(row_blocks, in_axes=(0, 0, 0, None))(*head, ell)
         diag = diag - upper @ _row_solve(nxt[:-2], nxt[-2], transpose=False)
-        diag, lower, upper = (a.astype(low) for a in (diag, lower, upper))
         if inverse:
             inv, cond = _explicit_inverse(diag)
             return (inv, lower, upper), jnp.max(cond)
@@ -1355,9 +1353,10 @@ def build_coarse_preconditioner(
     factors = None  # the one-shot checkpointed route keeps none
 
     dense = _coarse_bands_fit(op)
-    # Float32 bands where float64 ones do not fit: half the storage, and on the decks
-    # measured (5k-126k unknowns, PAS, FP, Er, drifts) within one GCROT iteration of
-    # float64.  The pins are formed in float64 before each row is rounded.
+    # Where float64 bands do not fit but float32 ones do, keep the bands and store
+    # them in float32, as the Phi1 border does: the elimination runs in float64 and
+    # only the kept rows are rounded, which keeps float64's iteration count.
+    # Rounding before the Schur update instead lost the HSX Nx = 16 chains.
     f32 = not dense and not retain_speed_triangle and _coarse_bands_fit(op, itemsize=4)
     if f32:
         warnings.warn(
@@ -1373,13 +1372,12 @@ def build_coarse_preconditioner(
             drop_l_coupling=bool(drop_l_coupling),
             # A Phi1 border needs the factors applied ``p ~ Ntheta Nzeta`` times to build
             # its Schur complement, and they only precondition: keep them in float32.
-            store=jnp.float32 if op.include_phi1 else None, f32=f32,
+            store=jnp.float32 if op.include_phi1 or f32 else None,
         )  # fmt: skip
         # Explicit inverses where the blocks are well conditioned.  A traced
-        # operator cannot be inspected, so it keeps the LU it always had, and so
-        # do float32 rows, whose inverse would carry cond * 6e-8 of error.
+        # operator cannot be inspected, so it keeps the LU it always had.
         traced = any(isinstance(a, jax.core.Tracer) for a in jax.tree_util.tree_leaves(subs))
-        factors, cond = factor(inverse=not (traced or f32))
+        factors, cond = factor(inverse=not traced)
         if not (traced or isinstance(cond, jax.core.Tracer)) and not float(cond) <= _INVERSE_COND_LIMIT:
             factors, _ = factor(inverse=False)
 
