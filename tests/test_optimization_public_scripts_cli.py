@@ -15,7 +15,7 @@ def _local_vmex_root() -> Path | None:
     env_root = os.environ.get("DKX_VMEX_ROOT")
     candidates = [
         Path(env_root).expanduser() if env_root else None,
-        Path("../vmex"),
+        Path("../VMEX"),
         Path("../vmex"),
     ]
     for candidate in candidates:
