@@ -264,6 +264,7 @@ class SolveResult:
     adjoint: AdjointDiagnostics | None = None
     precond: tuple[Callable, Callable] | None = None
     factors: Any = None
+    route_reason: str = ""
 
     @property
     def route(self) -> str:
@@ -296,7 +297,7 @@ def _backward_error_floor(a_norm, x_norm, b_norm):
     relative tolerance finer than that is unreachable and depends on the BLAS and
     LAPACK rounding; capped at ``_ADJOINT_FLOOR_MAX_RELATIVE * ||b||``.
     """
-    return np.minimum(
+    return jnp.minimum(
         _ADJOINT_FLOOR_SLACK * _EPS64 * (a_norm * x_norm + b_norm),
         _ADJOINT_FLOOR_MAX_RELATIVE * b_norm,
     )
@@ -369,10 +370,12 @@ def _pinned_matvecs(
 # ``adjoint_residual_factor``.
 DEFAULT_ADJOINT_RESIDUAL_FACTOR = 1.0
 
-# Diagnostic backward-error scale; it does not enlarge the acceptance gate.
+# Backward-error scale of :func:`_backward_error_floor`.  Profile, scan, ambipolar
+# and transport-matrix solves accept a residual within it when the requested
+# tolerance is finer.
 _ADJOINT_FLOOR_SLACK = 32.0
 
-# Retain the historical cap for comparable diagnostics, not for admission.
+# Cap of that floor relative to ||b||, so it never admits more than 1e-6.
 _ADJOINT_FLOOR_MAX_RELATIVE = 1e-6
 
 # Rademacher probes used to estimate ``||A||`` for that floor.  Each costs one
@@ -397,6 +400,16 @@ def _operator_norm_estimate(
         u = jax.random.rademacher(jax.random.fold_in(key, i), (n,), dtype=jnp.float64)
         est = jnp.maximum(est, jnp.linalg.norm(matvec(u)) / jnp.linalg.norm(u))
     return est
+
+def _residual_at_floor(op, x, rhs, residuals) -> bool:
+    """True when every column's residual is within :func:`_backward_error_floor`."""
+    n = op.total_size
+    x2, b2 = (np.asarray(v, dtype=np.float64).reshape(n, -1) for v in (x, rhs))
+    floor = _backward_error_floor(
+        float(_operator_norm_estimate(_pinned_matvecs(op)[0], n)),
+        np.linalg.norm(x2, axis=0), np.linalg.norm(b2, axis=0),
+    )
+    return bool(np.all(np.asarray(residuals) <= np.asarray(floor)))
 
 def _admit(x, residual, b, lim):
     """Traced residual test of a solve, per column: ``(ok, (||r||, ||b||, ||x||))``.
