@@ -268,6 +268,18 @@ def test_apply_runtime_env_defaults_disables_preallocation_by_default(monkeypatc
     assert os.environ["XLA_PYTHON_CLIENT_PREALLOCATE"] == "false"
 
 
+def test_apply_runtime_env_defaults_lets_xla_use_most_of_the_card(monkeypatch) -> None:
+    """With preallocation off the fraction is a ceiling, not a reservation.  At JAX's 0.75
+    the 1.52M-unknown W7-X drifts deck failed with an out-of-memory error on a 40 GB A100
+    and ran at 0.9."""
+    monkeypatch.delenv("XLA_PYTHON_CLIENT_MEM_FRACTION", raising=False)
+    cli._apply_runtime_env_defaults()
+    assert os.environ["XLA_PYTHON_CLIENT_MEM_FRACTION"] == "0.9"
+    monkeypatch.setenv("XLA_PYTHON_CLIENT_MEM_FRACTION", "0.5")
+    cli._apply_runtime_env_defaults()
+    assert os.environ["XLA_PYTHON_CLIENT_MEM_FRACTION"] == "0.5"
+
+
 def test_apply_runtime_env_defaults_respects_existing_preallocation(monkeypatch) -> None:
     monkeypatch.setenv("XLA_PYTHON_CLIENT_PREALLOCATE", "true")
     cli._apply_runtime_env_defaults()
