@@ -121,3 +121,30 @@ def test_the_rebuilt_generator_produces_identical_blocks():
         strict=True,
     ):
         assert jnp.array_equal(expected, actual)
+
+
+@pytest.mark.usefixtures("reusable_route")
+def test_solves_on_the_reusable_route_release_their_factors():
+    """Each solve's factors are freed with its result.
+
+    Handed to the Krylov solve as a ``functools.partial``, the factors were baked into
+    its compiled program as constants and kept alive by the compilation cache: an
+    E_r scan grew by one set of factors per point (3.4 GB each at 506,010 unknowns),
+    and on a GPU the program held a second copy of them.
+    """
+    import gc
+
+    from dkx.solve import solve
+
+    op = _load_op("quick_2species_FPCollisions_noEr")
+    rhs = op.rhs()
+
+    def live_bytes_after_solve() -> int:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            solve(op, rhs, method="gmres", preconditioner="coarse", tol=1e-8)
+        gc.collect()
+        return sum(a.nbytes for a in jax.live_arrays())
+
+    first = live_bytes_after_solve()
+    assert live_bytes_after_solve() <= first

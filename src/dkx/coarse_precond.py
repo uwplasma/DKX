@@ -1284,6 +1284,32 @@ def _strict_upper_speed_coupling(op: KineticOperator, mask: jnp.ndarray):
     return strictly_upper * mask.T[None, :, :, None]
 
 
+@functools.partial(
+    jax.jit, static_argnames=("transpose", "n_xi", "lengths", "batch", "n_tz", "drop_l_coupling")
+)
+def _apply_reusable_coarse_factors(facs, gen, v, *, transpose, n_xi, lengths, batch, n_tz, drop_l_coupling):
+    """Both substitution sweeps of the reusable route, its off-diagonal blocks regenerated.
+
+    The factors and the arrays the generators rebuild blocks from are arguments, never
+    closed over: a concrete leaf reached from inside a lowering is a compile-time
+    constant of it, and XLA holds a second copy.  Closing over the generator brought
+    the unstored bands back as constants: "15.52GB total", OOM-killed at 640 s, on
+    filteredW7XNetCDF_2species_magneticDrifts_noEr (tests/test_coarse_precond_constants.py).
+    Serial over the 5-10 subsystems for the reason given in
+    :func:`build_coarse_preconditioner`.
+    """
+    coef_t, subs_t, floor_t, gamma_t = gen
+    block_fns = _coarse_pinned_block_fns(coef_t, n_xi, subs_t, floor_t, gamma_t, drop_l_coupling)
+    g = v.reshape(batch, n_xi, n_tz)
+    low = facs[0].delta_lu.dtype
+    out = (g.astype(low) / (1.0 + floor_t).astype(low)[:, None, None]).astype(g.dtype)
+    for b, (fac, block_fn, length) in enumerate(zip(facs, block_fns, lengths, strict=True)):
+        out = out.at[b, :length].set(
+            block_thomas_solve(replace(fac, block_fn=block_fn), g[b, :length], transpose=transpose)
+        )
+    return out.reshape(v.shape)
+
+
 def build_coarse_preconditioner(
     op: KineticOperator, *, drop_l_coupling: bool = False,
     retain_speed_triangle: bool | int = False,
@@ -1496,42 +1522,24 @@ def build_coarse_preconditioner(
                 pinned, rows=rows
             )
 
-            def _a_inv(transpose: bool) -> Callable[[jnp.ndarray], jnp.ndarray]:
-                # Both the factors and the arrays the generators rebuild blocks
-                # from are ARGUMENTS, never closed over: a concrete leaf reached
-                # from inside a lowering is a compile-time constant of it, and
-                # XLA holds a second copy.  The factors alone are not enough ---
-                # the generator regenerating the unstored off-diagonals closes
-                # over the (TZ, TZ) stream and exb blocks, and
-                # GeneratedBlockTridiagFactors carries it as a *static* field, so
-                # the bands this route avoided storing came back as constants:
-                # "15.52GB total", OOM-killed at 640 s, on
-                # filteredW7XNetCDF_2species_magneticDrifts_noEr.  Rebuilding the
-                # generators here, from traced leaves, is what makes the storage
-                # claim true (tests/test_coarse_precond_constants.py).
-                @jax.jit
-                def apply(facs: tuple, gen: tuple, v: jnp.ndarray) -> jnp.ndarray:
-                    coef_t, subs_t, floor_t, gamma_t = gen
-                    block_fns = _coarse_pinned_block_fns(
-                        coef_t, n_xi, subs_t, floor_t, gamma_t, drop_l_coupling
-                    )
-                    # Serial over the 5-10 subsystems for the same reason as below.
-                    g = v.reshape(batch, n_xi, n_tz)
-                    low = facs[0].delta_lu.dtype
-                    out = (g.astype(low) / (1.0 + floor_t).astype(low)[:, None, None]).astype(g.dtype)
-                    solved = [
-                        block_thomas_solve(
-                            replace(fac, block_fn=block_fn), g[b, :length], transpose=transpose
-                        )
-                        for b, (fac, block_fn, length) in enumerate(
-                            zip(facs, block_fns, lengths, strict=True)
-                        )
-                    ]
-                    for b, (solution, length) in enumerate(zip(solved, lengths, strict=True)):
-                        out = out.at[b, :length].set(solution)
-                    return out.reshape(v.shape)
+            # The generators are rebuilt inside the apply from traced leaves, so the
+            # factors keep none: their ``block_fn`` would close over the stream and
+            # ExB blocks the route avoided storing.
+            factors = tuple(replace(f, block_fn=None) for f in factors)
+            gen = (coef, *gen_data)
+            static = dict(n_xi=n_xi, lengths=tuple(lengths), batch=batch, n_tz=n_tz,
+                          drop_l_coupling=bool(drop_l_coupling))  # fmt: skip
 
-                return functools.partial(apply, factors, (coef, *gen_data))
+            def _a_inv(transpose: bool) -> Callable[[jnp.ndarray], jnp.ndarray]:
+                # A plain function whose closure holds the arrays: SOLVAX passes them
+                # to the compiled solve as arguments.  A ``functools.partial`` bakes
+                # them into it as constants, which the compilation cache then keeps
+                # alive: an E_r scan grew by one set of factors per point, and a GPU
+                # held a second copy inside the program.
+                def apply(v: jnp.ndarray) -> jnp.ndarray:
+                    return _apply_reusable_coarse_factors(factors, gen, v, transpose=transpose, **static)
+
+                return apply
 
         else:
 
