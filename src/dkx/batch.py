@@ -55,7 +55,7 @@ _configure_runtime()
 import jax
 import jax.numpy as jnp
 
-from .coarse_precond import _host_memory_bytes
+from .coarse_precond import _host_memory_bytes, _resident_memory_bytes
 from .drift_kinetic import KineticOperator
 from .solve_common import _backward_error_floor, _operator_norm_estimate, _pinned_matvecs
 from .solve import (
@@ -246,7 +246,7 @@ def resolve_memory_budget_bytes(memory_budget_gb: float | None = None) -> float:
     """
     if memory_budget_gb is not None:
         return float(memory_budget_gb) * _BYTES_PER_GB
-    total = _host_memory_bytes()
+    total = _resident_memory_bytes(_host_memory_bytes, 0)
     if total is None:
         total = _FALLBACK_BUDGET_GB * _BYTES_PER_GB
     return _DEFAULT_BUDGET_FRACTION * total

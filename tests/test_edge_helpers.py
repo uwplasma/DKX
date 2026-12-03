@@ -36,7 +36,7 @@ def test_memory_budget_falls_back_from_device_to_host_to_constant(monkeypatch) -
     monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
     dev = SimpleNamespace(memory_stats=lambda: {"bytes_limit": 8 * gb})
     monkeypatch.setattr(jax, "devices", lambda: [dev])
-    assert cp._device_memory_stats() == (8 * gb, 0.0)
+    assert cp._device_memory_stats() == (8 * gb, 8 * gb)
     for stats in ({}, {"bytes_limit": 0}, None):  # a backend without a limit
         monkeypatch.setattr(jax, "devices", lambda s=stats: [SimpleNamespace(memory_stats=lambda: s)])
         assert cp._device_memory_stats() is None

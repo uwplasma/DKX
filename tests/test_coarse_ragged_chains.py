@@ -264,3 +264,10 @@ def test_the_rows_are_eliminated_once(name: str, monkeypatch):
     cp.build_coarse_preconditioner(op)
     assert len(calls) == 1
 
+
+
+def test_traced_row_flags_are_refused():
+    """A traced flag cannot say which rows hold inverses, so the rows are not guessed to be LU."""
+    rows = jnp.zeros((1, 1, 2, 2))
+    with pytest.raises(ValueError, match="concrete"):
+        jax.jit(lambda ok: cp._unstack([(rows, jnp.zeros((1, 1, 2), jnp.int32), rows, rows, ok)])[0][0])(jnp.ones(1, bool))

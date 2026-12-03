@@ -152,12 +152,12 @@ def coarse_preconditioner_band_bytes(op: KineticOperator) -> float:
     return 3.0 * n_s * n_x * n_xi * (n_t * n_z) ** 2 * 8.0
 
 def _device_memory_stats() -> tuple[float, float] | None:
-    """``(limit, in use)`` bytes of the default accelerator, ``None`` on CPU.
+    """``(pool, free)`` bytes of the default accelerator, ``None`` on a CPU or where
+    the backend does not report them.
 
-    On a GPU the operator, the bands and the Krylov basis live in device memory,
-    so every guard reads the device: a Perlmutter node has 256 GB of host RAM
-    against 40 GB per A100.  ``bytes_limit`` is XLA's pool (75 % of the card by
-    default, ``XLA_PYTHON_CLIENT_MEM_FRACTION`` otherwise).
+    The pool is ``bytes_limit``, or ``pool_bytes`` when XLA preallocated a smaller
+    one: on JAX 0.12.1 with preallocation an A4000 reports a 15.60 GiB limit and an
+    11.70 GiB pool, and a 13 GiB array does not fit.
     """
     if jax.default_backend() == "cpu":
         return None
@@ -165,14 +165,25 @@ def _device_memory_stats() -> tuple[float, float] | None:
         stats = jax.devices()[0].memory_stats() or {}
     except Exception:  # noqa: BLE001 - backends without memory_stats
         return None
-    limit = stats.get("bytes_limit")
-    return (float(limit), float(stats.get("bytes_in_use", 0))) if limit else None
+    sizes = [stats.get("bytes_limit")]
+    if os.environ.get("XLA_PYTHON_CLIENT_PREALLOCATE", "true").lower() not in ("false", "0"):
+        sizes.append(stats.get("pool_bytes"))  # without preallocation it is what has grown so far
+    sizes = [float(v) for v in sizes if v]
+    return (min(sizes), min(sizes) - float(stats.get("bytes_in_use") or 0)) if sizes else None
+
+def _resident_memory_bytes(host: Callable[[], float | None], which: int) -> float | None:
+    """Memory where the solve's arrays live: the accelerator's pool (``which=0``) or
+    its free part (``which=1``) when there is one, else ``host()``.
+
+    On a GPU the operator, the bands and the Krylov basis live in device memory: a
+    Perlmutter node has 256 GB of host RAM against 40 GB per A100.  The host-side
+    direct solvers (SuperLU, MUMPS) keep reading host memory.
+    """
+    device = _device_memory_stats()
+    return host() if device is None else device[which]
 
 def _host_memory_bytes() -> float | None:
-    """Physical memory of the default device: the accelerator's pool when there is
-    one (:func:`_device_memory_stats`), else host RAM; ``None`` when unreadable."""
-    if (device := _device_memory_stats()) is not None:
-        return device[0]
+    """Physical RAM, or ``None`` when it cannot be read on this platform."""
     try:
         pages = os.sysconf("SC_PHYS_PAGES")
         return float(pages) * float(os.sysconf("SC_PAGE_SIZE"))
@@ -189,10 +200,8 @@ def _available_memory_bytes() -> float | None:
     for.  Measured, it ran **six hours** with its resident set oscillating between
     3.2 and 8.0 GB and 8.4 of 9.2 GB of swap in use, and produced nothing --- a
     worse outcome than the OOM kill this guard was written to prevent, because a
-    kill at least ends.  On an accelerator it is the device pool less what is in use.
+    kill at least ends.
     """
-    if (device := _device_memory_stats()) is not None:
-        return device[0] - device[1]
     try:  # Linux states it directly, and it is the honest number.
         with open("/proc/meminfo", encoding="ascii") as handle:
             for line in handle:
@@ -237,7 +246,8 @@ _COARSE_BUDGET_FLOOR = 2.0**30
 def _coarse_memory_budget() -> float | None:
     """What the preconditioner may claim: available memory, else physical RAM,
     and never less than :data:`_COARSE_BUDGET_FLOOR` (or the RAM, if smaller)."""
-    available, physical = _available_memory_bytes(), _host_memory_bytes()
+    available = _resident_memory_bytes(_available_memory_bytes, 1)
+    physical = _resident_memory_bytes(_host_memory_bytes, 0)
     if available is None:
         return physical
     return max(available, _COARSE_BUDGET_FLOOR if physical is None else min(_COARSE_BUDGET_FLOOR, physical))
@@ -869,13 +879,12 @@ def _factor_coarse_rows(
     One ``lax.scan`` per run of equal ``counts`` (:func:`_row_segments`) eliminates the
     rows, so the program does not grow with ``Nxi``; a run starts from the row above
     it padded with identity solves and zero couplings, which subtract nothing.
-    Returns, per run, the stacked rows ``(delta, delta_piv, lower, upper, ok)``, each
-    shaped ``(rows, counts[l], ...)`` and ``ok`` shaped ``(rows,)``, and the largest
-    1-norm condition number of a row block.  With ``inverse``, ``delta`` is the
-    explicit inverse on the rows whose blocks are all within
-    :data:`_INVERSE_COND_LIMIT` (``ok``) and the LU on the others, and the Schur
-    update below each row uses the same choice; without it, ``delta`` is the LU and
-    ``ok`` is false.  ``store`` keeps the returned blocks at that (lower) precision,
+    Returns, per run, the stacked rows ``(delta, delta_piv, lower, upper)``, each
+    shaped ``(rows, counts[l], ...)``, and the largest 1-norm condition number of a
+    row block.  With ``inverse`` each run also carries ``ok``, shaped ``(rows,)``:
+    ``delta`` is the explicit inverse on the rows whose blocks are all within
+    :data:`_INVERSE_COND_LIMIT` and the LU on the others, and the Schur update below
+    each row uses the same choice.  Without it ``delta`` is the LU.  ``store`` keeps the returned blocks at that (lower) precision,
     the elimination itself staying in float64.
     """
     order, counts = rows
@@ -941,7 +950,7 @@ def _factor_coarse_rows(
         )
         fac = tuple(a[0] for a in segments[i])
         cond = jnp.maximum(cond, jnp.max(conds))
-    return tuple(segments), cond
+    return tuple(seg if inverse else seg[:4] for seg in segments), cond
 
 
 #: The f-block terms the coarse preconditioner does not represent, and the
@@ -1020,8 +1029,10 @@ def _unstack(runs: list) -> tuple:
     rows: list = []
     for i in range(len(runs)):
         run, runs[i] = runs[i], None
-        *arrays, ok = run
-        ok = np.zeros(ok.shape, bool) if isinstance(ok, jax.core.Tracer) else np.asarray(ok)
+        arrays, ok = (run[:4], run[4]) if len(run) == 5 else (run, None)
+        if isinstance(ok, jax.core.Tracer):
+            raise ValueError("per-row inverses need concrete factors; eliminate a traced operator with inverse=False")
+        ok = np.zeros(run[0].shape[0], bool) if ok is None else np.asarray(ok)
         for j in range(arrays[0].shape[0]):
             mat, piv, lower, upper = (a[j] for a in arrays)
             rows.append((mat, lower, upper) if ok[j] else (mat, piv, lower, upper))
@@ -1450,7 +1461,7 @@ def build_coarse_preconditioner(
         # 1.26x (16 cores, 170 -> 135 s) but slowed the 8-iteration 672k PAS deck 7%
         # (30.3 -> 32.5 s warm).  On a GPU, where a triangular solve is latency-bound,
         # they were never slower (A4000: drifts 3.2 -> 1.75 s, PAS 1.9 -> 1.5 s warm).
-        traced = any(isinstance(a, jax.core.Tracer) for a in jax.tree_util.tree_leaves(subs))
+        traced = any(isinstance(a, jax.core.Tracer) for a in jax.tree_util.tree_leaves((subs, floor, gamma)))
         factors = list(factor(inverse=not (traced or (f32 and jax.default_backend() == "cpu")))[0])
         upper = (
             _strict_upper_speed_coupling(op, mask) if retain_speed_triangle else None

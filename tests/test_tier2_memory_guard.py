@@ -259,22 +259,32 @@ def test_unknown_host_memory_does_not_cost_the_fast_route(monkeypatch):
     assert _coarse_bands_fit(_small_op())
 
 
-def test_an_accelerator_is_budgeted_against_its_own_memory(monkeypatch):
-    """On a GPU the arrays live in device memory, so the guard reads the device.
+def test_an_accelerator_budgets_device_arrays_on_the_card_and_host_solvers_on_the_host(monkeypatch):
+    """The coarse guard reads the card; SuperLU and MUMPS, which factor on the host, keep host memory.
 
-    Host RAM on a Perlmutter GPU node is 256 GB against 40 GB per A100: a guard
-    reading the host admits 53 GiB of float64 bands that the card cannot hold.
+    Host RAM on a Perlmutter GPU node is 256 GB against 40 GB per A100: a guard reading the
+    host admits 53 GiB of float64 bands that the card cannot hold.  With preallocation the
+    pool is ``pool_bytes``: JAX 0.12.1 on an A4000 reports a 15.60 GiB limit and an 11.70 GiB pool.
     """
     import dkx.coarse_precond as cp
+    from dkx.solve_direct import superlu_fits
+
+    host = (_host_memory_bytes(), _available_memory_bytes(), superlu_fits(10_000))
+    stats = {"bytes_limit": 15.6 * 2**30, "pool_bytes": 11.7 * 2**30, "bytes_in_use": 1.7 * 2**30}
 
     class _Card:
         def memory_stats(self):
-            return {"bytes_limit": 30 * 2**30, "bytes_in_use": 4 * 2**30}
+            return stats
 
     monkeypatch.setattr(cp.jax, "default_backend", lambda: "gpu")
     monkeypatch.setattr(cp.jax, "devices", lambda *a: [_Card()])
-    assert _host_memory_bytes() == 30 * 2**30
-    assert _available_memory_bytes() == 26 * 2**30
+    monkeypatch.delenv("XLA_PYTHON_CLIENT_PREALLOCATE", raising=False)
+    assert cp._device_memory_stats() == (11.7 * 2**30, 10.0 * 2**30)
+    assert cp._coarse_memory_budget() == 10.0 * 2**30
+    assert (_host_memory_bytes(), superlu_fits(10_000)) == (host[0], host[2])
+    assert _available_memory_bytes() == pytest.approx(host[1], abs=2**30)  # the host's, still moving
+    monkeypatch.setenv("XLA_PYTHON_CLIENT_PREALLOCATE", "false")  # pool_bytes is only what has grown
+    assert cp._device_memory_stats() == (15.6 * 2**30, 13.9 * 2**30)
 
 
 def test_host_memory_is_readable_here():

@@ -30,6 +30,7 @@ from dkx.coarse_precond import (  # noqa: E402
     _available_memory_bytes,
     _coarse_bands_fit,
     _host_memory_bytes,
+    _resident_memory_bytes,
     build_coarse_preconditioner,
 )
 from dkx.drift_kinetic import (  # noqa: E402
@@ -308,9 +309,10 @@ def _auto_preconditioner(op: KineticOperator, budget_gb: float | None) -> str:
     terms vanish and ``coupled`` stays (7 s against 16 s).
 
     A deck with magnetic drifts keeps ``"coarse"``: both carry the drifts' L-diagonal
-    part, so ``coupled`` saves no iterations and costs a heavier apply.  On the 1.52M
-    -unknown W7-X drifts deck it was 65-69 iterations either way, 125 s against 355 s
-    warm on 16 CPU cores and 6.7 s against 61 s on an A100.
+    part, so ``coupled`` saves few iterations and costs a heavier apply (W7-X drifts,
+    1.52M unknowns: 6.7 s against 61 s warm on an A100).  The price is memory and,
+    on a GPU at mid size, compilation: at 193k unknowns CPU peak RSS 2.4 -> 4.1 GB,
+    and an A4000 cold solve 41.5 -> 62 s while the warm one goes 4.6 -> 2.0 s.
 
     The coupled estimate is a whole-process peak, so it is held against
     ``krylov_memory_budget_gb`` (or ``DKX_KRYLOV_MEMORY_BUDGET_GB``) when given,
@@ -337,7 +339,8 @@ def _auto_preconditioner(op: KineticOperator, budget_gb: float | None) -> str:
     if budget_gb is not None or os.environ.get(_KRYLOV_BUDGET_ENV) not in (None, ""):
         budget = _krylov_basis_budget_bytes(budget_gb)
     else:
-        physical, available = _host_memory_bytes(), _available_memory_bytes()
+        physical = _resident_memory_bytes(_host_memory_bytes, 0)
+        available = _resident_memory_bytes(_available_memory_bytes, 1)
         budget = 0.5 * physical if physical is not None else 0.0
         budget = budget if available is None else min(budget, available)
     return "coupled" if coupled_precond_peak_bytes(op, _COUPLED_PRECOND_KEEP) <= budget else "coarse"
