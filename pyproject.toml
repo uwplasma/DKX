@@ -7,8 +7,11 @@ name = "dkx"
 dynamic = ["version"]
 description = "Neoclassical transport solver with CPU/GPU and differentiable JAX workflows"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 dependencies = [
+  # 0.6.2 is the last jax with Python 3.10 wheels and the oldest the test
+  # suite passes on.
+  "jax>=0.6.2",
   # numpy>=2.1 is not a new constraint -- it is the one jax already carries,
   # made explicit so the resolver says so.  Left implicit, `pip install dkx`
   # into an environment holding a conda-managed numpy 1.x resolves happily and
@@ -16,7 +19,6 @@ dependencies = [
   # inside numpy.core.getlimits, raised while ml_dtypes probes bfloat16's
   # finfo.  That traceback names neither dkx nor the real problem.  A clean
   # venv always resolves correctly, which is why CI never saw it.
-  "jax",
   "numpy>=2.1",
   "scipy",
   "h5py",
@@ -47,6 +49,9 @@ dependencies = [
   # 0.35.3 excludes 0.35.2, whose right-side Schur coupling made the dense and
   # reusable structured routes disagree beyond rounding on ill-conditioned decks.
   "solvax>=0.35.3",
+  # tomllib is in the standard library from Python 3.11; dkx.config reads
+  # case files with its backport on 3.10.
+  "tomli; python_version < '3.11'",
 ]
 
 [project.optional-dependencies]
