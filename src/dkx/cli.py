@@ -899,8 +899,12 @@ def _apply_cores_setting(cores: int | None) -> None:
 
 def _apply_runtime_env_defaults() -> None:
     # Avoid large eager GPU preallocation in CLI workflows so solver/benchmark
-    # runs coexist better with other accelerator jobs by default.
+    # runs coexist better with other accelerator jobs by default.  Without the
+    # preallocation the fraction is a ceiling, so let XLA grow to 90% of the card
+    # rather than JAX's 75%: on a 40 GB A100 the 1.52M-unknown W7-X drifts deck
+    # failed with an out-of-memory error at 75% and ran at 90%.
     os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
+    os.environ.setdefault("XLA_PYTHON_CLIENT_MEM_FRACTION", "0.9")
 
 def _apply_parallel_runtime_settings(args: argparse.Namespace) -> None:
     if bool(getattr(args, "distributed", False)):
