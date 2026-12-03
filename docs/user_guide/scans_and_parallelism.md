@@ -185,13 +185,14 @@ multi-device tests; it shares the same pool and does not speed anything up.
 
 ### When to change the defaults
 
-Defaults: one solve on one device, the first of JAX's default backend, for batches too; the threads are as above. Float64 is enabled at import. The `dkx` command sets on-demand GPU memory; the Python API leaves JAX's preallocation unless you set it.
+Defaults: one solve on one device, the first of JAX's default backend; a batch spreads over every local device; the threads are as above. Float64 is enabled at import. The `dkx` command sets on-demand GPU memory capped at 90% of the card; the Python API leaves JAX's preallocation (75%) unless you set it.
 
 | Setting | Default | Change it when |
 | --- | --- | --- |
 | `DKX_CORES` / `--cores` | XLA `min(8, cores)`, BLAS `min(4, cores)` | Several processes share a node: give each its share |
-| `devices=` | `None`: one device | A batch should use every local device (`"auto"`) or chosen devices (a sequence) |
+| `devices=` | `"auto"`: every local device | A batch should stay on one device (`None`) or on chosen devices (a sequence) |
 | `XLA_PYTHON_CLIENT_PREALLOCATE` | `false` for the CLI, JAX default in Python | Python processes share a GPU: set `false` |
+| `XLA_PYTHON_CLIENT_MEM_FRACTION` | `0.9` for the CLI, JAX's `0.75` in Python | A large deck in Python: set `0.9` (W7-X drifts, 1.52M unknowns, 40 GB A100: out of memory at 0.75) |
 | `DKX_COMPILATION_CACHE_DIR`, `DKX_DISABLE_COMPILATION_CACHE` | cache on | The home filesystem is slow or small, or a cluster needs a shared path |
 | `DKX_CPU_DEVICES` | not set | Only for multi-device tests; it is not faster |
 
