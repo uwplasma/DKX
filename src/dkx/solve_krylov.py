@@ -307,6 +307,11 @@ def _auto_preconditioner(op: KineticOperator, budget_gb: float | None) -> str:
     before the stall was declared). At |E_r| = 10 it is 22 s against 32 s; at E_r = 0 the
     terms vanish and ``coupled`` stays (7 s against 16 s).
 
+    A deck with magnetic drifts keeps ``"coarse"``: both carry the drifts' L-diagonal
+    part, so ``coupled`` saves no iterations and costs a heavier apply.  On the 1.52M
+    -unknown W7-X drifts deck it was 65-69 iterations either way, 125 s against 355 s
+    warm on 16 CPU cores and 6.7 s against 61 s on an A100.
+
     The coupled estimate is a whole-process peak, so it is held against
     ``krylov_memory_budget_gb`` (or ``DKX_KRYLOV_MEMORY_BUDGET_GB``) when given,
     and otherwise against half the physical memory, capped by the memory available
@@ -327,6 +332,8 @@ def _auto_preconditioner(op: KineticOperator, budget_gb: float | None) -> str:
         and _coarse_bands_fit(op)
     ):
         return "coarse_triangle"
+    if op.with_magnetic_drifts:
+        return "coarse"
     if budget_gb is not None or os.environ.get(_KRYLOV_BUDGET_ENV) not in (None, ""):
         budget = _krylov_basis_budget_bytes(budget_gb)
     else:
