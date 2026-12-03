@@ -139,10 +139,23 @@ opt out with `DKX_DISTRIBUTED=0`). Launch one rank per GPU with the cluster
 NCCL plugin enabled:
 
 ```bash
+export JAX_ENABLE_X64=1 XLA_PYTHON_CLIENT_PREALLOCATE=false
 srun -N 2 -n 8 --gpus-per-node=4 --gpu-bind=none \
   shifter --module=gpu,nccl-cu13-plugin --image=nvcr.io/nvidia/jax:26.10-py3 \
   dkx run case.toml --out result.nc
 ```
+
+Key parameters and environment variables for full multi-core and HPC usage:
+
+| Parameter / Variable | Default | Purpose |
+| --- | --- | --- |
+| `devices="auto"` (in `batched_er_scan`, `batched_surface_scan`, `batched_solve`) | `None` (single device) | Shards batched scans across all visible GPUs/devices via `jax.shard_map` (pass a device sequence to restrict) |
+| `memory_budget_gb=`, `max_batch=` | auto from device memory | Bounds per-chunk working set and caps chunk size in batched scans |
+| `jobs=` (in `run_er_scan` / CLI scan) | `1` | Thread-parallel independent `Er` solves (`ThreadPoolExecutor`, safe with JAX/XLA across CPU cores) |
+| `DKX_CORES` / `--cores` | XLA `min(8, cores)`, BLAS `min(4, cores)` | Pins XLA threads (`NPROC`) and sets single-thread BLAS to avoid oversubscription; `0` lets XLA size the pool |
+| `DKX_CPU_DEVICES` | unset | Exposes logical host CPU devices before JAX import (for sharding tests; use `DKX_CORES` for CPU speed) |
+| `DKX_DISTRIBUTED=1\|0`, `DKX_COORDINATOR_ADDRESS`, `DKX_COORDINATOR_PORT`, `DKX_PROCESS_ID`, `DKX_PROCESS_COUNT` | auto on `SLURM_NTASKS > 1` or `JAX_COORDINATOR_ADDRESS` | Manual multi-host bootstrap (`host` or `host:port`, default port `1234`); `DKX_DISTRIBUTED=0` disables auto-init |
+| `XLA_PYTHON_CLIENT_PREALLOCATE=false`, `--module=gpu,nccl-cu13-plugin` | `false` on CLI / Perlmutter Shifter | Avoids multi-rank GPU OOM and enables Slingshot-11 RDMA collectives |
 
 ### Measured gain
 
