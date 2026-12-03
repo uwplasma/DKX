@@ -41,17 +41,30 @@ def _load_op(name: str) -> KineticOperator:
     return KineticOperator.from_namelist(read_sfincs_input(REF / f"{name}.input.namelist"))
 
 
-def _captured_constant_warnings(apply, vector) -> list[str]:
-    """Warnings JAX raises about constants captured while lowering ``apply``."""
-    previous = jax.config.jax_captured_constants_warn_bytes
-    jax.config.update("jax_captured_constants_warn_bytes", _CAPTURE_THRESHOLD_BYTES)
-    try:
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            jax.block_until_ready(apply(vector))
-        return [str(w.message) for w in caught if "constants were captured" in str(w.message)]
-    finally:
-        jax.config.update("jax_captured_constants_warn_bytes", previous)
+def _captured_constant_bytes(apply, vector) -> int:
+    """Bytes of concrete arrays the compiled regions of ``apply`` close over.
+
+    Read from the traced program rather than from JAX's
+    ``jax_captured_constants_warn_bytes`` lowering warning: that option does not
+    exist before JAX 0.6.2, and from JAX 0.12.1, where
+    ``jax_use_simplified_jaxpr_constants`` is on by default, the check behind it
+    is skipped.  The closed-over arrays are the ``consts`` of the jaxprs nested in
+    the trace on every version, whatever the lowering later does with them.
+    """
+    consts: dict[int, int] = {}
+
+    def walk(jaxpr) -> None:
+        for eqn in jaxpr.eqns:
+            for param in eqn.params.values():
+                for sub in param if isinstance(param, (tuple, list)) else (param,):
+                    inner = sub if hasattr(sub, "eqns") else getattr(sub, "jaxpr", None)
+                    if hasattr(inner, "eqns"):
+                        consts.update((id(c), c.nbytes) for c in getattr(sub, "consts", ()))
+                        walk(inner)
+
+    # The top level's own consts are not counted: they reach the jit as arguments.
+    walk(jax.make_jaxpr(apply)(vector).jaxpr)
+    return sum(consts.values())
 
 
 @pytest.fixture
@@ -69,8 +82,8 @@ def test_the_reusable_route_captures_no_constants():
         precond, precond_t = build_coarse_preconditioner(op)
     vector = jnp.zeros((op.total_size,), dtype=jnp.float64)
 
-    assert _captured_constant_warnings(precond, vector) == []
-    assert _captured_constant_warnings(precond_t, vector) == []
+    assert _captured_constant_bytes(precond, vector) < _CAPTURE_THRESHOLD_BYTES
+    assert _captured_constant_bytes(precond_t, vector) < _CAPTURE_THRESHOLD_BYTES
 
 
 @pytest.mark.usefixtures("reusable_route")
@@ -94,8 +107,10 @@ def test_rebuilding_the_generator_outside_the_jit_is_what_captures_them():
     def regenerate(index):
         return jnp.stack([row(index)[0] for row in rows])
 
-    captured = _captured_constant_warnings(regenerate, jnp.asarray(1, dtype=jnp.int32))
-    assert captured, "closing over the generator no longer captures constants"
+    captured = _captured_constant_bytes(regenerate, jnp.asarray(1, dtype=jnp.int32))
+    assert captured >= _CAPTURE_THRESHOLD_BYTES, (
+        "closing over the generator no longer captures constants"
+    )
 
 
 @pytest.mark.usefixtures("reusable_route")
