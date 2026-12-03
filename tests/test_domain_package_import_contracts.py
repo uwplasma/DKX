@@ -59,6 +59,7 @@ ROOT_MODULE_CLASSIFICATIONS = {
     "collisions.py": "stable physics kernel",
     "compare.py": "public validation API",
     "config.py": "public native case API",
+    "doctor.py": "public entry point",
     "console.py": "stable support utility",
     "constants.py": "stable physics kernel",
     "drift_kinetic.py": "stable operator kernel",
