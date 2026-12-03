@@ -177,11 +177,9 @@ def _require_vmex():
     if env_path:
         candidates.append(Path(env_path).expanduser())
     candidates.extend(
-        [
-            _REPO_ROOT.parent / "vmex",
-            _REPO_ROOT.parent.parent / "vmex",
-            Path.home() / "local" / "vmex",
-        ]
+        parent / name
+        for parent in (_REPO_ROOT.parent, _REPO_ROOT.parent.parent, Path.home() / "local")
+        for name in ("VMEX", "vmex")
     )
     for candidate in candidates:
         package_init = candidate / "vmex" / "__init__.py"
@@ -193,7 +191,7 @@ def _require_vmex():
     except ImportError as exc:  # pragma: no cover - optional dependency
         raise SystemExit(
             "This example requires vmex. Install it with `pip install vmex` "
-            "or set DKX_VMEX_ROOT=/path/to/vmex."
+            "or set DKX_VMEX_ROOT=/path/to/VMEX."
         ) from exc
     return vj
 
