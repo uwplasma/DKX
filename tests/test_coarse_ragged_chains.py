@@ -59,7 +59,7 @@ DECKS = {
     "pas_ramp": lambda: _edited("ref/pas_1species_PAS_noEr_tiny_scheme1", *_RAMP),
 }
 TRUNCATING = ("pas_2species_ramp", "pas_ramp")
-REUSABLE = {"_coarse_bands_fit": lambda _op: False, "_coarse_factors_fit": lambda _op: True}
+REUSABLE = {"_coarse_bands_fit": lambda _op, itemsize=8: False, "_coarse_factors_fit": lambda _op: True}
 
 
 def _inverses(op: KineticOperator, monkeypatch, **patches):
