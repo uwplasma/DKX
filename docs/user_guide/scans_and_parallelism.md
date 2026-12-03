@@ -130,32 +130,36 @@ uneven batches, JIT and gradients on two forced CPU devices; forced CPU devices
 share one thread pool and demonstrate correctness, not speedup. A single solve
 always runs whole on one device.
 
-### Multi-node HPC execution (Slurm / Perlmutter)
+### Using a cluster node, and several nodes
 
-When launched under Slurm (`SLURM_NTASKS > 1`) or with `JAX_COORDINATOR_ADDRESS`
-set, `dkx.initialize_distributed_runtime_from_env()` initializes `jax.distributed`
-automatically (delegating to `solvax.initialize_distributed()` when available;
-opt out with `DKX_DISTRIBUTED=0`). Launch one rank per GPU with the cluster
-NCCL plugin enabled:
+A DKX solve runs whole in one process, so the unit of parallel work is the
+solve. Within a node, one process uses its cores through XLA's thread pool,
+a batched scan spreads its solves over the node's GPUs, and `--jobs` runs the
+points of a file-based $E_r$ scan in threads. Across nodes, launch one `dkx`
+process per node, each on its own deck or share of the scan (a Slurm job
+array, or one `srun -N 1 -n 1` per deck inside an allocation). Launching one
+deck as a step of several tasks runs that many copies of the same solve.
 
-```bash
-export JAX_ENABLE_X64=1 XLA_PYTHON_CLIENT_PREALLOCATE=false
-srun -N 2 -n 8 --gpus-per-node=4 --gpu-bind=none \
-  shifter --module=gpu,nccl-cu13-plugin --image=nvcr.io/nvidia/jax:26.10-py3 \
-  dkx run case.toml --out result.nc
+```python
+# one node, four GPUs: a quarter of the points on each
+scan = dkx.batched_er_scan(problem, er_values, devices="auto")
 ```
 
-Key parameters and environment variables for full multi-core and HPC usage:
+```bash
+# two nodes, two decks, one process each
+srun -N 1 -n 1 --gpus=4 dkx run a.toml --out a.nc &
+srun -N 1 -n 1 --gpus=4 dkx run b.toml --out b.nc &
+wait
+```
 
-| Parameter / Variable | Default | Purpose |
+| Setting | Default | Use |
 | --- | --- | --- |
 | `devices="auto"` (in `batched_er_scan`, `batched_surface_scan`, `batched_solve`) | `None` (single device) | Shards batched scans across all visible GPUs/devices via `jax.shard_map` (pass a device sequence to restrict) |
 | `memory_budget_gb=`, `max_batch=` | auto from device memory | Bounds per-chunk working set and caps chunk size in batched scans |
-| `jobs=` (in `run_er_scan` / CLI scan) | `1` | Thread-parallel independent `Er` solves (`ThreadPoolExecutor`, safe with JAX/XLA across CPU cores) |
 | `DKX_CORES` / `--cores` | XLA `min(8, cores)`, BLAS `min(4, cores)` | Pins XLA threads (`NPROC`) and sets single-thread BLAS to avoid oversubscription; `0` lets XLA size the pool |
 | `DKX_CPU_DEVICES` | unset | Exposes logical host CPU devices before JAX import (for sharding tests; use `DKX_CORES` for CPU speed) |
-| `DKX_DISTRIBUTED=1\|0`, `DKX_COORDINATOR_ADDRESS`, `DKX_COORDINATOR_PORT`, `DKX_PROCESS_ID`, `DKX_PROCESS_COUNT` | auto on `SLURM_NTASKS > 1` or `JAX_COORDINATOR_ADDRESS` | Manual multi-host bootstrap (`host` or `host:port`, default port `1234`); `DKX_DISTRIBUTED=0` disables auto-init |
-| `XLA_PYTHON_CLIENT_PREALLOCATE=false`, `--module=gpu,nccl-cu13-plugin` | `false` on CLI / Perlmutter Shifter | Avoids multi-rank GPU OOM and enables Slingshot-11 RDMA collectives |
+| `jobs=` in `run_er_scan`, `dkx scan --jobs N` | `1` | $E_r$ points solved in N threads of one process; results keep the order of the values. The memory guard admits each solve by itself, so keep N times one solve within the node's memory |
+| `DKX_DISTRIBUTED=1` with `DKX_COORDINATOR_ADDRESS`, `DKX_COORDINATOR_PORT`, `DKX_PROCESS_ID`, `DKX_PROCESS_COUNT` | off | Starts `jax.distributed` for user code that builds its own multi-process mesh; no DKX solve needs it |
 
 ### Measured gain
 
@@ -292,7 +296,7 @@ dkx scan input.namelist --profiles profile_HH --out-dir scan
 
 | control | effect |
 |---|---|
-| `dkx scan --jobs N` | parallel processes over $E_r$ points (`!ss` scanType 1 and 3 decks run their points one after another) |
+| `dkx scan --jobs N` | parallel threads over $E_r$ points (`!ss` scanType 1 and 3 decks run their points one after another) |
 | `--distributed` with `--process-id`, `--process-count`, `--coordinator-address`, `--coordinator-port` | JAX multi-host initialization |
 
 ## Relation to SFINCS

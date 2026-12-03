@@ -358,17 +358,13 @@ def test_distributed_runtime_env_bootstrap_parses_and_calls_jax(monkeypatch: pyt
     assert dkx.initialize_distributed_runtime_from_env() is True
     assert len(calls) == 1
 
-    # Slurm multi-task jobs auto-initialize unless explicitly disabled.
+    # A Slurm allocation alone starts nothing: no DKX solve spans processes.
     monkeypatch.setattr(dkx.runtime, "_distributed_runtime_initialized", False)
     monkeypatch.delenv("DKX_DISTRIBUTED", raising=False)
-    monkeypatch.delenv("DKX_COORDINATOR_ADDRESS", raising=False)
     monkeypatch.setenv("SLURM_NTASKS", "8")
-    assert dkx.initialize_distributed_runtime_from_env() is True
-    assert len(calls) == 2
-
-    monkeypatch.setattr(dkx.runtime, "_distributed_runtime_initialized", False)
-    monkeypatch.setenv("DKX_DISTRIBUTED", "0")
+    monkeypatch.setenv("SLURM_STEP_NUM_TASKS", "8")
     assert dkx.initialize_distributed_runtime_from_env() is False
+    assert len(calls) == 1
 
 
 def test_distributed_runtime_env_bootstrap_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:

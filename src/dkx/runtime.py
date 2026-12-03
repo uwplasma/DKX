@@ -90,66 +90,38 @@ _check_numpy()
 
 
 def initialize_distributed_runtime_from_env() -> bool:
-    """Best-effort JAX multi-host bootstrap from DKX_* or Slurm/JAX env vars.
+    """Start multi-process JAX from the ``DKX_*`` variables when ``DKX_DISTRIBUTED=1``.
 
-    This helper is called at import time for env-driven workflows and again by the
-    CLI after parsing explicit multi-host flags. Repeated calls are safe.
+    It is opt-in and needs ``DKX_COORDINATOR_ADDRESS``: no DKX solve spans
+    processes, so a Slurm step of N tasks runs N copies of the solve. Called at
+    import for env-driven workflows and by the CLI after its multi-host flags;
+    repeated calls are safe.
     """
     global _distributed_runtime_initialized
     if _distributed_runtime_initialized:
         return True
-
-    distributed_env = os.environ.get("DKX_DISTRIBUTED", "").strip().lower()
-    if distributed_env in {"0", "false", "no", "off"}:
+    if os.environ.get("DKX_DISTRIBUTED", "").strip().lower() not in {"1", "true", "yes", "on"}:
         return False
-
-    explicit = distributed_env in {"1", "true", "yes", "on"}
-    slurm_ntasks_env = os.environ.get("SLURM_NTASKS", "").strip()
-    try:
-        slurm_multi = bool(slurm_ntasks_env) and int(slurm_ntasks_env) > 1
-    except ValueError:
-        slurm_multi = False
-    jax_coord = os.environ.get("JAX_COORDINATOR_ADDRESS", "").strip()
-    if not (explicit or slurm_multi or jax_coord):
+    coord_addr = os.environ.get("DKX_COORDINATOR_ADDRESS", "").strip()
+    if not coord_addr:
         return False
 
     try:
         import jax.distributed as _jax_distributed  # noqa: PLC0415
 
-        coord_addr = os.environ.get("DKX_COORDINATOR_ADDRESS", "").strip()
-        if coord_addr:
-            process_id_env = os.environ.get("DKX_PROCESS_ID", "").strip()
-            process_count_env = os.environ.get("DKX_PROCESS_COUNT", "").strip()
-            coord_port_env = os.environ.get("DKX_COORDINATOR_PORT", "").strip()
-
-            process_id = int(process_id_env) if process_id_env else 0
-            process_count = int(process_count_env) if process_count_env else 1
-            coord_port = int(coord_port_env) if coord_port_env else 1234
-            address = coord_addr if ":" in coord_addr else f"{coord_addr}:{coord_port}"
-            _jax_distributed.initialize(
-                coordinator_address=address,
-                num_processes=process_count,
-                process_id=process_id,
-            )
-            _distributed_runtime_initialized = True
-            return True
-
-        if not (slurm_multi or jax_coord):
-            return False
-
-        try:
-            import solvax
-        except ImportError:
-            solvax = None  # type: ignore[assignment]
-        init_fn = getattr(solvax, "initialize_distributed", None)
-        if callable(init_fn):
-            init_fn()
-        else:
-            _jax_distributed.initialize()
+        # jax.distributed.initialize takes one "host:port" string.
+        port = os.environ.get("DKX_COORDINATOR_PORT", "").strip() or "1234"
+        _jax_distributed.initialize(
+            coordinator_address=coord_addr if ":" in coord_addr else f"{coord_addr}:{port}",
+            num_processes=int(os.environ.get("DKX_PROCESS_COUNT", "").strip() or 1),
+            process_id=int(os.environ.get("DKX_PROCESS_ID", "").strip() or 0),
+        )
         _distributed_runtime_initialized = True
         return True
-    except Exception:
-        # Best-effort: avoid hard failures when distributed runtime is unavailable.
+    except Exception as exc:  # the run continues on one process, and says so
+        import warnings  # noqa: PLC0415
+
+        warnings.warn(f"DKX_DISTRIBUTED=1 but distributed JAX did not start: {exc}", stacklevel=2)
         return False
 
 
