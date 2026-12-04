@@ -373,7 +373,7 @@ def test_generated_factors_solve_both_physical_borders(width):
 
 
 @pytest.mark.parametrize("short_chain", [False, True])
-def test_ramped_pas_routes_truncated_and_matches_pinned_referees(short_chain) -> None:
+def test_ramped_pas_routes_truncated_and_matches_pinned_references(short_chain) -> None:
     """Auto must route ramped PAS decks to the per-subsystem truncated kernel.
 
     The solution (lowest KEEP Legendre blocks and the vm flux/flow moments)
