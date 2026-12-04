@@ -113,7 +113,11 @@ $$
 
 and, in Boozer coordinates,
 $|\nabla\psi|\kappa_G = -(G\,\partial_\theta B - I\,\partial_\zeta B)/(G + \iota I)$,
-$R_0 = G/B_0$. Bounce points are found by smooth threshold crossings and a differentiable
+$R_0 = |G|/B_0$, so $B_0 R_0 = |G|$. The measure $dl/B = |G + \iota I|/B^2\,d\zeta$ makes the
+result independent of the toroidal-angle convention: $(G, I) \to (-G, -I)$, as stored by
+many `booz_xform` files, gives the same $\Gamma_c$. NEO normalizes with $B_0 = B_{\max}$ and
+$R_0 = R_{00}$ instead; since $\epsilon_{\mathrm{eff}}^{3/2} \propto (B_0R_0)^2$, its value is DKX's
+times $(B_{\max}R_{00}/|G|)^2$ (1.12 at $s = 0.2$ and 1.20 at $s = 0.5$ on W7-X EIM). Bounce points are found by smooth threshold crossings and a differentiable
 Newton refinement on the spectral $|B|$, and each well integral uses a sine substitution
 whose Jacobian cancels the square-root singularity (following arXiv:2412.01724), so
 `jax.grad` flows through the whole pipeline. `effective_ripple` returns
@@ -122,9 +126,19 @@ $\epsilon_{\mathrm{eff}}$ alone.
 For analytic schemes $\langle|\nabla\psi|\rangle$ uses the large-aspect-ratio circular
 model; file geometries use the metric when available.
 
+Each well uses 32 Gauss nodes by default: merged wells spanning several periods near
+$B_{\max}$ need them (with 14, $\epsilon_{\mathrm{eff}}^{3/2}$ on W7-X EIM was 1%, 14%, 28% and 77% high at
+$s = 0.2, 0.4, 0.5, 0.7$). A well crossing the end of the field line is dropped rather than
+cut there. Against NEO_JAX's field-line integrator (`run_neo`, $128\times128$, 200 pitch
+classes), in NEO's normalization and with the same flux-surface average
+$\langle|\nabla\psi|\rangle$, eight field lines of 160 periods give $5.642\times10^{-4}$
+against $5.638\times10^{-4}$ at $s = 0.20$ and $4.422\times10^{-4}$ against $4.475\times10^{-4}$
+at $s = 0.50$ (W7-X EIM).
+
 Checks in `tests/test_bounce_averaged.py`: $\Gamma_c < 10^{-12}$ for an axisymmetric field;
 $\Gamma_c < 10^{-8}$ for a single-helicity (quasisymmetric) field; gradients match finite
-differences to $10^{-5}$ relative. Against the full drift-kinetic solve on scheme 1, the
+differences to $10^{-5}$ relative; W7-X EIM at $s = 0.5$ within 6% of NEO_JAX on one coarse
+field line, for either sign of $G$. Against the full drift-kinetic solve on scheme 1, the
 ratio of $D^*_{11}\nu^*$ between a doubled-ripple and a base field approaches the
 surrogate's $\Gamma_c$ ratio ($3.58 \pm 0.1$) from below as $\nu'$ drops: $3.10 \pm 0.25$ at
 $\nu' = 10^{-3}$, within 17 % of the limit. The surrogate is the $\nu \to 0$ asymptote,
