@@ -28,10 +28,15 @@ devices span the geometry range:
 | --- | --- | --- |
 | DSHAPE (axisymmetric tokamak surface) | YANCC | 0.10% |
 | NCSX | YANCC | 1.66% |
-| W7-X EIM | MONKES database, at its authored $27 \times 55 \times 140$ resolution | 1.79%; converged ladders agree to 7e-4 ({doc}`validation_matrix`) |
+| W7-X EIM | MONKES `add6c3f`, at the same $27 \times 55 \times 140$ resolution | 0.0087% (gate 0.1%) |
 
 All four coefficients pass the 6% acceptance criterion, and $D_{33}^*$ differs
-by at most 0.065%. The threshold covers the measured cross-discretization
+by at most 0.036%. On W7-X, where MONKES reads the same Boozer file and keeps the
+same 78 modes, the two codes agree to 8.7e-5 at $\nu/v = 0.016$ m$^{-1}$, so that
+row carries its own 0.1% gate. MONKES before `a430aec` interpolated $\iota$,
+$B_\theta$ and $B_\zeta$ on the full radial grid of the Boozer file instead of the
+half grid ($\iota = -0.86166$ against $-0.86205$); that version gives a $D_{11}^*$
+1.8% below DKX on the same input. Use MONKES `a430aec` or later for this comparison. The threshold covers the measured cross-discretization
 spread, is fixed by the accepted artifact, and cannot be relaxed to admit a
 later regression.
 
@@ -49,8 +54,33 @@ python tools/paper_benchmarks/audit_independent_cross_code_validation.py --yancc
 The artifact pins external commits, input and output checksums, reference
 residuals, resolution, hardware, wall time and peak RSS. It is not a
 full Fokker–Planck, finite-$E_r$, ambipolar-profile, experimental, or
-performance comparison. KNOSOS overlap and low-collisionality trend comparison
-with MONKES are recorded as open entries in the {doc}`validation_matrix`.
+performance comparison. KNOSOS overlap is recorded as an open entry in the
+{doc}`validation_matrix`.
+
+At low collisionality the same W7-X surface at $\nu/v = 10^{-5}$ m$^{-1}$
+($\nu^* = 6.7\times10^{-5}$) needs far more Legendre modes. At $N_\xi = 140$ the two
+codes differ by 3.7%, 3.5% and 1.3% in $D_{11}^*$, $D_{31}^*$ and $D_{33}^*$ because
+both are under-resolved in pitch angle, with errors of opposite sign:
+
+| $N_\theta \times N_\zeta \times N_\xi$ | $D_{11}^*$ MONKES | $D_{11}^*$ DKX | $D_{31}^*$ MONKES | $D_{31}^*$ DKX | $D_{33}^*$ MONKES | $D_{33}^*$ DKX |
+| --- | --- | --- | --- | --- | --- | --- |
+| $27 \times 55 \times 100$ | 5.9277 | 5.4222 | 0.14042 | 0.16003 | 0.56175 | 0.58293 |
+| $27 \times 55 \times 140$ | 5.7636 | 5.5529 | 0.14458 | 0.14970 | 0.56813 | 0.57530 |
+| $27 \times 55 \times 200$ | 5.6757 | 5.6398 | 0.14670 | 0.14734 | 0.57085 | 0.57200 |
+| $27 \times 55 \times 280$ | 5.6586 | 5.6584 | 0.14699 | 0.14694 | 0.57144 | 0.57144 |
+| $27 \times 55 \times 400$ | 5.6583 | 5.6586 | 0.14697 | 0.14698 | 0.57144 | 0.57144 |
+| $21 \times 45 \times 280$ | 5.6611 | 5.6613 | 0.14975 | 0.14975 | 0.57062 | 0.57061 |
+| $33 \times 67 \times 280$ | 5.6538 | 5.6518 | 0.14869 | 0.14871 | 0.57203 | 0.57212 |
+
+From $N_\xi = 280$ both codes are converged in pitch and agree to 5e-5 in
+$D_{11}^*$; the convergence is faster than algebraic, so the converged value
+($D_{11}^* = 5.6585$, $D_{31}^* = 0.1470$, $D_{33}^* = 0.5714$ at $27 \times 55$) is read
+off the plateau, not Richardson-extrapolated. The angular grid then moves
+$D_{11}^*$ by 0.1% and $D_{31}^*$ by up to 2%, identically in both codes. The modes
+needed grow like $1/\sqrt{\nu^*}$: 1% in $D_{11}^*$ takes about 80 at
+$\nu^* = 6.7\times10^{-4}$ and about 170 at $6.7\times10^{-5}$, and a monoenergetic
+solve warns below $N_\xi = \max(80, 2/\sqrt{|\nu^*|})$. The ladder is stored with the
+W7-X case of `validation/independent_cross_code_v1.json`.
 
 ## The ICNTS monoenergetic benchmark
 

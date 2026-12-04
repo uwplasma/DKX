@@ -191,8 +191,8 @@ Tests: [`test_physics_limits.py`](tests/test_physics_limits.py), [`test_transpor
 ![DKX against SFINCS, MONKES and YANCC](docs/_static/figures/readme/cross_code_validation.png)
 
 On 38 upstream decks at equal discretization DKX matches SFINCS v3 to solver tolerance:
-median 4e-6, full Fokker–Planck decks 1e-8. The monoenergetic coefficients agree with MONKES
-and YANCC within 6 %, `D33` within 0.1 %
+median 4e-6, full Fokker–Planck decks 1e-8. The monoenergetic coefficients agree with YANCC
+within 1.7 % and with MONKES within 1e-4
 ([cross-code benchmarks](docs/benchmarks/cross_code.md)).
 
 ![Parity envelopes of DKX against SFINCS v3](docs/_static/figures/readme/canonical_parity.png)

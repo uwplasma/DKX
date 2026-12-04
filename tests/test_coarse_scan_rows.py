@@ -56,7 +56,7 @@ def test_scanned_factors_give_the_adjoint_pair_and_are_differentiable(monkeypatc
     w = jnp.asarray(np.random.default_rng(1).normal(size=v.shape))
 
     def solve(g, v, transpose=False):
-        segments, _ = FACTOR(coef, subs, floor, g, **{**kwargs, "inverse": False})
+        segments, _ = FACTOR(coef, subs, floor, g, **kwargs)
         return cp._apply_dense_coarse_factors(cp._unstack(list(segments)), floor, v, transpose=transpose, rows=rows)
 
     forward, backward = solve(gamma, v), solve(gamma, w, True)
