@@ -315,11 +315,12 @@ def _coarse_bands_fit(op: KineticOperator, itemsize: int = 8, *, indexed_in_loop
     counts the copy an accelerator's Krylov program makes (:data:`_ACCELERATOR_LOOP_COPIES`).
     """
     budget = _coarse_memory_budget()
-    overhead = _COARSE_BAND_RESIDENT_OVERHEAD + (_loop_copies() if indexed_in_loop else 0.0)
-    return budget is None or (
-        coarse_preconditioner_band_bytes(op) * itemsize / 8 * overhead
-        <= _TIER2_GUARD_FRACTION * budget
-    )
+    need = coarse_preconditioner_band_bytes(op) * _COARSE_BAND_RESIDENT_OVERHEAD
+    if indexed_in_loop:  # the loop copies the rows the route stores, not the upper bound
+        _, counts = _coarse_row_layout(op)
+        n_t, n_z = op.f_shape[3:]
+        need += _loop_copies() * 3.0 * sum(counts) * (n_t * n_z) ** 2 * 8.0
+    return budget is None or need * itemsize / 8 <= _TIER2_GUARD_FRACTION * budget
 
 def _coarse_factors_fit(op: KineticOperator) -> bool:
     """Whether the reusable Schur-LU-only factors fit where the bands did not.

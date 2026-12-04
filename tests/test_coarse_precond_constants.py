@@ -205,3 +205,18 @@ def test_the_coarse_guards_count_the_krylov_programs_copy_of_the_factors(monkeyp
     assert cp._coarse_factors_fit(op)
     monkeypatch.setattr(cp, "_device_memory_stats", lambda: (2.0 * need, 1.5 * need))
     assert not cp._coarse_factors_fit(op)
+
+
+def test_the_triangle_guard_charges_the_loop_copy_on_the_stored_rows(monkeypatch):
+    """The speed triangle's loop copies the rows the route stores (an ``Nxi_for_x`` ramp
+    stores fewer than the upper bound): the W7-X FP E_r deck stores 9.83 of 16.85 GiB,
+    fits a 0.9 A100 pool with that copy and does not fit the 0.75 pool."""
+    op = _load_op("quick_2species_FPCollisions_noEr")
+    _, counts = cp._coarse_row_layout(op)
+    n_t, n_z = op.f_shape[3:]
+    stored = 3.0 * sum(counts) * (n_t * n_z) ** 2 * 8.0
+    need = cp.coarse_preconditioner_band_bytes(op) * cp._COARSE_BAND_RESIDENT_OVERHEAD + stored
+    monkeypatch.setattr(cp, "_loop_copies", lambda: 1.0)
+    for budget, fits in ((1.01 * need, True), (0.99 * need, False)):
+        monkeypatch.setattr(cp, "_coarse_memory_budget", lambda b=budget: b)
+        assert cp._coarse_bands_fit(op, indexed_in_loop=True) is fits
