@@ -91,6 +91,19 @@ def test_doctor_warns_about_the_known_traps(report) -> None:
         assert phrase in text, phrase
 
 
+def test_a_gpu_hidden_on_purpose_gets_no_reinstall_advice(monkeypatch, report) -> None:
+    """``CUDA_VISIBLE_DEVICES=`` or ``JAX_PLATFORMS=cpu`` on a GPU node is a choice, not a CPU-only jaxlib."""
+    fake = copy.deepcopy(report)
+    fake["backend"] = "cpu"
+    monkeypatch.setattr(doctor.os.path, "exists", lambda path: path.startswith("/dev/nvidia"))
+    monkeypatch.delenv("JAX_PLATFORMS", raising=False)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
+    text = "\n".join(doctor._warnings(fake))
+    assert "CUDA_VISIBLE_DEVICES=''" in text and "install" not in text
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES")
+    assert "jax[cuda12]" in "\n".join(doctor._warnings(fake))
+
+
 def test_python_warnings_raised_while_checking_go_into_the_report(monkeypatch, report) -> None:
     """JAX prints compilation-cache read errors with full paths; they belong in the masked report."""
     import warnings

@@ -307,8 +307,12 @@ def _warnings(report: dict) -> list[str]:
     slurm = report["environment"]["slurm"]
     backend = report["backend"]
     if backend == "cpu" and (os.path.exists("/dev/nvidia0") or os.path.exists("/dev/nvidiactl")):
-        out.append("An NVIDIA GPU is present but JAX runs on the CPU: install the CUDA build "
-                   "(pip install -U \"jax[cuda12]\") in this environment.")
+        hidden = [f"{k}={os.environ[k]!r}" for k in ("CUDA_VISIBLE_DEVICES", "JAX_PLATFORMS") if k in os.environ]
+        if hidden:  # the user chose the CPU; say how, do not advise a reinstall
+            out.append(f"An NVIDIA GPU is present but JAX runs on the CPU because of {', '.join(hidden)}.")
+        else:
+            out.append("An NVIDIA GPU is present but JAX runs on the CPU: install the CUDA build "
+                       "(pip install -U \"jax[cuda12]\") in this environment.")
     gpus = sum(1 for d in report["devices"] if d["id"].split(":")[0] in ("cuda", "gpu", "rocm"))
     on_node = slurm.get("SLURM_GPUS_ON_NODE", "")
     if on_node.isdigit() and gpus and int(on_node) > gpus:
