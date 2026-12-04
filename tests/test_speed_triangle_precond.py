@@ -341,7 +341,7 @@ def test_it_refuses_the_route_it_does_not_implement(tmp_path, monkeypatch) -> No
     import dkx.coarse_precond as cp
 
     op = _operator(tmp_path)
-    monkeypatch.setattr(cp, "_coarse_bands_fit", lambda _op: False)
+    monkeypatch.setattr(cp, "_coarse_bands_fit", lambda _op, itemsize=8: False)
     with pytest.raises(NotImplementedError, match="dense-band route only"):
         cp.build_coarse_preconditioner(op, retain_speed_triangle=True)
 
@@ -461,5 +461,16 @@ def test_auto_takes_the_triangle_when_the_er_terms_are_active(tmp_path, monkeypa
     )
     assert S._auto_preconditioner(with_er, 1e3) == "coarse_triangle"
     assert S._auto_preconditioner(replace(with_er, dphi_hat_dpsi_hat_kinetic=jnp.asarray(0.0)), 1e3) == "coupled"
-    monkeypatch.setattr(S, "_coarse_bands_fit", lambda _op: False)
+    monkeypatch.setattr(S, "_coarse_bands_fit", lambda _op, itemsize=8: False)
     assert S._auto_preconditioner(with_er, 1e3) == "coupled"
+
+
+def test_auto_keeps_the_coarse_preconditioner_on_magnetic_drift_decks(tmp_path) -> None:
+    """Both preconditioners carry the drifts' L-diagonal part, so ``coupled`` saves no
+    iterations there and only costs its heavier apply: on the 1.52M-unknown W7-X drifts
+    deck, 65-69 iterations either way, and 125 s against 355 s warm on 16 CPU cores, 6.7 s
+    against 61 s on an A100."""
+    S = solve_modules
+    op = _two_species_operator(tmp_path, nx=4)
+    assert S._auto_preconditioner(op, 1e3) == "coupled"
+    assert S._auto_preconditioner(replace(op, with_magnetic_drifts=True), 1e3) == "coarse"
