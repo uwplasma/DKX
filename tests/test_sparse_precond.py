@@ -185,7 +185,7 @@ def test_sparse_preconditioner_does_not_change_the_answer(case: str) -> None:
 @pytest.mark.parametrize("kind", ["coarse", "sparse"])
 def test_preconditioner_keeps_the_x0_source_row(kind: str) -> None:
     """With a speed node at ``x = 0`` and ``constraintScheme = 2`` the ``x = 0``
-    constraint row reads its own source (``populateMatrix.F90``), so the border
+    constraint row reads its own source (``KineticOperator.apply``), so the border
     block ``D`` is not zero.  Without it ``C A^-1 B`` has a zero row and column
     and the preconditioner returns ``nan`` on the first iteration.  The
     reference is the assembled sparse direct solve, which dropped ``D`` as well.
