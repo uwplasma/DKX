@@ -125,6 +125,8 @@ from dkx.solve_common import (  # noqa: E402,F401  (re-exported: dkx.solve API)
     _as_columns,
     _converged_flag,
     _krylov_basis_budget_bytes,
+    _operator_norm_estimate,
+    _pinned_matvecs,
 )
 from dkx.solve_structured import (  # noqa: E402,F401  (re-exported: dkx.solve API)
     Tier1Solver,
@@ -386,6 +388,16 @@ def _resolve_solve_device(
         f"unknown solve device {device!r}; expected 'auto', 'default', 'cpu', "
         "'gpu', or a jax.Device"
     )
+
+
+def _meets_backward_error(op, result, rhs2d, tol: float, atol: float) -> bool:
+    """Whether every column's residual is within ``max(atol, tol * (||A|| ||x|| + ||b||))``."""
+    n = op.total_size
+    a_norm = float(_operator_norm_estimate(_pinned_matvecs(op)[0], n))
+    x2, b2 = (np.asarray(v, dtype=np.float64).reshape(n, -1) for v in (result.x, rhs2d))
+    res = np.asarray(result.residual_norms)
+    target = np.maximum(atol, tol * (a_norm * np.linalg.norm(x2, axis=0) + np.linalg.norm(b2, axis=0)))
+    return bool(np.all(np.isfinite(res)) and np.all(res <= target))
 
 def solve(
     op: KineticOperator,
@@ -834,6 +846,11 @@ def solve(
                     subsystem_batch=subsystem_batch, adjoint_window=tier1_adjoint_window,
                     memory_budget_gb=tier1_memory_budget_gb,
                 )
+                if not (result.converged or differentiable) and _meets_backward_error(op, result, rhs2d, tol, atol):
+                    # Normwise backward error ||r|| / (||A|| ||x|| + ||b||) within tol:
+                    # at low collisionality ||A|| ||x|| >> ||b||, and the correction
+                    # below would change the low Legendre rows by ~tol only.
+                    result = replace(result, converged=True)
                 if not (result.converged or differentiable):
                     # One defect correction before the dense Krylov fallback: at low
                     # collisionality ||A|| ||x|| >> ||b|| leaves the elimination's
