@@ -198,7 +198,7 @@ and the validation in the pull request that introduced it):
 
 In the last three rows the error is carried by the ion flow (corrected/FP − 1 of −7 to −8 %
 in the tokamak, −5 to −10 % on W7-X, −13 to −20 % on QH); the electron flow is within 3 %
-where it is not near a sign change. The electrons scatter mostly off ions, a Lorentz
+in the tokamak and on W7-X away from its sign change, and 3 to 12 % off on QH. The electrons scatter mostly off ions, a Lorentz
 (pitch-angle) process, so PAS on the non-Sonine remainder is close to exact for them; the
 ions scatter off ions with energy exchange that PAS drops. The same deficit shows in the
 single-species tokamak transport matrix, where the ion heat conductivity is 14 % low with
