@@ -14,8 +14,9 @@ Formulation
 On a single flux surface the ``1/nu`` radial transport is set by the
 bounce-averaged radial magnetic drift of trapped particles.  Following the
 bounce-averaged low-collisionality formulation of J. L. Velasco et al.,
-J. Comput. Phys. 418, 109512 (2020) and Nucl. Fusion 61, 116059 (2021), the
-effective ripple is the field-line functional
+J. Comput. Phys. 418, 109512 (2020) and Nucl. Fusion 61, 116013 (2021), the
+effective ripple of V. V. Nemov et al., Phys. Plasmas 6, 4622 (1999) is the
+field-line functional
 
     epsilon_eff^{3/2} = (pi R_0^2) / (8 sqrt(2) <|grad psi|>^2) * Gamma_c,
 
