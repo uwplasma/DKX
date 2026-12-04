@@ -779,10 +779,11 @@ _TIER1_BUDGET_GB_DEFAULT = 8.0
 _TIER1_BUDGET_ENV = "DKX_TIER1_MEMORY_BUDGET_GB"
 
 # RHSMode 1/2/3 drives (radial gradient on L=0,2; inductive E_parallel on L=1)
-# and every RHSMode 1/2/3 output moment (fluxes, flows, sources, FSA
-# constraints) live on the lowest three Legendre modes, so keeping three
-# solution blocks is exact for the standard transport quantities.
-_TIER1_KEEP_LOWEST_DEFAULT = 3
+# live on L <= 2, and every output moment on L <= 3: the vm momentum flux
+# contracts L=1 and L=3 (moments.rhsmode1_moments), the other fluxes, flows,
+# sources and FSA constraints L <= 2.  Keeping four solution blocks is
+# therefore exact for every written transport quantity.
+_TIER1_KEEP_LOWEST_DEFAULT = 4
 
 
 def _is_traced(*arrays: Any) -> bool:
@@ -1023,10 +1024,9 @@ def _truncation_supported(op: KineticOperator, keep: int) -> tuple[bool, str]:
     """Structural check that the truncated structured direct kernel applies.
 
     Assumes :func:`tier1_available` already passed (PAS/DKES family,
-    constraintScheme in {0, 2}, no point_at_x0).  Additionally every closed
-    (species, x) subsystem must retain at least ``keep`` Legendre blocks,
-    unless full recovery (``keep == n_xi``) is requested. Full recovery retains
-    each chain's own ``Nxi_for_x[ix]`` blocks and pads only inactive DOFs.
+    constraintScheme in {0, 2}, no point_at_x0).  Each closed (species, x)
+    subsystem retains ``min(keep, Nxi_for_x[ix])`` Legendre blocks, so a chain
+    with fewer than ``keep`` active blocks is solved in full.
     """
     if op.constraint_scheme not in (0, 2):
         return (
@@ -1037,11 +1037,6 @@ def _truncation_supported(op: KineticOperator, keep: int) -> tuple[bool, str]:
         return False, "point_at_x0 x-grids are not handled by the truncated kernel"
     if keep > op.n_xi:
         return False, f"keep_lowest={keep} exceeds Nxi={op.n_xi}"
-    if keep != op.n_xi and int(np.min(np.asarray(op.n_xi_for_x))) < keep:
-        return (
-            False,
-            f"min Nxi_for_x={int(np.min(np.asarray(op.n_xi_for_x)))} < keep_lowest={keep}",
-        )
     return True, ""
 
 
@@ -1055,7 +1050,7 @@ def _rhs_confined_to_lowest_blocks(
     The truncated kernel computes exactly the lowest ``keep`` Legendre blocks
     and zero-pads the rest, so it is exact iff both the drive and the requested
     output moments live on ``l < keep`` — true for the RHSMode 1/2/3 transport
-    drives and their fluxes/flows/sources, which touch only ``l <= 2``.
+    drives (``l <= 2``) and their output moments (``l <= 3``).
     """
     if _is_traced(rhs2d):
         return None

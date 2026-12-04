@@ -856,9 +856,8 @@ def _solve_tier1_truncated(
     is exact too: each (species, x) subsystem is closed, so it is eliminated
     with its own ``n_blocks = Nxi_for_x[ix]`` — precisely the packed Fortran
     discretization (``indices.F90``), whose truncated DOFs the zero-padded
-    tail already covers. Full recovery retains ``min(keep, n_blocks)`` per
-    chain and pads only inactive DOFs; partial recovery still requires
-    ``keep <= min Nxi_for_x``.
+    tail already covers. Each chain retains ``min(keep, n_blocks)`` blocks, so
+    a chain shorter than ``keep`` is solved in full.
 
     ``subsystem_batch`` sets how many of the ``B = n_species * n_x``
     independent subsystems are eliminated concurrently (the
@@ -970,7 +969,8 @@ def tier1_truncated_tail_blocks(
     _require_solvax()
     if int(keep_highest) < 1:
         raise ValueError("keep_highest must be at least 1")
-    ok, reason = _truncation_supported(op, int(keep_lowest))
+    keep_lowest = min(int(keep_lowest), op.n_xi)
+    ok, reason = _truncation_supported(op, keep_lowest)
     if not ok:
         raise NotImplementedError(
             f"structured direct selected-tail reconstruction unavailable: {reason}"
@@ -1010,6 +1010,7 @@ def tier1_truncated_tail_blocks(
 
     def solve_one(inputs, n_blocks: int):
         stream, mirror, pas_row, x_val, gamma, rhs_low, solution_low, r_c, source = inputs
+        rhs_low, solution_low = rhs_low[:n_blocks], solution_low[:n_blocks]
         block_fn = _truncated_block_fn(
             coef,
             n_xi,

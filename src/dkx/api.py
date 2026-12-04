@@ -102,7 +102,7 @@ class SolverOptions:
     device: Any = None
     memory_budget_gb: float | None = None
     cores: int | None = None
-    keep_lowest: int = 3
+    keep_lowest: int = 4
     direct_backend: str | None = None
     direct_out_of_core: bool = False
     krylov_memory_budget_gb: float | None = None

@@ -191,7 +191,7 @@ def _auto_route_structural(
     :func:`auto_solve_peak_memory_bytes` and the batched-scan chunk sizing in
     :mod:`dkx.batch`).  The one RHS-dependent check —
     :func:`_rhs_confined_to_lowest_blocks` — is replaced by the structural
-    RHSMode 1/2/3 guarantee (drives and output moments on ``l <= 2``), exactly
+    RHSMode 1/2/3 guarantee (drives on ``l <= 2``, moments on ``l <= 3``), exactly
     the fallback :func:`_auto_route` itself uses when the RHS is traced.  Any
     change to the routing conditions must be applied to both functions.
 
@@ -287,7 +287,7 @@ def _auto_route(
     sup_ok, sup_reason = _truncation_supported(op, keep)
     rhs_ok = _rhs_confined_to_lowest_blocks(op, rhs2d, keep)
     # Under trace the RHS support is unreadable; trust the structural RHSMode
-    # 1/2/3 guarantee (drives + moments on l <= 2).
+    # 1/2/3 guarantee (drives on l <= 2, moments on l <= 3).
     rhs_valid = rhs_ok if rhs_ok is not None else (int(op.rhs_mode) in (1, 2, 3))
     if sup_ok and rhs_valid:
         because = (
@@ -583,8 +583,8 @@ def solve(
             :class:`dkx.api.SolverOptions`); admission uses MUMPS's out-of-core
             memory estimate.
         tier1_keep_lowest: number of Legendre blocks the truncated structured
-            direct kernel computes exactly (default 3 — the RHSMode 1/2/3 drives and
-            output moments live on ``l <= 2``).
+            direct kernel computes exactly (default 4 — the RHSMode 1/2/3 drives live
+            on ``l <= 2`` and their output moments on ``l <= 3``).
         subsystem_batch: how many of the ``B = n_species * n_x`` independent
             (species, x) subsystems the truncated structured direct kernel
             eliminates concurrently.  ``"auto"`` (default) is backend-aware: width 1 on
