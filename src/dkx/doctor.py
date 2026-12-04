@@ -24,6 +24,7 @@ import socket
 import subprocess
 import sys
 import time
+import warnings
 from importlib import metadata
 
 _PYTHON_FLOOR = (3, 11)
@@ -97,8 +98,6 @@ def checks() -> list[tuple[str, str, str]]:
         except metadata.PackageNotFoundError:
             rows.append(("fail" if required else "warn", name, "missing" if required else "not installed"))
     try:
-        import warnings  # noqa: PLC0415
-
         import jax.numpy as jnp  # noqa: PLC0415
 
         with warnings.catch_warnings():  # the truncation warning is the finding itself
@@ -313,9 +312,13 @@ def _warnings(report: dict) -> list[str]:
     gpus = sum(1 for d in report["devices"] if d["id"].split(":")[0] in ("cuda", "gpu", "rocm"))
     on_node = slurm.get("SLURM_GPUS_ON_NODE", "")
     if on_node.isdigit() and gpus and int(on_node) > gpus:
-        out.append(f"Slurm gave this node {on_node} GPUs and this process sees {gpus}. With "
-                   "--gpus-per-task=1 each task sees one card; that is right for one dkx process "
-                   "per GPU, but jax.distributed needs --gpu-bind=none.")
+        if env.get("DKX_DISTRIBUTED", "").lower() in ("1", "true", "yes", "on"):
+            out.append(f"This process sees {gpus} of the node's {on_node} GPUs: jax.distributed fails "
+                       "under per-task GPU binding (--gpus-per-task=1); launch with --gpu-bind=none.")
+        elif slurm.get("SLURM_NTASKS_PER_NODE", "1") == "1":
+            out.append(f"This process sees {gpus} of the node's {on_node} GPUs and is the only task on "
+                       "the node: a batched scan would use all of them without the binding "
+                       "(--gpu-bind=none, or no CUDA_VISIBLE_DEVICES).")
     threads = auto["xla_threads"] or 0
     granted = m["cgroup_cpus"] or m["cores_granted"]
     if threads > granted:
@@ -339,7 +342,20 @@ def _warnings(report: dict) -> list[str]:
 
 
 def collect(deck: str | None = None) -> dict:
-    """The whole report as a JSON-ready dictionary (the input of :func:`format_report`)."""
+    """The whole report as a JSON-ready dictionary (the input of :func:`format_report`).
+
+    Python warnings raised meanwhile (a compilation-cache entry another process
+    was writing, a deprecated option) are reported in it, not printed around it.
+    """
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        report = _collect(deck)
+    seen = {str(w.message).splitlines()[0] for w in caught}
+    report["warnings"] += [f"raised while checking: {text}" for text in sorted(seen)]
+    return report
+
+
+def _collect(deck: str | None) -> dict:
     import jax  # noqa: PLC0415
 
     rows = checks()

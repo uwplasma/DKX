@@ -80,15 +80,29 @@ def test_doctor_routes_a_named_deck() -> None:
 def test_doctor_warns_about_the_known_traps(report) -> None:
     fake = copy.deepcopy(report)
     fake["devices"] = [{"id": "cuda:0", "kind": "A100", "bytes_limit": 1, "pool_bytes": None, "bytes_in_use": 0}]
-    fake["environment"] = {"variables": {}, "slurm": {"SLURM_GPUS_ON_NODE": "4"}}
+    fake["environment"] = {"variables": {"DKX_DISTRIBUTED": "1"}, "slurm": {"SLURM_GPUS_ON_NODE": "4"}}
     fake["auto"]["xla_threads"] = 10 * fake["machine"]["cores_granted"]
     fake["machine"]["cgroup_cpus"] = None
     fake["packages"]["jax"] = "0.6.2"
     fake["compile_cache"] = {"path": "/x", "bytes": 0, "files": 0, "writable": False}
     text = "\n".join(doctor._warnings(fake))
-    for phrase in ("sees 1", "--gpu-bind=none", "oversubscribe", "jax-ml/jax#33479",
+    for phrase in ("sees 1 of the node's 4", "--gpu-bind=none", "oversubscribe", "jax-ml/jax#33479",
                    "XLA_PYTHON_CLIENT_PREALLOCATE=false", "not writable"):
         assert phrase in text, phrase
+
+
+def test_python_warnings_raised_while_checking_go_into_the_report(monkeypatch, report) -> None:
+    """JAX prints compilation-cache read errors with full paths; they belong in the masked report."""
+    import warnings
+
+    def noisy(deck):
+        warnings.warn("Error reading persistent compilation cache entry\nsecond line", UserWarning)
+        warnings.warn("Error reading persistent compilation cache entry\nsecond line", UserWarning)
+        return copy.deepcopy(report)
+
+    monkeypatch.setattr(doctor, "_collect", noisy)
+    assert doctor.collect()["warnings"][-1] == (
+        "raised while checking: Error reading persistent compilation cache entry")
 
 
 def test_every_check_reports_a_known_status() -> None:
