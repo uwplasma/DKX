@@ -37,9 +37,14 @@ def _add_common_cli_args(parser: argparse.ArgumentParser) -> None:
             "threads, and a full-width pool on a many-core host is slower."
         ),
     )
+    def _positive(text: str) -> int:
+        if not text.strip().isdigit() or int(text) < 1:
+            raise argparse.ArgumentTypeError("give a positive number of devices")
+        return int(text)
+
     parser.add_argument(
         "--devices",
-        type=int,
+        type=_positive,
         default=None,
         help="Devices a batched scan may use (sets DKX_DEVICES); default every local GPU, 1 keeps it on one.",
     )
