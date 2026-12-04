@@ -45,8 +45,8 @@ convolution done on DKX's speed grid), ``p`` the response to the friction of
 an ``(N S) x (N S)`` solve.  Every moment -- ``<j.B>``, particle and heat
 fluxes, flows -- is read off the corrected state with the ordinary moment table,
 so the radial fluxes carry their back-substituted correction.  The ``1 + N S``
-right-hand sides of the first PAS solve share one elimination; ``p`` is one
-more.  The route is traceable and differentiable.
+right-hand sides of the first PAS solve share one elimination, which ``p``
+reuses wherever the route stores it.  The route is traceable and differentiable.
 
 Scope.  The radial electric field enters only through the PAS operator, valid
 for ``E* << 1`` (Maassberg et al. 2009); and Mollen et al. (Phys. Plasmas 22,
@@ -179,17 +179,20 @@ def friction_drives(pas_operator: Any, fp_operator: Any, n_sonine: int = 3) -> j
     return d[:, :, :, 1, 0, 0]
 
 
-def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int) -> jnp.ndarray:
-    """``K_PAS^-1 cols`` with ``refine`` steps of iterative refinement, ``(n, m)``."""
+def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int, factors: Any = None):
+    """``K_PAS^-1 cols`` with ``refine`` refinement steps; ``((n, m), factors)``.
+
+    ``factors`` from an earlier call are reused: every later solve is a substitution.
+    """
     from .solve import solve  # noqa: PLC0415
 
-    result = solve(op, cols, **kw)
-    x = result.x.reshape(cols.shape)
-    reuse = {} if result.factors is None else {"factors": result.factors}
+    result = solve(op, cols, **kw, **({} if factors is None else {"factors": factors}))
+    x, factors = result.x.reshape(cols.shape), result.factors
+    reuse = {} if factors is None else {"factors": factors}
     for _ in range(refine):
         residual = cols - jax.vmap(op.apply, in_axes=1, out_axes=1)(x)
         x = x + solve(op, residual, **kw, **reuse).x.reshape(cols.shape)
-    return x
+    return x, factors
 
 
 def momentum_corrected_solve(
@@ -235,7 +238,7 @@ def momentum_corrected_solve(
     unit = jnp.eye(s_n * n_sonine).reshape(-1, s_n, n_sonine)[..., None, None] * op.b_hat / b2
     rhs0 = op.rhs() if rhs is None else jnp.asarray(rhs)
     cols = jnp.concatenate([rhs0[:, None], _drive(op, d_phi, unit).T], axis=1)
-    sol = _refined_solve(op, cols, kw, refine)
+    sol, factors = _refined_solve(op, cols, kw, refine)
     g0, h = sol[:, 0], sol[:, 1:].T
 
     test = _projection(op, n_sonine)
@@ -247,7 +250,7 @@ def momentum_corrected_solve(
     # the corrected state shares g0's; its friction is a known drive.
     alpha0 = _sonine_coefficients(op, g0, test)
     alpha_ps = alpha0 - op.b_hat * flow(g0)[..., None, None] / b2
-    p = _refined_solve(op, _drive(op, d_phi, alpha_ps)[:, None], kw, refine)[:, 0]
+    p = _refined_solve(op, _drive(op, d_phi, alpha_ps)[:, None], kw, refine, factors)[0][:, 0]
     w = flow(h).reshape(len(h), -1).T  # W_ij = <B alpha_i(h_j)>
     a = jnp.linalg.solve(jnp.eye(len(h)) - w, (flow(g0) + flow(p)).reshape(-1))
     f = g0 + p + a @ h
