@@ -820,13 +820,27 @@ def _coarse_chain_lengths(rows: tuple[tuple[int, ...], tuple[int, ...]]) -> tupl
     return tuple(lengths)
 
 
-def _factor_coarse_active_chains(pinned, *, rows: tuple):
-    """Factor each generated chain through its last non-identity row only."""
+def _factor_coarse_active_chains(gen, *, rows: tuple, n_xi: int, drop_l_coupling: bool):
+    """Factor each generated chain through its last non-identity row only.
+
+    One compiled program per chain length, with the generator arrays as arguments:
+    run eagerly, each chain's elimination scan closed over freshly built generators
+    and compiled again on every solve (ten compilations and ~60 MB of process memory
+    per solve on a 10-chain deck).  One call per chain, not one program for all of
+    them, so the working set stays one chain's.
+    """
+    coef, subs, floor, gamma = gen
     lengths = _coarse_chain_lengths(rows)
     return tuple(
-        block_thomas_factor_fn(block_fn, length, store_offdiagonals=False)
-        for block_fn, length in zip(pinned, lengths, strict=True)
+        _factor_chain(coef, sub, floor[b], gamma[b], n_xi=n_xi, length=length, drop_l_coupling=drop_l_coupling)
+        for b, (sub, length) in enumerate(zip(subs, lengths, strict=True))
     ), lengths
+
+
+@functools.partial(jax.jit, static_argnames=("n_xi", "length", "drop_l_coupling"))
+def _factor_chain(coef, sub, floor, gamma, *, n_xi, length, drop_l_coupling):
+    block_fn = _coarse_subsystem_block_fn(coef, n_xi, sub, drop_l_coupling=drop_l_coupling, floor=floor, gamma=gamma)
+    return replace(block_thomas_factor_fn(block_fn, length, store_offdiagonals=False), block_fn=None)
 
 
 #: Largest 1-norm condition number of a Legendre-row block for which its explicit
@@ -1334,6 +1348,22 @@ def _apply_reusable_coarse_factors(facs, gen, v, *, transpose, n_xi, lengths, ba
     return out.reshape(v.shape)
 
 
+@functools.partial(jax.jit, static_argnames=("transpose", "n_xi", "batch", "n_tz", "drop_l_coupling"))
+def _apply_generated_coarse(gen, v, *, transpose, n_xi, batch, n_tz, drop_l_coupling):
+    """The checkpointed route: each application eliminates the generated rows again.
+
+    Serial over the 5-10 subsystems on purpose: vmap would broadcast the generator,
+    which computes all (S, X) blocks internally, to (S, X, TZ, TZ) per lane -- exactly
+    the storage this route avoids.
+    """
+    coef, subs, floor, gamma = gen
+    g = v.reshape(batch, n_xi, n_tz)
+    return jnp.stack([
+        block_thomas_checkpointed_fn(f, n_xi, g[b], transpose=transpose)
+        for b, f in enumerate(_coarse_pinned_block_fns(coef, n_xi, subs, floor, gamma, drop_l_coupling))
+    ]).reshape(v.shape)
+
+
 def build_coarse_preconditioner(
     op: KineticOperator, *, drop_l_coupling: bool = False,
     retain_speed_triangle: bool | int = False,
@@ -1531,7 +1561,6 @@ def build_coarse_preconditioner(
         # what survives the elimination, which is what decides whether the result
         # can be applied tens of times per solve or has to be rebuilt each time.
         gen_data = (list(zip(*subs)), floor, gamma)
-        pinned = _coarse_pinned_block_fns(coef, n_xi, *gen_data, drop_l_coupling)
         reusable = _coarse_factors_fit(op)
         warnings.warn(
             _coarse_reusable_fallback_message(op) if reusable
@@ -1546,18 +1575,15 @@ def build_coarse_preconditioner(
             # elimination runs here, once, and every later application is two
             # triangular solves and two block regenerations per row -- so unlike the
             # checkpointed route below these factors amortize over a Krylov solve.
-            rows = _coarse_row_layout(op)
-            factors, lengths = _factor_coarse_active_chains(
-                pinned, rows=rows
-            )
-
-            # The generators are rebuilt inside the apply from traced leaves, so the
-            # factors keep none: their ``block_fn`` would close over the stream and
-            # ExB blocks the route avoided storing.
-            factors = tuple(replace(f, block_fn=None) for f in factors)
+            # The generators are rebuilt inside the factorization and the apply from
+            # their arrays, so the factors keep none: their ``block_fn`` would close
+            # over the stream and ExB blocks the route avoided storing.
             gen = (coef, *gen_data)
-            static = {"n_xi": n_xi, "lengths": tuple(lengths), "batch": batch, "n_tz": n_tz,
-                      "drop_l_coupling": bool(drop_l_coupling)}  # fmt: skip
+            factors, lengths = _factor_coarse_active_chains(
+                gen, rows=_coarse_row_layout(op), n_xi=n_xi, drop_l_coupling=bool(drop_l_coupling)
+            )
+            static = _interned((("n_xi", n_xi), ("lengths", tuple(lengths)), ("batch", batch),
+                                ("n_tz", n_tz), ("drop_l_coupling", bool(drop_l_coupling))))  # fmt: skip
 
             def _a_inv(transpose: bool) -> Callable[[jnp.ndarray], jnp.ndarray]:
                 # A plain function whose closure holds the arrays: SOLVAX passes them
@@ -1566,28 +1592,24 @@ def build_coarse_preconditioner(
                 # alive: an E_r scan grew by one set of factors per point, and a GPU
                 # held a second copy inside the program.
                 def apply(v: jnp.ndarray) -> jnp.ndarray:
-                    return _apply_reusable_coarse_factors(factors, gen, v, transpose=transpose, **static)
+                    return _apply_reusable_coarse_factors(factors, gen, v, transpose=transpose, **dict(static))
 
                 return apply
 
         else:
 
-            def _a_inv(transpose: bool) -> Callable[[jnp.ndarray], jnp.ndarray]:
-                def apply(v: jnp.ndarray) -> jnp.ndarray:
-                    # Serial over the 5-10 subsystems on purpose: vmap would broadcast
-                    # the generator, which computes all (S, X) blocks internally, to
-                    # (S, X, TZ, TZ) per lane -- exactly the storage this route avoids.
-                    g = v.reshape(batch, n_xi, n_tz)
-                    return jnp.stack([
-                        block_thomas_checkpointed_fn(f, n_xi, g[b], transpose=transpose)
-                        for b, f in enumerate(pinned)
-                    ]).reshape(v.shape)
+            gen = (coef, *gen_data)
+            static = _interned((("n_xi", n_xi), ("batch", batch), ("n_tz", n_tz),
+                                ("drop_l_coupling", bool(drop_l_coupling))))  # fmt: skip
 
-                # Compiled once and reused: an application traces n_xi generated block
-                # rows per subsystem plus the operator ``custom_linear_solve`` holds for
-                # its implicit VJP, and re-tracing that eagerly on every Krylov
-                # application costs more than the elimination it wraps.
-                return jax.jit(apply)
+            def _a_inv(transpose: bool) -> Callable[[jnp.ndarray], jnp.ndarray]:
+                # A plain function over module-level compiled code, as on the reusable
+                # route: a ``jax.jit`` built here compiled again for every solve and
+                # held the generator arrays as constants of each program.
+                def apply(v: jnp.ndarray) -> jnp.ndarray:
+                    return _apply_generated_coarse(gen, v, transpose=transpose, **dict(static))
+
+                return apply
 
         a_inv, a_inv_t = _a_inv(False), _a_inv(True)
     if factors is not None and not _any_traced(op):
