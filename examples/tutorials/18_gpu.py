@@ -8,7 +8,8 @@ platform it finds, twice each: the first call pays the XLA compilation, the
 second is the steady-state cost of one more case of the same shape.  It then
 solves an E_r scan as one batch with ``dkx.batched_er_scan``, its points
 spread over every device of the platform (``CUDA_VISIBLE_DEVICES`` limits the
-GPUs on a shared machine).
+GPUs on a shared machine; the explicit device list here is not limited by
+``DKX_DEVICES``, which applies to ``devices="auto"``).
 
 Expect the GPU to lose on a case this small.  Compilation dominates short
 runs, and the direct factorization behind ``method = "auto"`` is launch-bound
@@ -19,7 +20,7 @@ export ``XLA_PYTHON_CLIENT_PREALLOCATE=false`` before starting when several
 processes share a card.
 
 Run:              python examples/tutorials/18_gpu.py
-Runtime:          about 29 s on a loaded 36-core CPU node, compilation included; a GPU adds its own compile.
+Runtime:          about 35 s on a laptop CPU, compilation included; a GPU adds its own compile.
 """
 
 # 1. Imports
