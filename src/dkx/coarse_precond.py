@@ -151,6 +151,37 @@ def coarse_preconditioner_band_bytes(op: KineticOperator) -> float:
     n_s, n_x, n_xi, n_t, n_z = op.f_shape
     return 3.0 * n_s * n_x * n_xi * (n_t * n_z) ** 2 * 8.0
 
+def _device_memory_stats() -> tuple[float, float] | None:
+    """``(pool, free)`` bytes of the default accelerator, ``None`` on a CPU or where
+    the backend does not report them.
+
+    The pool is ``bytes_limit``, or ``pool_bytes`` when XLA preallocated a smaller
+    one: on JAX 0.12.1 with preallocation an A4000 reports a 15.60 GiB limit and an
+    11.70 GiB pool, and a 13 GiB array does not fit.
+    """
+    if jax.default_backend() == "cpu":
+        return None
+    try:
+        stats = jax.devices()[0].memory_stats() or {}
+    except Exception:  # noqa: BLE001 - backends without memory_stats
+        return None
+    sizes = [stats.get("bytes_limit")]
+    if os.environ.get("XLA_PYTHON_CLIENT_PREALLOCATE", "true").lower() not in ("false", "0"):
+        sizes.append(stats.get("pool_bytes"))  # without preallocation it is what has grown so far
+    sizes = [float(v) for v in sizes if v]
+    return (min(sizes), min(sizes) - float(stats.get("bytes_in_use") or 0)) if sizes else None
+
+def _resident_memory_bytes(host: Callable[[], float | None], which: int) -> float | None:
+    """Memory where the solve's arrays live: the accelerator's pool (``which=0``) or
+    its free part (``which=1``) when there is one, else ``host()``.
+
+    On a GPU the operator, the bands and the Krylov basis live in device memory: a
+    Perlmutter node has 256 GB of host RAM against 40 GB per A100.  The host-side
+    direct solvers (SuperLU, MUMPS) keep reading host memory.
+    """
+    device = _device_memory_stats()
+    return host() if device is None else device[which]
+
 def _host_memory_bytes() -> float | None:
     """Physical RAM, or ``None`` when it cannot be read on this platform."""
     try:
@@ -215,7 +246,8 @@ _COARSE_BUDGET_FLOOR = 2.0**30
 def _coarse_memory_budget() -> float | None:
     """What the preconditioner may claim: available memory, else physical RAM,
     and never less than :data:`_COARSE_BUDGET_FLOOR` (or the RAM, if smaller)."""
-    available, physical = _available_memory_bytes(), _host_memory_bytes()
+    available = _resident_memory_bytes(_available_memory_bytes, 1)
+    physical = _resident_memory_bytes(_host_memory_bytes, 0)
     if available is None:
         return physical
     return max(available, _COARSE_BUDGET_FLOOR if physical is None else min(_COARSE_BUDGET_FLOOR, physical))
@@ -251,7 +283,7 @@ def _coarse_generated_peak_bytes(op: KineticOperator) -> float:
     cs = math.isqrt(n_xi - 1) + 1 if n_xi > 1 else 1
     return (-(-n_xi // cs) + 3 * cs) * (n_t * n_z) ** 2 * 8.0
 
-def _coarse_bands_fit(op: KineticOperator) -> bool:
+def _coarse_bands_fit(op: KineticOperator, itemsize: int = 8) -> bool:
     """Whether the coarse preconditioner's dense bands fit this machine.
 
     Measured on the 2026-08-01 upstream campaign: five decks were killed by the OS
@@ -267,7 +299,7 @@ def _coarse_bands_fit(op: KineticOperator) -> bool:
     """
     budget = _coarse_memory_budget()
     return budget is None or (
-        coarse_preconditioner_band_bytes(op) * _COARSE_BAND_RESIDENT_OVERHEAD
+        coarse_preconditioner_band_bytes(op) * itemsize / 8 * _COARSE_BAND_RESIDENT_OVERHEAD
         <= _TIER2_GUARD_FRACTION * budget
     )
 
@@ -801,29 +833,18 @@ def _factor_coarse_active_chains(pinned, *, rows: tuple):
 #: inverse replaces the LU in the apply.  Inverting loses ``cond * eps`` and the
 #: inverse loses what an LU solve keeps on a near-singular block: the 2-species
 #: magnetic-drift test deck (cond up to 1e16) went from 18 GCROT iterations to
-#: 6000 without converging.  Production decks measure 3e4 or below.
+#: 6000 without converging.  The choice is made per row: the ill-conditioned rows
+#: are the lowest Legendre ones (W7-X PAS, 672,610 unknowns: l = 0 at 6e9, every
+#: other row below 3e6; HSX PAS: l = 0 to 4, up to 2.5e10), so the other rows keep
+#: their inverses and nothing is eliminated twice.
 _INVERSE_COND_LIMIT = 1e7
-
-
-def _explicit_inverse(blocks):
-    """Inverses of a stack of square blocks, from one LU each, and their 1-norm
-    condition numbers.
-
-    The apply runs two sweeps over every Legendre row on each Krylov iteration.
-    A triangular solve is a latency-bound pair of kernels on a GPU, where a stored
-    inverse makes each row one batched product; the LU is spent once, here.
-    """
-    eye = jnp.eye(blocks.shape[-1], dtype=blocks.dtype)
-    inverse = jax.vmap(lambda a: lu_solve(lu_factor(a), eye))(blocks)
-    one_norm = lambda a: jnp.max(jnp.sum(jnp.abs(a), axis=-2), axis=-1)  # noqa: E731
-    return inverse, one_norm(blocks) * one_norm(inverse)
 
 
 def _row_solve(solver: tuple, v, *, transpose: bool):
     """``Delta^-1 v`` (or ``Delta^-T v``) for every active chain of one row.
 
     ``solver`` is ``(inverse,)``, applied as a batched product, or ``(lu, piv)``,
-    the triangular solves of :func:`_explicit_inverse`'s fallback.
+    applied as triangular solves.
     """
     if len(solver) == 1:
         return jax.vmap(lambda b, x: x @ b if transpose else b @ x)(solver[0], v)
@@ -858,10 +879,13 @@ def _factor_coarse_rows(
     One ``lax.scan`` per run of equal ``counts`` (:func:`_row_segments`) eliminates the
     rows, so the program does not grow with ``Nxi``; a run starts from the row above
     it padded with identity solves and zero couplings, which subtract nothing.
-    Returns, per run, the stacked rows ``(delta_inverse, lower, upper)`` with
-    ``inverse`` and ``(delta_lu, delta_piv, lower, upper)`` without, each shaped
-    ``(rows, counts[l], ...)``.  ``store`` keeps the returned blocks at that (lower)
-    precision, the elimination itself staying in float64.
+    Returns, per run, the stacked rows ``(delta, delta_piv, lower, upper)``, each
+    shaped ``(rows, counts[l], ...)``, and the largest 1-norm condition number of a
+    row block.  With ``inverse`` each run also carries ``ok``, shaped ``(rows,)``:
+    ``delta`` is the explicit inverse on the rows whose blocks are all within
+    :data:`_INVERSE_COND_LIMIT` and the LU on the others, and the Schur update below
+    each row uses the same choice.  Without it ``delta`` is the LU.  ``store`` keeps the returned blocks at that (lower) precision,
+    the elimination itself staying in float64.
     """
     order, counts = rows
     take = functools.partial(jnp.take, indices=jnp.asarray(order), axis=0)
@@ -881,19 +905,33 @@ def _factor_coarse_rows(
     def step(nxt, ell, c):
         head = (tuple(a[:c] for a in subs), floor[:c], gamma[:c])
         lower, diag, upper = jax.vmap(row_blocks, in_axes=(0, 0, 0, None))(*head, ell)
-        diag = diag - upper @ _row_solve(nxt[:-2], nxt[-2], transpose=False)
-        if inverse:
-            inv, cond = _explicit_inverse(diag)
-            return (inv, lower, upper), jnp.max(cond)
-        return (*jax.vmap(lu_factor)(diag), lower, upper), jnp.zeros(())
+        mat, piv, below = nxt[0], nxt[1], nxt[2]
+        coupled = jax.lax.cond(
+            nxt[4],
+            lambda: _row_solve((mat,), below, transpose=False),
+            lambda: _row_solve((mat, piv), below, transpose=False),
+        ) if inverse else _row_solve((mat, piv), below, transpose=False)
+        diag = diag - upper @ coupled
+        lu, piv = jax.vmap(lu_factor)(diag)
+        if not inverse:
+            return (lu, piv, lower, upper, jnp.zeros((), bool)), jnp.zeros(())
+        eye = jnp.eye(m, dtype=diag.dtype)
+        inv = jax.vmap(lambda a, q: lu_solve((a, q), eye))(lu, piv)
+        one_norm = lambda a: jnp.max(jnp.sum(jnp.abs(a), axis=-2), axis=-1)  # noqa: E731
+        cond = jnp.max(one_norm(diag) * one_norm(inv))
+        ok = cond <= _INVERSE_COND_LIMIT
+        return (jnp.where(ok, inv, lu), piv, lower, upper, ok), cond
 
     def pad(fac, c):  # no-op rows for the chains that stop at the row below
+        # The identity is its own inverse and its own LU, so it pads either kind of row.
         fac = None if fac is None else tuple(a.astype(low) if a.dtype == store else a for a in fac)
         k = c - (0 if fac is None else fac[0].shape[0])
         eye = jnp.broadcast_to(jnp.eye(m, dtype=low), (k, m, m))
         piv = jnp.broadcast_to(jnp.arange(m, dtype=jnp.int32), (k, m))
-        fill = (eye, *(() if inverse else (piv,)), jnp.zeros_like(eye), jnp.zeros_like(eye))
-        return fill if fac is None else tuple(jnp.concatenate([a, f]) for a, f in zip(fac, fill))
+        fill = (eye, piv, jnp.zeros_like(eye), jnp.zeros_like(eye))
+        if fac is None:
+            return (*fill, jnp.asarray(inverse))
+        return (*(jnp.concatenate([a, f]) for a, f in zip(fac[:4], fill)), fac[4])
 
     fac = None
     runs = _row_segments(counts)
@@ -912,7 +950,7 @@ def _factor_coarse_rows(
         )
         fac = tuple(a[0] for a in segments[i])
         cond = jnp.maximum(cond, jnp.max(conds))
-    return tuple(segments), cond
+    return tuple(seg if inverse else seg[:4] for seg in segments), cond
 
 
 #: The f-block terms the coarse preconditioner does not represent, and the
@@ -985,11 +1023,19 @@ def _apply_dense_coarse_factors(factors, floor, rhs, *, transpose, rows):
 
 
 def _unstack(runs: list) -> tuple:
-    """Per-row ``(solver, lower, upper)`` from the stacked runs, releasing each run once sliced."""
+    """Per-row ``(*solver, lower, upper)`` from the stacked runs of
+    :func:`_factor_coarse_rows`, releasing each run once sliced: ``(inverse,)`` on
+    the rows it inverted, ``(lu, piv)`` on the others."""
     rows: list = []
     for i in range(len(runs)):
         run, runs[i] = runs[i], None
-        rows += [tuple(a[j] for a in run) for j in range(run[0].shape[0])]
+        arrays, ok = (run[:4], run[4]) if len(run) == 5 else (run, None)
+        if isinstance(ok, jax.core.Tracer):
+            raise ValueError("per-row inverses need concrete factors; eliminate a traced operator with inverse=False")
+        ok = np.zeros(run[0].shape[0], bool) if ok is None else np.asarray(ok)
+        for j in range(arrays[0].shape[0]):
+            mat, piv, lower, upper = (a[j] for a in arrays)
+            rows.append((mat, lower, upper) if ok[j] else (mat, piv, lower, upper))
     return tuple(rows)
 
 
@@ -1262,6 +1308,32 @@ def _strict_upper_speed_coupling(op: KineticOperator, mask: jnp.ndarray):
     return strictly_upper * mask.T[None, :, :, None]
 
 
+@functools.partial(
+    jax.jit, static_argnames=("transpose", "n_xi", "lengths", "batch", "n_tz", "drop_l_coupling")
+)
+def _apply_reusable_coarse_factors(facs, gen, v, *, transpose, n_xi, lengths, batch, n_tz, drop_l_coupling):
+    """Both substitution sweeps of the reusable route, its off-diagonal blocks regenerated.
+
+    The factors and the arrays the generators rebuild blocks from are arguments, never
+    closed over: a concrete leaf reached from inside a lowering is a compile-time
+    constant of it, and XLA holds a second copy.  Closing over the generator brought
+    the unstored bands back as constants: "15.52GB total", OOM-killed at 640 s, on
+    filteredW7XNetCDF_2species_magneticDrifts_noEr (tests/test_coarse_precond_constants.py).
+    Serial over the 5-10 subsystems for the reason given in
+    :func:`build_coarse_preconditioner`.
+    """
+    coef_t, subs_t, floor_t, gamma_t = gen
+    block_fns = _coarse_pinned_block_fns(coef_t, n_xi, subs_t, floor_t, gamma_t, drop_l_coupling)
+    g = v.reshape(batch, n_xi, n_tz)
+    low = facs[0].delta_lu.dtype
+    out = (g.astype(low) / (1.0 + floor_t).astype(low)[:, None, None]).astype(g.dtype)
+    for b, (fac, block_fn, length) in enumerate(zip(facs, block_fns, lengths, strict=True)):
+        out = out.at[b, :length].set(
+            block_thomas_solve(replace(fac, block_fn=block_fn), g[b, :length], transpose=transpose)
+        )
+    return out.reshape(v.shape)
+
+
 def build_coarse_preconditioner(
     op: KineticOperator, *, drop_l_coupling: bool = False,
     retain_speed_triangle: bool | int = False,
@@ -1361,7 +1433,18 @@ def build_coarse_preconditioner(
     )
     factors = None  # the one-shot checkpointed route keeps none
 
-    if _coarse_bands_fit(op):
+    dense = _coarse_bands_fit(op)
+    # Where float64 bands do not fit but float32 ones do, keep the bands and store
+    # them in float32, as the Phi1 border does: the elimination runs in float64 and
+    # only the kept rows are rounded, which keeps float64's iteration count.
+    # Rounding before the Schur update instead lost the HSX Nx = 16 chains.
+    f32 = not dense and not retain_speed_triangle and _coarse_bands_fit(op, itemsize=4)
+    if f32:
+        warnings.warn(
+            f"{_coarse_route_preamble(op)}Storing the coarse factors in float32.",
+            RuntimeWarning, stacklevel=2,
+        )
+    if dense or f32:
         # Rows go straight from the generator into the elimination, so no band is
         # materialized first, and only the rows each chain keeps are stored.
         rows = _coarse_row_layout(op)
@@ -1370,16 +1453,16 @@ def build_coarse_preconditioner(
             drop_l_coupling=bool(drop_l_coupling),
             # A Phi1 border needs the factors applied ``p ~ Ntheta Nzeta`` times to build
             # its Schur complement, and they only precondition: keep them in float32.
-            store=jnp.float32 if op.include_phi1 else None,
+            store=jnp.float32 if op.include_phi1 or f32 else None,
         )  # fmt: skip
-        # Explicit inverses where the blocks are well conditioned.  A traced
-        # operator cannot be inspected, so it keeps the LU it always had.
-        traced = any(isinstance(a, jax.core.Tracer) for a in jax.tree_util.tree_leaves(subs))
-        factors, cond = factor(inverse=not traced)
-        if not (traced or isinstance(cond, jax.core.Tracer)) and not float(cond) <= _INVERSE_COND_LIMIT:
-            factors, _ = factor(inverse=False)
-
-        factors = list(factors)
+        # Explicit inverses on the rows whose blocks are well conditioned, decided in
+        # the one elimination.  A traced operator cannot be inspected and keeps the LU.
+        # So do float32 rows on a CPU: there the inverses sped the W7-X drifts deck up
+        # 1.26x (16 cores, 170 -> 135 s) but slowed the 8-iteration 672k PAS deck 7%
+        # (30.3 -> 32.5 s warm).  On a GPU, where a triangular solve is latency-bound,
+        # they were never slower (A4000: drifts 3.2 -> 1.75 s, PAS 1.9 -> 1.5 s warm).
+        traced = any(isinstance(a, jax.core.Tracer) for a in jax.tree_util.tree_leaves((subs, floor, gamma)))
+        factors = list(factor(inverse=not (traced or (f32 and jax.default_backend() == "cpu")))[0])
         upper = (
             _strict_upper_speed_coupling(op, mask) if retain_speed_triangle else None
         )
@@ -1389,6 +1472,13 @@ def build_coarse_preconditioner(
         sweeps = 0 if retain_speed_triangle is True else int(retain_speed_triangle or 0)
         split = lengths = offsets = None
         if upper is not None and retain_speed_triangle is True:
+            # The speed-triangle apply reads whole chains, so its rows share one kind.
+            if traced:
+                factors = [run[:4] for run in factors]
+            elif all(bool(np.all(np.asarray(run[4]))) for run in factors):
+                factors = [(run[0], run[2], run[3]) for run in factors]
+            else:
+                factors = [run[:4] for run in factor(inverse=False)[0]]
             split, lengths, offsets = _split_factors_by_speed(factors, rows, n_s)  # empties the list
             factors = None
         else:
@@ -1461,42 +1551,24 @@ def build_coarse_preconditioner(
                 pinned, rows=rows
             )
 
-            def _a_inv(transpose: bool) -> Callable[[jnp.ndarray], jnp.ndarray]:
-                # Both the factors and the arrays the generators rebuild blocks
-                # from are ARGUMENTS, never closed over: a concrete leaf reached
-                # from inside a lowering is a compile-time constant of it, and
-                # XLA holds a second copy.  The factors alone are not enough ---
-                # the generator regenerating the unstored off-diagonals closes
-                # over the (TZ, TZ) stream and exb blocks, and
-                # GeneratedBlockTridiagFactors carries it as a *static* field, so
-                # the bands this route avoided storing came back as constants:
-                # "15.52GB total", OOM-killed at 640 s, on
-                # filteredW7XNetCDF_2species_magneticDrifts_noEr.  Rebuilding the
-                # generators here, from traced leaves, is what makes the storage
-                # claim true (tests/test_coarse_precond_constants.py).
-                @jax.jit
-                def apply(facs: tuple, gen: tuple, v: jnp.ndarray) -> jnp.ndarray:
-                    coef_t, subs_t, floor_t, gamma_t = gen
-                    block_fns = _coarse_pinned_block_fns(
-                        coef_t, n_xi, subs_t, floor_t, gamma_t, drop_l_coupling
-                    )
-                    # Serial over the 5-10 subsystems for the same reason as below.
-                    g = v.reshape(batch, n_xi, n_tz)
-                    low = facs[0].delta_lu.dtype
-                    out = (g.astype(low) / (1.0 + floor_t).astype(low)[:, None, None]).astype(g.dtype)
-                    solved = [
-                        block_thomas_solve(
-                            replace(fac, block_fn=block_fn), g[b, :length], transpose=transpose
-                        )
-                        for b, (fac, block_fn, length) in enumerate(
-                            zip(facs, block_fns, lengths, strict=True)
-                        )
-                    ]
-                    for b, (solution, length) in enumerate(zip(solved, lengths, strict=True)):
-                        out = out.at[b, :length].set(solution)
-                    return out.reshape(v.shape)
+            # The generators are rebuilt inside the apply from traced leaves, so the
+            # factors keep none: their ``block_fn`` would close over the stream and
+            # ExB blocks the route avoided storing.
+            factors = tuple(replace(f, block_fn=None) for f in factors)
+            gen = (coef, *gen_data)
+            static = {"n_xi": n_xi, "lengths": tuple(lengths), "batch": batch, "n_tz": n_tz,
+                      "drop_l_coupling": bool(drop_l_coupling)}  # fmt: skip
 
-                return functools.partial(apply, factors, (coef, *gen_data))
+            def _a_inv(transpose: bool) -> Callable[[jnp.ndarray], jnp.ndarray]:
+                # A plain function whose closure holds the arrays: SOLVAX passes them
+                # to the compiled solve as arguments.  A ``functools.partial`` bakes
+                # them into it as constants, which the compilation cache then keeps
+                # alive: an E_r scan grew by one set of factors per point, and a GPU
+                # held a second copy inside the program.
+                def apply(v: jnp.ndarray) -> jnp.ndarray:
+                    return _apply_reusable_coarse_factors(factors, gen, v, transpose=transpose, **static)
+
+                return apply
 
         else:
 

@@ -165,6 +165,12 @@ def test_the_pitch_warning_reads_the_magnitude_of_a_signed_nu_star() -> None:
         _warn_if_pitch_underresolved(-0.96, 24)
     with pytest.warns(UserWarning, match="Nxi >= 80"):
         _warn_if_pitch_underresolved(-1.0e-3, 24)
+    # W7-X EIM at nu/v = 1e-5: 140 modes leave D11* 1.9% low; 280 agree with MONKES to 5e-5.
+    with pytest.warns(UserWarning, match="Nxi >= 245"):
+        _warn_if_pitch_underresolved(-6.7e-5, 140)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _warn_if_pitch_underresolved(-6.7e-5, 280)
 
 
 def test_normalization_physics_gates() -> None:
@@ -546,3 +552,79 @@ def test_cross_coefficient_sign_is_independent_of_the_iota_orientation(tmp_path)
         assert d31 > 0.0
         assert d13 == pytest.approx(-d31, rel=1e-6)
         assert [d11, d31, d13] == pytest.approx(ref, rel=1e-6)
+
+
+def test_d33_extrapolates_to_the_circulating_fraction_as_nu_goes_to_zero(tmp_path) -> None:
+    """``D33* -> f_c`` as ``nu* -> 0`` (Beidler et al., Nucl. Fusion 51, 076001 (2011), Sec. 2).
+
+    On a circular tokamak surface, ``B = B0 (1 + 0.1 cos theta)``, the approach is
+    ``D33* = f_c + c sqrt(nu*)``: at ``(Ntheta, Nxi) = (127, 400)`` the excess over
+    ``f_c`` is 15.65%, 5.05% and 1.60% at ``nuPrime`` = 1e-3, 1e-4, 1e-5, a factor
+    3.10 and 3.16 per decade (``sqrt(10)`` = 3.162).  Richardson extrapolation of the
+    last two points in ``sqrt(nu)`` gives ``f_c`` to 4.8e-5; a three-point fit that
+    also keeps an ``O(nu)`` term gives 2.2e-4, which bounds the extrapolation error.
+    The 1e-3 tolerance sits above both.  ``Ntheta`` = 191 and ``Nxi`` = 800 move the
+    ``nuPrime`` = 1e-5 value by 7e-6.  ``f_c`` is the independent quadrature of
+    :func:`dkx.shaing_callen.trapped_fraction`.
+    """
+    from dkx.monoenergetic import monoenergetic_database
+    from dkx.shaing_callen import trapped_fraction
+
+    deck = tmp_path / "circular.namelist"
+    deck.write_text(
+        _SIGN_DECK.format(iota=0.4542, g_hat=3.7481)
+        .replace("epsilon_t = -0.07053", "epsilon_t = -0.1")
+        .replace("Ntheta = 25", "Ntheta = 127")
+        .replace("Nxi = 48", "Nxi = 400")
+    )
+    db = monoenergetic_database(deck, [1e-4, 1e-5], [0.0], tol=1e-10)
+    coarse, fine = (float(v) for v in np.ravel(db.d33_star))
+    root10 = np.sqrt(10.0)
+    extrapolated = (root10 * fine - coarse) / (root10 - 1.0)
+    theta = np.linspace(0.0, 2.0 * np.pi, 512, endpoint=False)
+    f_c = 1.0 - trapped_fraction(1.0 + 0.1 * np.cos(theta))
+    assert fine / f_c - 1.0 == pytest.approx(0.0160, abs=5e-4)
+    assert extrapolated == pytest.approx(f_c, rel=1e-3)
+
+
+def test_w7x_eim_matches_monkes_at_the_same_coarse_grid(tmp_path) -> None:
+    """W7-X EIM, ``s = 0.2``, ``nu/v = 0.016 1/m``, at ``(Ntheta, Nzeta, Nxi) = (15, 31, 40)``.
+
+    The reference is MONKES ``add6c3f`` (Escoto et al., Nucl. Fusion 64, 076030
+    (2024)) run on the YANCC ``boozmn_wout_w7x_eim.nc`` at this grid; its raw DKES
+    coefficients are mapped to ``D*`` with the normalization of the W7-X row of
+    ``validation/independent_cross_code_v1.json``.  Both codes keep the same 78
+    Boozer modes and collocate the angles on the same grid, and they differ by
+    7.4e-5, 8.8e-5 and 2.6e-6 in ``D11*``, ``D31*`` and ``D33*`` here and by
+    8.0e-5, 8.7e-5 and 2.6e-6 at ``(27, 55, 140)``: the difference does not move
+    with the grid, so it comes from the mode amplitudes (the two codes
+    interpolate between surfaces differently, up to 1.7e-6 B00), not from the
+    discretization.  The 3e-4 tolerance is three times the measured value.
+    """
+    import json
+
+    from dkx.monoenergetic import monoenergetic_database
+    from tools.release.artifacts import dkes_to_beidler
+
+    root = Path(__file__).resolve().parents[1]
+    case = next(c for c in json.loads(
+        (root / "validation" / "independent_cross_code_v1.json").read_text()
+    )["cases"] if c["id"] == "w7x_eim_monkes")
+    norm = case["normalization"]
+    deck = (root / case["inputs"]["dkx_deck"]).read_text()
+    for key, value in (("Ntheta", 15), ("Nzeta", 31), ("Nxi", 40)):
+        deck, count = re.subn(rf"(?m)^(\s*{key}\s*=).*$", rf"\g<1> {value}", deck)
+        assert count == 1, key
+    (tmp_path / "w7x.namelist").write_text(deck)
+    db = monoenergetic_database(tmp_path / "w7x.namelist", [norm["nu_prime"]], [0.0])
+    monkes = dkes_to_beidler(
+        d11=4.022182099624791e-03, d31=-3.274454542874629e-02, d13=3.274452895482070e-02,
+        d33=3.774441152032679e01, d33_spitzer=4.139193315317884e01,
+        nu_over_v=case["equations"]["nu_over_v_per_m"], g_hat=norm["g_hat_T_m"],
+        iota=norm["iota"], b0_over_bbar=norm["B0_T"], r_hat=norm["local_r_m"],
+        raw_b0_over_bbar=norm["raw_B0_T"], cross_orientation=norm["cross_orientation"],
+        psi_p=norm["psi_p_reference"],
+    )
+    for ij in ("11", "31", "13", "33"):
+        got = float(np.ravel(getattr(db, f"d{ij}_star"))[0])
+        assert got == pytest.approx(monkes[f"D{ij}_star"], rel=3e-4), ij

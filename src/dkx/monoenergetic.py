@@ -717,19 +717,26 @@ def _monoenergetic_nu_star(op: KineticOperator, geom: Any) -> float:
 
 
 def _warn_if_pitch_underresolved(nu_star: float, n_xi: int) -> None:
-    """Warn when fewer than 80 Legendre modes resolve a ``nu_star <= 1e-2`` solve.
+    """Warn when a ``|nu_star| <= 1e-2`` solve has fewer than ``max(80, 2/sqrt|nu_star|)`` Legendre modes.
 
     Measured on NCSX at ``s = 0.25`` with ``(Ntheta, Nzeta) = (15, 21)``, the
     error of ``D11*`` at ``Nxi = 40`` against ``Nxi = 80`` is 0.02% at
     ``nu_star = 1e-2``, 0.5% at 5e-3, 2.3% at 3e-3 and 17% at 1e-3 (0.160
-    against 0.194; 0.194 at ``Nxi = 120``).  The solve converges either way, so
-    nothing else flags it.
+    against 0.194; 0.194 at ``Nxi = 120``).  On W7-X EIM at ``s = 0.2``,
+    ``(27, 55)``, against ``Nxi = 280`` (MONKES and DKX agree there to 5e-5),
+    ``D11*`` is off by 0.7% at ``Nxi = 80`` for ``nu_star = 6.7e-4`` and by 1.9%
+    at 140, 0.3% at 200 for ``nu_star = 6.7e-5``: the modes needed grow like
+    ``nu_star^(-1/2)``, which ``2/sqrt|nu_star|`` follows (77 and 244 at those
+    two points).  The solve converges either way, so nothing else flags it.
     """
     # nu* carries the sign of iota (and of nu_n on RHSMode 3); the threshold is on |nu*|.
-    if abs(float(nu_star)) <= 1e-2 and int(n_xi) < 80:
+    nu = abs(float(nu_star))
+    needed = max(80, int(np.ceil(2.0 / np.sqrt(nu)))) if nu > 0.0 else 80
+    if nu <= 1e-2 and int(n_xi) < needed:
         warnings.warn(
             f"nu* = {float(nu_star):.2g} with Nxi = {int(n_xi)}: below nu* = 1e-2 the "
-            "monoenergetic D11 needs Nxi >= 80 (17% low at Nxi = 40, nu* = 1e-3 on NCSX).",
+            f"monoenergetic D11 needs Nxi >= {needed} (17% low at Nxi = 40, nu* = 1e-3 on NCSX; "
+            "1.9% low at Nxi = 140, nu* = 6.7e-5 on W7-X).",
             stacklevel=2,
         )
 
