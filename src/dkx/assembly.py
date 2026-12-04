@@ -21,8 +21,8 @@ products is the number of column groups, which is near that bound.
 
 The border is not recovered this way. Its rows are dense, and a dense row makes
 every pair of columns conflict, which would force one product per column and
-undo the method. :func:`dkx.coarse_precond._materialize_borders` already probes
-``B`` and ``C`` exactly with ``extra_size`` products, so the bordered matrix is
+undo the method. :func:`dkx.coarse_precond._materialize_full_border` already probes
+``B``, ``C`` and ``D`` exactly with ``extra_size`` products, so the bordered matrix is
 assembled from those pieces around the recovered f-block.
 
 The pattern must cover every coupling: an entry outside it lands on another
@@ -225,7 +225,7 @@ def assemble_operator(
     import scipy.sparse as sparse  # noqa: PLC0415
     from solvax.compression import matrix_from_products, verify_products  # noqa: PLC0415
 
-    from dkx.coarse_precond import _materialize_borders  # noqa: PLC0415
+    from dkx.coarse_precond import _materialize_full_border  # noqa: PLC0415
 
     f_size, extra = op.f_size, op.extra_size
     shape = op.f_shape
@@ -247,11 +247,11 @@ def assemble_operator(
     block.eliminate_zeros()
 
     if extra:
-        b_cols, c_rows = _materialize_borders(op)
+        b_cols, c_rows, d_block = _materialize_full_border(op)
         matrix = sparse.bmat(
             [
                 [block, sparse.csr_matrix(np.asarray(b_cols))],
-                [sparse.csr_matrix(np.asarray(c_rows)), sparse.csr_matrix((extra, extra))],
+                [sparse.csr_matrix(np.asarray(c_rows)), sparse.csr_matrix(np.asarray(d_block))],
             ],
             format="csr",
         )
