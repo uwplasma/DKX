@@ -35,6 +35,7 @@ not the constants.
 
 from __future__ import annotations
 
+import re
 import warnings
 from dataclasses import replace
 from pathlib import Path
@@ -49,6 +50,7 @@ from dkx.coarse_precond import (
     _coarse_generated_fallback_message,
     _coarse_generated_peak_bytes,
     _coarse_reusable_fallback_message,
+    _available_memory_bytes,
     _host_memory_bytes,
     build_coarse_preconditioner,
     coarse_preconditioner_band_bytes,
@@ -255,6 +257,34 @@ def test_unknown_host_memory_does_not_cost_the_fast_route(monkeypatch):
     """A platform that cannot report its RAM must not be demoted on a guess."""
     monkeypatch.setattr("dkx.coarse_precond._coarse_memory_budget", lambda: None)
     assert _coarse_bands_fit(_small_op())
+
+
+def test_an_accelerator_budgets_device_arrays_on_the_card_and_host_solvers_on_the_host(monkeypatch):
+    """The coarse guard reads the card; SuperLU and MUMPS, which factor on the host, keep host memory.
+
+    Host RAM on a Perlmutter GPU node is 256 GB against 40 GB per A100: a guard reading the
+    host admits 53 GiB of float64 bands that the card cannot hold.  With preallocation the
+    pool is ``pool_bytes``: JAX 0.12.1 on an A4000 reports a 15.60 GiB limit and an 11.70 GiB pool.
+    """
+    import dkx.coarse_precond as cp
+    from dkx.solve_direct import superlu_fits
+
+    host = (_host_memory_bytes(), _available_memory_bytes(), superlu_fits(10_000))
+    stats = {"bytes_limit": 15.6 * 2**30, "pool_bytes": 11.7 * 2**30, "bytes_in_use": 1.7 * 2**30}
+
+    class _Card:
+        def memory_stats(self):
+            return stats
+
+    monkeypatch.setattr(cp.jax, "default_backend", lambda: "gpu")
+    monkeypatch.setattr(cp.jax, "devices", lambda *a: [_Card()])
+    monkeypatch.delenv("XLA_PYTHON_CLIENT_PREALLOCATE", raising=False)
+    assert cp._device_memory_stats() == (11.7 * 2**30, 10.0 * 2**30)
+    assert cp._coarse_memory_budget() == 10.0 * 2**30
+    assert (_host_memory_bytes(), superlu_fits(10_000)) == (host[0], host[2])
+    assert _available_memory_bytes() == pytest.approx(host[1], abs=2**30)  # the host's, still moving
+    monkeypatch.setenv("XLA_PYTHON_CLIENT_PREALLOCATE", "false")  # pool_bytes is only what has grown
+    assert cp._device_memory_stats() == (15.6 * 2**30, 13.9 * 2**30)
 
 
 def test_host_memory_is_readable_here():
@@ -532,7 +562,6 @@ def test_the_budget_prefers_available_memory_over_physical_ram(monkeypatch):
     from dkx import batch, execution
 
     assert execution._host_memory_budget_bytes() == 64.0e9
-    monkeypatch.setattr(batch, "_device_memory_bytes", lambda: None)
     monkeypatch.setattr(batch, "_host_memory_bytes", lambda: 64.0e9)  # bound at import
     assert batch.resolve_memory_budget_bytes() == batch._DEFAULT_BUDGET_FRACTION * 64.0e9
 
@@ -601,3 +630,51 @@ def test_the_42gb_bands_are_refused_on_a_62gb_box(monkeypatch):
     assert not coarse_precond._coarse_bands_fit(op)
     monkeypatch.setattr("dkx.coarse_precond._coarse_memory_budget", lambda: bands * 1.6)
     assert coarse_precond._coarse_bands_fit(op)
+
+
+def test_float32_bands_take_over_where_float64_ones_do_not_fit(monkeypatch):
+    """Between the two band sizes the factors are stored in float32 and keep float64's iterations.
+
+    The elimination runs in float64 and only the stored rows are rounded, the
+    storage-only reduced precision of Anzt et al., Concurrency Computat. Pract.
+    Exper. 31, e4460 (2019).  This deck is chosen because Nx = 16 makes its
+    electron speed chains ill-conditioned: rounding each row before the Schur
+    update instead took 232 iterations here against float64's 164.
+    """
+    text = (REF / "multispecies_HSX_FPCollisions_DKESTrajectories.input.namelist").read_text()
+    for key, value in (("Ntheta", 5), ("Nzeta", 5), ("Nxi", 8), ("Nx", 16)):
+        text, count = re.subn(rf"(?m)^(\s*{key}\s*=\s*)\S+", rf"\g<1>{value}", text)
+        assert count == 1, key
+    op = KineticOperator.from_namelist(parse_sfincs_input_text(text))
+    rhs = op.rhs()
+    reference = solve(op, rhs, method="gmres", preconditioner="coarse", tol=1e-10, emit=None)
+    bands = coarse_precond.coarse_preconditioner_band_bytes(op)
+    monkeypatch.setattr("dkx.coarse_precond._coarse_memory_budget", lambda: 0.8 * bands)
+    assert not coarse_precond._coarse_bands_fit(op)
+    assert coarse_precond._coarse_bands_fit(op, itemsize=4)
+    with pytest.warns(RuntimeWarning, match="float32"):
+        result = solve(op, rhs, method="gmres", preconditioner="coarse", tol=1e-10, emit=None)
+    assert result.converged
+    assert int(result.iterations) <= 1.1 * int(reference.iterations)  # measured 170 against 164
+    scale = float(jnp.max(jnp.abs(reference.x)))
+    np.testing.assert_allclose(np.asarray(result.x), np.asarray(reference.x), rtol=0, atol=1e-8 * scale)
+
+
+def test_float32_rows_are_inverted_on_an_accelerator_only(monkeypatch):
+    """A triangular solve is latency-bound on a GPU and a stored inverse is one batched product.
+
+    Float32 rows, warm, A/B/A/B: on an RTX A4000 the inverses took the W7-X drifts deck at
+    13x31x40x6 from 3.2 to 1.75 s and a 13x31x40 W7-X PAS deck from 1.9 to 1.5 s; on 16 CPU cores
+    they slowed the 672k-unknown PAS deck from 30.3 to 32.5 s, so the CPU keeps the LU.
+    """
+    op = _small_op()
+    bands = coarse_precond.coarse_preconditioner_band_bytes(op)
+    monkeypatch.setattr("dkx.coarse_precond._coarse_memory_budget", lambda: 0.8 * bands)
+    seen = []
+    real = coarse_precond._factor_coarse_rows
+    monkeypatch.setattr(coarse_precond, "_factor_coarse_rows", lambda *a, **k: (seen.append(k["inverse"]), real(*a, **k))[1])
+    for backend, inverse in (("cpu", False), ("gpu", True)):
+        monkeypatch.setattr(coarse_precond.jax, "default_backend", lambda b=backend: b)
+        with pytest.warns(RuntimeWarning, match="float32"):
+            build_coarse_preconditioner(op)
+        assert seen[-1] is inverse

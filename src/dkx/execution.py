@@ -554,16 +554,17 @@ def _peak_host_memory_bytes() -> int:
 
 
 def _host_memory_budget_bytes() -> int:
-    """Physical host memory, which the case's fractional budget applies to.
+    """Physical memory of the default device (accelerator pool, else host RAM), which the
+    case's fractional budget applies to.
 
     Physical, not available: this budget picks the solver route, and a route that
     depends on what other processes hold makes the same deck run differently from
     one minute to the next.  The guards that refuse what does not fit right now
     (:func:`dkx.coarse_precond._coarse_memory_budget`) read available memory.
     """
-    from dkx.coarse_precond import _host_memory_bytes  # noqa: PLC0415
+    from dkx.coarse_precond import _host_memory_bytes, _resident_memory_bytes  # noqa: PLC0415
 
-    total = _host_memory_bytes()
+    total = _resident_memory_bytes(_host_memory_bytes, 0)
     return int(total) if total else max(_peak_host_memory_bytes(), 1024**3)
 
 
