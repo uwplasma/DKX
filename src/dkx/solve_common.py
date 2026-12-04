@@ -31,6 +31,7 @@ except ImportError:
 
 from dkx.coarse_precond import (  # noqa: E402
     _available_memory_bytes,
+    _resident_memory_bytes,
     _transposed_apply,
 )
 from dkx.drift_kinetic import (  # noqa: E402
@@ -502,7 +503,7 @@ def _krylov_basis_budget_bytes(budget_gb: float | None) -> float:
                 f"krylov_memory_budget_gb must be finite and nonnegative; got {budget_gb!r}"
             )
         return float(budget_gb) * 2.0**30
-    available = _available_memory_bytes()
+    available = _resident_memory_bytes(_available_memory_bytes, 1)
     if available is None:
         return float(_KRYLOV_BASIS_FALLBACK_BYTES)
     return _KRYLOV_BASIS_MEMORY_FRACTION * float(available)
