@@ -18,6 +18,7 @@ a generator built outside the jit silently drags its closure in.
 from __future__ import annotations
 
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import jax
@@ -217,3 +218,19 @@ def test_the_coarse_guards_count_the_krylov_programs_copy_of_the_factors(monkeyp
     monkeypatch.setattr(cp, "_coarse_memory_budget", lambda: budget)
     assert factors_fit(op)
     assert not factors_fit(op, gpu_krylov_memory=(budget, 0))
+
+
+def test_the_triangle_guard_charges_the_loop_copy_on_the_stored_rows():
+    """A truncated ramp copies only the active factor rows, including pivots."""
+    op = _load_op("quick_2species_FPCollisions_noEr")
+    op = replace(op, n_xi_for_x=jnp.asarray([op.n_xi // 2] + [op.n_xi] * (op.n_x - 1)))
+    n_s, n_x, n_xi, n_t, n_z = op.f_shape
+    active_rows = n_s * ((n_x - 1) * n_xi + n_xi // 2)
+    angles = n_t * n_z
+    copied = active_rows * (3 * angles**2 * 8 + 4 * angles)
+    bands = cp.coarse_preconditioner_band_bytes(op)
+    workspace = int(bands * cp._COARSE_BAND_RESIDENT_OVERHEAD)
+    peak = bands + 4 * op.f_size + copied + workspace
+
+    assert cp._coarse_bands_fit(op, indexed_in_loop=True, gpu_krylov_memory=(peak, workspace))
+    assert not cp._coarse_bands_fit(op, indexed_in_loop=True, gpu_krylov_memory=(peak - 1, workspace))
