@@ -212,6 +212,19 @@ and the validation in the pull request that introduced it):
 | p + e tokamak, $\epsilon_t = 0.05$, Maassberg gradients, $15\times1\times48\times10$; $\nu_n = 8.3\times10^{-5}, 10^{-4}, 10^{-3}, 10^{-2}$ (×8.33) | +55, +45, +64, +146 % | −9.1, −7.2, −5.3, +2.6 % |
 | W7-X standard (geometryScheme 4), same plasma, $15\times25\times48\times8$; $\nu_n = 8.3\times10^{-5}, 10^{-4}, 10^{-3}$ (×8.33) | +9.2, +39, +264 % | −9.4, −2.7, +18 % |
 | precise QA, $\beta = 2.5\,\%$ (VMEC), $21\times31\times32\times5$, $s = 0.25, 0.75$ | +85, +28 % | −11, −7.0 % |
+| circular tokamak of the Redl test, $25\times1\times64\times7$; $\nu_{e*} = 0.009$ to $0.8$ (seven densities) | +13 to +24 % | −6.0 to −6.3 % |
+| W7-X standard (geometryScheme 4), $dn/dr = -0.5$, $dT/dr = -2$, $15\times25\times64\times6$; $\nu_n = 2.6\times10^{-4}, 8.3\times10^{-4}, 2.6\times10^{-3}$ | +35, +41, +68 % | −6.5, −3.9, −1.3 % |
+| precise QH (Landreman & Paul 2022), $s = 0.5$, $25\times25\times48\times5$; density ×1, ×3, ×10 | +43, +42, +39 % | −12, −11, −9.0 % |
+
+In the last three rows the error is carried by the ion flow (corrected/FP − 1 of −7 to −8 %
+in the tokamak, −5 to −10 % on W7-X, −13 to −20 % on QH); the electron flow is within 3 %
+where it is not near a sign change. The electrons scatter mostly off ions, a Lorentz
+(pitch-angle) process, so PAS on the non-Sonine remainder is close to exact for them; the
+ions scatter off ions with energy exchange that PAS drops. The same deficit shows in the
+single-species tokamak transport matrix, where the ion heat conductivity is 14 % low with
+2 to 4 Sonine terms (`tests/test_momentum_correction.py`). The improved Sugama operator
+(`collisionOperator = 3`) keeps the full test-particle part and is the momentum-conserving
+alternative when this accuracy is not enough.
 
 The W7-X row at $\nu_n = 8.3\times10^{-3}$ sits next to the sign change of the current, so
 its relative error is of a small number. On the QA equilibrium the same grid puts full
