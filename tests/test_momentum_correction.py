@@ -262,3 +262,35 @@ def test_transport_matrix_is_symmetric_and_carries_no_particle_flux() -> None:
     for i, j, tol in ((0, 2, 2e-3), (1, 2, 1e-2)):
         assert abs(m[i, j] - m[j, i]) < tol * max(abs(m[i, j]), abs(m[j, i]))
     np.testing.assert_allclose(m[[0, 2, 2], [2, 0, 2]], m_fp[[0, 2, 2], [2, 0, 2]], rtol=1e-2)
+
+
+def test_tokamak_bootstrap_against_redl() -> None:
+    """Circular tokamak, ``nu_e* = 0.087``: corrected ``<j.B>`` against Redl and FP.
+
+    The field and plasma of ``test_bootstrap_redl_tokamak.py`` (``n = 1e19 m^-3``,
+    Redl et al., Phys. Plasmas 28, 022502 (2021): ``3.02250e5 A T m^-2``).  On a
+    ``nu_e*`` scan 0.009 to 0.8 at ``25x1x64x7`` (96 below 0.03) the corrected
+    current is 0.947 to 0.981 of Redl and 6.0 to 6.3% below FP; FP is 1.010 to
+    1.047 of Redl; PAS is 1.16 to 1.24 of Redl.  The 6% gap to FP is the ion flow
+    (7-8% low) and does not close with more Sonine terms.  At this test's
+    ``25x1x48x7``: corrected 0.959, PAS 1.160 of Redl.
+    """
+    from dkx.drift_kinetic import kinetic_operator_from_namelist
+    from dkx.inputs import SfincsInput
+    from dkx.momentum_correction import momentum_corrected_solve
+    from dkx.namelist import parse_sfincs_input_text
+    from dkx.units import PARALLEL_CURRENT
+
+    params = dict(
+        geometryScheme=1, epsilon_t=0.1, epsilon_h=0.0, epsilon_antisymm=0.0, iota=0.4, GHat=3.7,
+        IHat=0.0, B0OverBBar=1.0, psiAHat=0.06845, aHat=0.37, inputRadialCoordinate=3, rN_wish=1.0,
+        inputRadialCoordinateForGradients=1, Zs=[1.0, -1.0], mHats=[1.0, 5.446170214e-4],
+        nHats=[0.1, 0.1], THats=[2.0, 2.0], dNHatdpsiNs=[-0.05] * 2, dTHatdpsiNs=[-1.0] * 2,
+        Delta=4.5694e-3, alpha=1.0, nu_n=8.330e-3, Er=0.0, Ntheta=25, Nzeta=1, Nx=7, Nxi=48, NL=4,
+    )  # fmt: skip
+    pas, fp = (kinetic_operator_from_namelist(parse_sfincs_input_text(
+        SfincsInput.from_params(**params, collisionOperator=c).to_namelist())) for c in (1, 0))  # fmt: skip
+    result = momentum_corrected_solve(pas, fp)
+    j = float(result.fsab_j) * PARALLEL_CURRENT
+    assert j / 3.02250e5 == pytest.approx(1.0, abs=0.06)
+    assert float(result.uncorrected_fsab_j) * PARALLEL_CURRENT / 3.02250e5 > 1.1
