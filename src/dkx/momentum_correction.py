@@ -78,7 +78,7 @@ def __getattr__(name: str) -> Any:
         raise AttributeError(
             f"dkx.momentum_correction.{name} was removed: use momentum_corrected_solve("
             "pas_operator, fp_operator). The single-moment database correction lacked the "
-            "heat-flow moment and so the temperature-gradient bootstrap drive (CHANGELOG)."
+            "heat-flow moment and so the temperature-gradient bootstrap drive."
         )
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
