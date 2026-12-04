@@ -1,0 +1,47 @@
+[
+ {
+  "device_kind": "NVIDIA A100-SXM4-80GB",
+  "devices": 1,
+  "points": 16,
+  "unknowns": 334566,
+  "warm_s": 4.019,
+  "peak_gib": 1.08,
+  "dkx": "2.16.1"
+ },
+ {
+  "device_kind": "NVIDIA A100-SXM4-80GB",
+  "devices": 1,
+  "points": 64,
+  "unknowns": 334566,
+  "warm_s": 13.052,
+  "peak_gib": 1.93,
+  "dkx": "2.16.1"
+ },
+ {
+  "device_kind": "NVIDIA A100-SXM4-80GB",
+  "devices": 2,
+  "points": 32,
+  "unknowns": 334566,
+  "warm_s": 4.029,
+  "peak_gib": 1.13,
+  "dkx": "2.16.1"
+ },
+ {
+  "device_kind": "NVIDIA A100-SXM4-80GB",
+  "devices": 2,
+  "points": 64,
+  "unknowns": 334566,
+  "warm_s": 8.006,
+  "peak_gib": 1.7,
+  "dkx": "2.16.1"
+ },
+ {
+  "device_kind": "NVIDIA A100-SXM4-80GB",
+  "devices": 4,
+  "points": 64,
+  "unknowns": 334566,
+  "warm_s": 4.033,
+  "peak_gib": 1.13,
+  "dkx": "2.16.1"
+ }
+]
