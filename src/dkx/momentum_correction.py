@@ -42,11 +42,18 @@ convolution done on DKX's speed grid), ``p`` the response to the friction of
 
     (I - W) A = <B alpha(g_0 + p)>,      W_ij = <B alpha_i(h_j)>,
 
-an ``(N S) x (N S)`` solve.  Every moment -- ``<j.B>``, particle and heat
-fluxes, flows -- is read off the corrected state with the ordinary moment table,
-so the radial fluxes carry their back-substituted correction.  The ``1 + N S``
-right-hand sides of the first PAS solve share one elimination, which ``p``
-reuses wherever the route stores it.  The route is traceable and differentiable.
+an ``(N S) x (N S)`` solve.  The Pfirsch-Schlueter part of the true particle
+and heat flows is fixed by the gradients, but ``alpha`` is a ``nu_D``-weighted
+projection, not a flow, and with ``E_r`` its poloidal variation depends on the
+collision model too: the split is then not exact.  Further passes repeat the
+step with the part of the corrected state's ``alpha`` that the drive missed,
+which converges geometrically (ratio 0.05 at ``E* = 0.09``, 0.14 at 0.27 on the
+tokamak test deck) to the solution of the model equation.  Every moment --
+``<j.B>``, particle and heat fluxes, flows -- is read off the corrected state
+with the ordinary moment table, so the radial fluxes carry their
+back-substituted correction.  The ``1 + N S`` right-hand sides of the first PAS
+solve share one elimination, which ``p`` and every later pass reuse wherever
+the route stores it.  The route is traceable and differentiable.
 
 Scope.  The radial electric field enters only through the PAS operator, valid
 for ``E* << 1`` (Maassberg et al. 2009); and Mollen et al. (Phys. Plasmas 22,
@@ -205,6 +212,7 @@ def momentum_corrected_solve(
     tol: float = 1.0e-10,
     differentiable: bool = True,
     refine: int | None = None,
+    iterations: int = 8,
 ) -> MomentumCorrectionResult:
     """Momentum-corrected PAS solve of one surface.
 
@@ -221,6 +229,11 @@ def momentum_corrected_solve(
             non-differentiable call and 0 otherwise (the electron Sonine drives
             are steep in speed; the structured elimination meets them to ~1e-4
             at low collisionality, and refinement moves ``<j.B>`` by ~1e-7).
+        iterations: passes after the first that correct the Pfirsch-Schlueter
+            split until the model equation holds (one PAS substitution each);
+            unless traced, stops once the split's error is below 1e-6 of the first.
+            ``0`` is the single split (exact only where it is ``E_r``-free: at
+            ``E* = 0.27`` it leaves ``sum_a Z_a Gamma_a`` at 0.59 of the ion flux).
     """
     from .run import profile_moments_from_operator  # noqa: PLC0415
 
@@ -246,14 +259,24 @@ def momentum_corrected_solve(
     def flow(state: jnp.ndarray) -> jnp.ndarray:  # <B alpha>, (..., S, N)
         return _fsa(op, op.b_hat * _sonine_coefficients(op, state, test))
 
-    # The Pfirsch-Schlueter part of the flow is set by the gradients alone, so
-    # the corrected state shares g0's; its friction is a known drive.
-    alpha0 = _sonine_coefficients(op, g0, test)
-    alpha_ps = alpha0 - op.b_hat * flow(g0)[..., None, None] / b2
-    p = _refined_solve(op, _drive(op, d_phi, alpha_ps)[:, None], kw, refine, factors)[0][:, 0]
-    w = flow(h).reshape(len(h), -1).T  # W_ij = <B alpha_i(h_j)>
-    a = jnp.linalg.solve(jnp.eye(len(h)) - w, (flow(g0) + flow(p)).reshape(-1))
-    f = g0 + p + a @ h
+    # The local Sonine flow is a surface part A B/<B^2> plus a Pfirsch-Schlueter
+    # part.  Each pass drives the PAS equation with the part of the state's flow
+    # the drive misses (one substitution) and takes the surface part implicitly.
+    lhs = jnp.eye(len(h)) - flow(h).reshape(len(h), -1).T  # I - W, W_ij = <B alpha_i(h_j)>
+    f, drive, a, first = g0, 0.0, 0.0, None
+    for _ in range(1 + int(iterations)):
+        miss = _sonine_coefficients(op, f, test) - drive
+        surface = _fsa(op, op.b_hat * miss)
+        ps = miss - op.b_hat * surface[..., None, None] / b2
+        if not isinstance(ps, jax.core.Tracer):
+            size = float(jnp.max(jnp.abs(ps)))
+            first = size if first is None else first
+            if size < 1e-6 * first:
+                break
+        q = _refined_solve(op, _drive(op, d_phi, ps)[:, None], kw, refine, factors)[0][:, 0]
+        da = jnp.linalg.solve(lhs, (surface + flow(q)).reshape(-1))
+        f, a = f + q + da @ h, a + da
+        drive = drive + ps + op.b_hat * da.reshape(s_n, n_sonine)[..., None, None] / b2
     return MomentumCorrectionResult(
         state=f, uncorrected_state=g0, coefficients=a.reshape(s_n, n_sonine),
         flows=flow(f), uncorrected_flows=flow(g0),
