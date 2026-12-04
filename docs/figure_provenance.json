@@ -148,6 +148,9 @@
     },
     "docs/_static/figures/utils/sfincsScanPlot_1.png": {
       "generator": "src/dkx/cli.py"
+    },
+    "docs/_static/figures/readme/batched_scaling.png": {
+      "generator": "tools/benchmarks/batched_scaling.py"
     }
   }
 }
