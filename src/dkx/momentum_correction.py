@@ -46,7 +46,7 @@ an ``(N S) x (N S)`` solve.  Every moment -- ``<j.B>``, particle and heat
 fluxes, flows -- is read off the corrected state with the ordinary moment table,
 so the radial fluxes carry their back-substituted correction.  The ``1 + N S``
 right-hand sides of the first PAS solve share one elimination, which ``p``
-reuses wherever the route stores it.  The route is traceable and differentiable.
+reuses wherever the route stores it; the solves keep only the modes ``l <= 2``.  The route is traceable and differentiable.
 
 Scope.  The radial electric field enters only through the PAS operator, valid
 for ``E* << 1`` (Maassberg et al. 2009); and Mollen et al. (Phys. Plasmas 22,
