@@ -1,8 +1,8 @@
 """Strong and weak scaling of a batched E_r scan over the devices of one node.
 
-``measure`` runs each (devices, points) pair in its own process and appends the
-wall time of a second, compiled scan and the largest per-device peak memory to
-a JSON file. ``plot`` draws the README figure from that file. The scan takes the
+``measure`` runs each (devices, points) pair in its own process and records the
+wall time of a second, compiled scan and the largest per-device peak memory in
+a JSON file, with the commit, command and versions that produced them. ``plot`` draws the README figure from that file. The scan takes the
 default memory-bounded route, which returns the moments, not full states.
 
 Usage::
@@ -61,15 +61,23 @@ def _one(n_devices: int, points: int) -> dict:
 
 
 def measure(path: Path, device_counts: list[int], per_device: int) -> None:
+    import jax
+    import solvax
+
     most = max(device_counts)
     runs = sorted({(n, per_device * n) for n in device_counts} | {(n, per_device * most) for n in device_counts})
-    rows = json.loads(path.read_text()) if path.exists() else []
+    commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    record = {
+        "commit": commit or None, "command": " ".join(["python", *sys.argv]),
+        "date": time.strftime("%Y-%m-%d"), "jax": jax.__version__, "solvax": solvax.__version__,
+        "strong_points": per_device * most, "weak_points_per_device": per_device, "rows": [],
+    }
     for n, points in runs:
         out = subprocess.run([sys.executable, __file__, "_one", str(n), str(points)], check=True,
                              capture_output=True, text=True, env={**os.environ, "XLA_PYTHON_CLIENT_PREALLOCATE": "false"})
-        rows.append(json.loads(out.stdout.strip().splitlines()[-1]))
-        print(rows[-1], flush=True)
-        path.write_text(json.dumps(rows, indent=1) + "\n")
+        record["rows"].append(json.loads(out.stdout.strip().splitlines()[-1]))
+        print(record["rows"][-1], flush=True)
+        path.write_text(json.dumps(record, indent=1) + "\n")
 
 
 def plot(path: Path, figure: Path) -> None:
@@ -78,13 +86,12 @@ def plot(path: Path, figure: Path) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    rows = json.loads(path.read_text())
-    most = max(r["points"] for r in rows)
+    record = json.loads(path.read_text())
+    rows, most, per = record["rows"], record["strong_points"], record["weak_points_per_device"]
     strong = sorted((r for r in rows if r["points"] == most), key=lambda r: r["devices"])
-    weak = sorted((r for r in rows if r["points"] == rows[0]["points"] // rows[0]["devices"] * r["devices"]),
-                  key=lambda r: r["devices"])
+    weak = sorted((r for r in rows if r["points"] == per * r["devices"]), key=lambda r: r["devices"])
     fig, (ax_t, ax_m) = plt.subplots(1, 2, figsize=(8.0, 3.2))
-    for series, label, marker in ((strong, f"strong: {most} points", "o"), (weak, f"weak: {weak[0]['points']} points per device", "s")):
+    for series, label, marker in ((strong, f"strong: {most} points", "o"), (weak, f"weak: {per} points per device", "s")):
         n = [r["devices"] for r in series]
         ax_t.plot(n, [r["warm_s"] for r in series], marker=marker, label=label)
         ax_m.plot(n, [r["peak_gib"] for r in series], marker=marker, label=label)
