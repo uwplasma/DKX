@@ -1,47 +1,65 @@
-[
- {
-  "device_kind": "NVIDIA A100-SXM4-80GB",
-  "devices": 1,
-  "points": 16,
-  "unknowns": 334566,
-  "warm_s": 4.019,
-  "peak_gib": 1.08,
-  "dkx": "2.16.1"
+{
+ "commit": "0988b1fe304fe69b1a1541c8583940670c20f7fe",
+ "command": "python tools/benchmarks/batched_scaling.py measure batched_scaling.json --devices 1 2 4 --points-per-device 16",
+ "date": "2026-12-04",
+ "hardware": {
+  "system": "Perlmutter GPU node",
+  "gpus": 4,
+  "gpu": "NVIDIA A100-SXM4-80GB",
+  "gpu_memory_gb": 80,
+  "cpu": null,
+  "cpu_cores_used": 64
  },
- {
-  "device_kind": "NVIDIA A100-SXM4-80GB",
-  "devices": 1,
-  "points": 64,
-  "unknowns": 334566,
-  "warm_s": 13.052,
-  "peak_gib": 1.93,
-  "dkx": "2.16.1"
- },
- {
-  "device_kind": "NVIDIA A100-SXM4-80GB",
-  "devices": 2,
-  "points": 32,
-  "unknowns": 334566,
-  "warm_s": 4.029,
-  "peak_gib": 1.13,
-  "dkx": "2.16.1"
- },
- {
-  "device_kind": "NVIDIA A100-SXM4-80GB",
-  "devices": 2,
-  "points": 64,
-  "unknowns": 334566,
-  "warm_s": 8.006,
-  "peak_gib": 1.7,
-  "dkx": "2.16.1"
- },
- {
-  "device_kind": "NVIDIA A100-SXM4-80GB",
-  "devices": 4,
-  "points": 64,
-  "unknowns": 334566,
-  "warm_s": 4.033,
-  "peak_gib": 1.13,
-  "dkx": "2.16.1"
- }
-]
+ "python": "3.13",
+ "jax": "0.12.1",
+ "solvax": "0.37.1",
+ "strong_points": 64,
+ "weak_points_per_device": 16,
+ "rows": [
+  {
+   "device_kind": "NVIDIA A100-SXM4-80GB",
+   "devices": 1,
+   "points": 16,
+   "unknowns": 334566,
+   "warm_s": 4.019,
+   "peak_gib": 1.08,
+   "dkx": "2.16.1"
+  },
+  {
+   "device_kind": "NVIDIA A100-SXM4-80GB",
+   "devices": 1,
+   "points": 64,
+   "unknowns": 334566,
+   "warm_s": 13.052,
+   "peak_gib": 1.93,
+   "dkx": "2.16.1"
+  },
+  {
+   "device_kind": "NVIDIA A100-SXM4-80GB",
+   "devices": 2,
+   "points": 32,
+   "unknowns": 334566,
+   "warm_s": 4.029,
+   "peak_gib": 1.13,
+   "dkx": "2.16.1"
+  },
+  {
+   "device_kind": "NVIDIA A100-SXM4-80GB",
+   "devices": 2,
+   "points": 64,
+   "unknowns": 334566,
+   "warm_s": 8.006,
+   "peak_gib": 1.7,
+   "dkx": "2.16.1"
+  },
+  {
+   "device_kind": "NVIDIA A100-SXM4-80GB",
+   "devices": 4,
+   "points": 64,
+   "unknowns": 334566,
+   "warm_s": 4.033,
+   "peak_gib": 1.13,
+   "dkx": "2.16.1"
+  }
+ ]
+}
