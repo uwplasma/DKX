@@ -324,6 +324,9 @@ def configure(*, jax_x64: bool | None = None) -> None:
             enable_x64 = jax_x64
         if enable_x64:
             _jax_config.update("jax_enable_x64", True)
+        from jax import monitoring as _jax_monitoring  # noqa: PLC0415
+
+        _jax_monitoring.register_event_duration_secs_listener(_after_compile)
         # Enable the persistent compilation cache via the current jax config API.
         # The JAX_COMPILATION_CACHE_DIR env var set above only takes effect if jax
         # reads its config for the first time here; when the user imported jax
@@ -371,6 +374,68 @@ def configure(*, jax_x64: bool | None = None) -> None:
         # and require_float64() is what stops a solve from running anyway.
         pass
 
+
+
+_MAP_LIMIT_FILE = "/proc/sys/vm/max_map_count"
+_MAPS_FILE = "/proc/self/maps"
+_MAP_STATE = {"floor": 0, "checked": -1.0, "warned": False}
+
+
+def _map_count() -> int | None:
+    """Memory mappings of this process, or ``None`` where Linux ``/proc`` is absent."""
+    try:
+        with open(_MAPS_FILE, "rb") as fh:
+            return fh.read().count(b"\n")
+    except OSError:
+        return None
+
+
+def _relieve_map_pressure(jax_module) -> bool:
+    """Drop compiled executables before the process runs out of memory mappings.
+
+    Each XLA:CPU kernel keeps about three mappings until its executable dies, and
+    JAX keeps every executable it compiles: a transport-matrix refinement reaches
+    30,000 in one call. At ``vm.max_map_count`` (65530 on most clusters) the next
+    compile fails ("Failed to materialize symbols") or aborts the process. Above
+    half the limit, and again after another quarter of growth, clear JAX's caches;
+    the kernels recompile when needed. Returns True when it released.
+    """
+    try:
+        with open(_MAP_LIMIT_FILE, encoding="ascii") as fh:
+            limit = int(fh.read().strip())
+    except (OSError, ValueError):
+        return False
+    count = _map_count()
+    if count is None or count < max(limit // 2, _MAP_STATE["floor"] + limit // 4):
+        return False
+    import gc  # noqa: PLC0415
+    import warnings  # noqa: PLC0415
+
+    jax_module.clear_caches()
+    gc.collect()
+    _MAP_STATE["floor"] = _map_count() or 0
+    if not _MAP_STATE["warned"]:
+        _MAP_STATE["warned"] = True
+        warnings.warn(
+            f"dkx: {count} memory mappings against vm.max_map_count={limit}; compiled "
+            f"executables were released ({_MAP_STATE['floor']} left) and recompile when "
+            "needed. A larger limit (vm.max_map_count=1048576) avoids the recompilation.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    return True
+
+
+def _after_compile(event: str, *_args, **_kwargs) -> None:
+    """``jax.monitoring`` listener: the mapping check after a compile, at most once a second."""
+    import time  # noqa: PLC0415
+
+    now = time.monotonic()
+    if event == "/jax/core/compile/backend_compile_duration" and now - _MAP_STATE["checked"] >= 1.0:
+        _MAP_STATE["checked"] = now
+        import jax  # noqa: PLC0415
+
+        _relieve_map_pressure(jax)
 
 
 def is_configured() -> bool:
