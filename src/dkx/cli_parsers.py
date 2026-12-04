@@ -38,6 +38,12 @@ def _add_common_cli_args(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument(
+        "--devices",
+        type=int,
+        default=None,
+        help="Devices a batched scan may use (sets DKX_DEVICES); default every local GPU, 1 keeps it on one.",
+    )
+    parser.add_argument(
         "--fortran-stdout",
         dest="fortran_stdout",
         action="store_true",

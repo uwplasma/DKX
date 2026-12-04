@@ -143,6 +143,7 @@ below control the runtime, caches and diagnostics.
 | variable | effect |
 |---|---|
 | `DKX_CORES` | CPU threads (`--cores`); set before JAX is imported |
+| `DKX_DEVICES` | at most this many local devices for `devices="auto"` batches (`--devices`); `1` keeps a batch on one GPU |
 | `DKX_CPU_DEVICES` | force several host CPU devices (for multi-device tests; not faster) |
 | `DKX_NO_X64_SETUP` | do not enable float64 at import (float64 is still required) |
 | `JAX_COMPILATION_CACHE_DIR`, `DKX_COMPILATION_CACHE_DIR`, `DKX_DISABLE_COMPILATION_CACHE` | persistent compilation cache location or opt-out |
