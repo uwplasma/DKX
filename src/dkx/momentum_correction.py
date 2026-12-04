@@ -53,7 +53,8 @@ tokamak test deck) to the solution of the model equation.  Every moment --
 with the ordinary moment table, so the radial fluxes carry their
 back-substituted correction.  The ``1 + N S`` right-hand sides of the first PAS
 solve share one elimination, which ``p`` and every later pass reuse wherever
-the route stores it.  The route is traceable and differentiable.
+the route stores it; the solves keep only the modes ``l <= 2``.  The route is
+traceable and differentiable.
 
 Scope.  The radial electric field enters only through the PAS operator, valid
 for ``E* << 1`` (Maassberg et al. 2009); and Mollen et al. (Phys. Plasmas 22,
