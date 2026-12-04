@@ -49,13 +49,16 @@ right-hand sides of the first PAS solve share one elimination; ``p`` is one
 more.  The route is traceable and differentiable.
 
 Scope.  The radial electric field enters only through the PAS operator, valid
-for ``E* << 1`` (Maassberg et al. 2009); and Mollen et al. (Phys. Plasmas 22,
+for ``E* << 1`` (Maassberg et al. 2009): the result carries ``E*`` per species
+and the solve warns above :data:`dkx.validity.E_STAR_TRAJECTORY_AGREEMENT`.
+Mollen et al. (Phys. Plasmas 22,
 112508, 2015) find a low-collisionality multi-species coefficient at ``E_r = 0``
 that no moment correction reproduces.
 """
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from typing import Any
 
@@ -93,6 +96,7 @@ class MomentumCorrectionResult:
         coefficients: ``(S, N)`` corrected Sonine flows ``<B alpha_ak>``.
         flows, uncorrected_flows: ``(S, N)`` ``<B alpha_ak>`` of ``state`` and ``g_0``.
         fsab_j, uncorrected_fsab_j: ``FSABjHat`` of ``state`` and of ``g_0``.
+        e_star: ``(S,)`` ``E*`` of the deck per species (:func:`_e_star`).
     """
 
     state: Any
@@ -102,6 +106,7 @@ class MomentumCorrectionResult:
     uncorrected_flows: Any
     fsab_j: Any
     uncorrected_fsab_j: Any
+    e_star: Any
 
 
 def _laguerre(k2: jnp.ndarray, n_sonine: int) -> jnp.ndarray:
@@ -148,6 +153,19 @@ def _fsa(op: Any, field: jnp.ndarray) -> jnp.ndarray:
     """Flux-surface average over the trailing ``(T, Z)`` axes."""
     w_tz = op.theta_weights[:, None] * op.zeta_weights[None, :] / op.d_hat
     return jnp.einsum("...tz,tz->...", field, w_tz) / jnp.sum(w_tz)
+
+
+def _e_star(op: Any) -> jnp.ndarray:
+    """``E*`` per species: E x B over parallel poloidal motion at the thermal speed, ``(S,)``.
+
+    ``(v_E . grad theta)/(v b . grad theta) = (c dPhi/dpsi) B_zeta D / (v B B^theta)``
+    with ``D = grad psi . grad theta x grad zeta``, averaged over the surface; in
+    Boozer coordinates with ``I = 0`` it is ``c G dPhi/dpsi / (iota v B)``, the
+    ``E*`` of Landreman et al., Phys. Plasmas 21, 042503 (2014)
+    (:func:`dkx.validity.normalized_radial_electric_field`, with ``B0 -> B``).
+    """
+    ratio = _fsa(op, op.b_hat_sub_zeta * op.d_hat / (op.b_hat * op.b_hat_sup_theta))
+    return 0.5 * op.alpha * op.delta * op.dphi_hat_dpsi_hat_kinetic * ratio / jnp.sqrt(op.t_hat / op.m_hat)
 
 
 def _drive(op: Any, d_phi: jnp.ndarray, alpha: jnp.ndarray) -> jnp.ndarray:
@@ -220,8 +238,18 @@ def momentum_corrected_solve(
             at low collisionality, and refinement moves ``<j.B>`` by ~1e-7).
     """
     from .run import profile_moments_from_operator  # noqa: PLC0415
+    from .validity import E_STAR_TRAJECTORY_AGREEMENT  # noqa: PLC0415
 
     op = pas_operator
+    e_star = _e_star(op)
+    e_max = None if isinstance(e_star, jax.core.Tracer) else float(jnp.max(jnp.abs(e_star)))
+    if e_max is not None and e_max > E_STAR_TRAJECTORY_AGREEMENT:
+        warnings.warn(
+            f"|E*| = {e_max:.2g} > {E_STAR_TRAJECTORY_AGREEMENT:.2g}: the "
+            "momentum correction keeps E_r in the PAS operator only and assumes E* << 1 "
+            "(Maassberg et al. 2009); use collisionOperator = 0 here.",
+            stacklevel=2,
+        )
     d_phi = friction if friction is not None else friction_drives(op, fp_operator, n_sonine)
     s_n = op.f_shape[0]
     # The structured elimination meets the steep electron drives to ~1e-4 at
@@ -256,4 +284,5 @@ def momentum_corrected_solve(
         flows=flow(f), uncorrected_flows=flow(g0),
         fsab_j=profile_moments_from_operator(op, f)["FSABjHat"].reshape(()),
         uncorrected_fsab_j=profile_moments_from_operator(op, g0)["FSABjHat"].reshape(()),
+        e_star=e_star,
     )  # fmt: skip

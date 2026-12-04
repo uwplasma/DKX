@@ -209,3 +209,25 @@ def test_bootstrap_term_collision_model_option() -> None:
     assert KineticBootstrapMismatch(profiles, collision_model="fokker_planck").collision_operator == 0
     with pytest.raises(ValueError, match="collision_model"):
         KineticBootstrapMismatch(profiles, collision_model="sugama")
+
+
+def test_e_star_follows_landreman_and_flags_a_strong_field() -> None:
+    """``E*`` read off the operator is Landreman et al.'s ``c G dPhi/dpsi/(iota v B0)``.
+
+    Phys. Plasmas 21, 042503 (2014), :func:`dkx.validity.normalized_radial_electric_field`;
+    the operator's version takes the surface average of ``1/B`` for ``1/B0``
+    (here ``B0 <1/B> = 1.015``).  Above
+    ``E_STAR_TRAJECTORY_AGREEMENT`` the correction warns (Maassberg et al. 2009).
+    """
+    from dkx.momentum_correction import _e_star, _fsa, friction_drives, momentum_corrected_solve
+    from dkx.validity import normalized_radial_electric_field
+
+    for er, warns in ((10.0, False), (60.0, True)):
+        pas, fp = _operators({**_P_E, "Er = 0.0d+0": f"Er = {er}"})
+        expected = normalized_radial_electric_field(
+            alpha=1.0, delta=4.5694e-3, g_hat=1.0, iota=1.31, b0_over_bbar=1.0,
+            dphi_hat_dpsi_hat=pas.dphi_hat_dpsi_hat_kinetic, t_hat=pas.t_hat, m_hat=pas.m_hat)  # fmt: skip
+        np.testing.assert_allclose(_e_star(pas), expected * _fsa(pas, 1.0 / pas.b_hat), rtol=1e-12)
+        if warns:
+            with pytest.warns(UserWarning, match="E\\* << 1"):
+                momentum_corrected_solve(pas, friction=friction_drives(pas, fp, 1), n_sonine=1)

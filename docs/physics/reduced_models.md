@@ -208,7 +208,9 @@ the structured elimination of $1 + NS$ columns over dense $(\theta,\zeta)$ block
 Fluxes: on the p + e test deck $\sum_a Z_a\Gamma_a/\Gamma_i$ is 0.96 for PAS and
 $-2\times10^{-3}$ corrected, at the deck's discretization level ($3\times10^{-3}$ for FP);
 the corrected ion flux is within 3.2 % of FP's. Limits: the radial electric field enters
-only through the PAS operator, so $E^* \ll 1$ is assumed (Maassberg et al.); PAS on the
+only through the PAS operator, so $E^* \ll 1$ is assumed (Maassberg et al.): the
+result carries $E^*$ per species (`e_star`, the normalization of Landreman et al., Phys.
+Plasmas 21, 042503, 2014) and the solve warns above 1/3; PAS on the
 $\ell \ne 1$ part leaves a few-percent residual in the tokamak banana regime that more
 Sonine terms do not remove; and Mollén et al. (Phys. Plasmas 22, 112508, 2015) report a
 low-collisionality inter-species coefficient at $E_r = 0$ that no moment correction
