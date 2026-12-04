@@ -196,7 +196,8 @@ def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int, factors: A
     result = solve(op, cols, **kw, **({} if factors is None else {"factors": factors}))
     x, factors = result.x.reshape(cols.shape), result.factors
     reuse = {} if factors is None else {"factors": factors}
-    for _ in range(refine):
+    # Only the full-band route returns factors and the full state a residual needs.
+    for _ in range(refine if factors is not None else 0):
         residual = cols - jax.vmap(op.apply, in_axes=1, out_axes=1)(x)
         x = x + solve(op, residual, **kw, **reuse).x.reshape(cols.shape)
     return x, factors
@@ -225,12 +226,15 @@ def momentum_corrected_solve(
         n_sonine: Sonine terms; 2 is the 13-moment method of Sugama & Nishimura,
             3 the ``j_x = 2`` moment technique of Maassberg et al.
         tol, differentiable: passed to :func:`dkx.solve.solve`.
-        refine: iterative-refinement steps on the PAS solves, default 1 for a
-            non-differentiable call and 0 otherwise (the electron Sonine drives
-            are steep in speed; the structured elimination meets them to ~1e-4
-            at low collisionality, and refinement moves ``<j.B>`` by ~1e-7).
+        refine: iterative-refinement steps on the PAS solves of the full-band
+            route, default 1 for a non-differentiable call and 0 otherwise (the
+            electron Sonine drives are steep in speed; the elimination meets them
+            to ~1e-4 at low collisionality, and refinement moves ``<j.B>`` by
+            ~1e-7).  The truncated route keeps only the modes ``l <= 2`` and is
+            not refined (W7-X at ``nu_n = 8.3e-5``: ``<j.B>`` within 4e-8 of the
+            refined full-recovery solve).
         iterations: passes after the first that correct the Pfirsch-Schlueter
-            split until the model equation holds (one PAS substitution each);
+            split until the model equation holds (one PAS solve each, a substitution on the full-band route);
             unless traced, stops once the split's error is below 1e-6 of the first.
             ``0`` is the single split (exact only where it is ``E_r``-free: at
             ``E* = 0.27`` it leaves ``sum_a Z_a Gamma_a`` at 0.59 of the ion flux).
@@ -244,8 +248,9 @@ def momentum_corrected_solve(
     # low collisionality; refinement, not a many-column Krylov fallback, closes it.
     refine = (0 if differentiable else 1) if refine is None else int(refine)
     loose = tol if differentiable or refine == 0 else max(tol, 1e-3)
-    kw = dict(method="auto", tol=loose, differentiable=differentiable,
-              tier1_keep_lowest=op.n_xi, emit=None)  # fmt: skip
+    # Every drive and every moment lives on Legendre modes l <= 2, which the
+    # truncated elimination returns exactly: no route needs to keep all of them.
+    kw = dict(method="auto", tol=loose, differentiable=differentiable, emit=None)
     b2 = _fsa(op, op.b_hat**2)
     # One column per unit B-shaped Sonine flow, alpha_bk = B / <B^2>.
     unit = jnp.eye(s_n * n_sonine).reshape(-1, s_n, n_sonine)[..., None, None] * op.b_hat / b2
