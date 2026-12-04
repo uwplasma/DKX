@@ -222,9 +222,10 @@ in the tokamak and on W7-X away from its sign change, and 3 to 12 % off on QH. T
 (pitch-angle) process, so PAS on the non-Sonine remainder is close to exact for them; the
 ions scatter off ions with energy exchange that PAS drops. The same deficit shows in the
 single-species tokamak transport matrix, where the ion heat conductivity is 14 % low with
-2 to 4 Sonine terms (`tests/test_momentum_correction.py`). The improved Sugama operator
-(`collisionOperator = 3`) keeps the full test-particle part and is the momentum-conserving
-alternative when this accuracy is not enough.
+2 to 4 Sonine terms (`tests/test_momentum_correction.py`). The correction is therefore a fast
+approximation, 1 to 12 % from full Fokker–Planck on the bootstrap current in these rows. When
+that is not accurate enough, solve with full Fokker–Planck (`collisionOperator = 0`) or with the
+improved Sugama operator (`collisionOperator = 3`), which keeps the full test-particle part.
 
 The W7-X row at $\nu_n = 8.3\times10^{-3}$ sits next to the sign change of the current, so
 its relative error is of a small number. On the QA equilibrium the same grid puts full
