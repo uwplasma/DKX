@@ -508,6 +508,238 @@
           ]
         },
         "conclusion": "The 3.7% / 3.5% / 1.3% difference at Nxi = 140 is under-resolution in pitch angle of both codes, with errors of opposite sign: DKX approaches the converged D11* from below (-1.9% at 140, -0.33% at 200), MONKES from above (+1.9%, +0.30%). From Nxi = 280 both are converged in Nxi and agree to 5e-5 in D11*. The error does not decay algebraically, so the converged value is read off the plateau rather than Richardson-extrapolated. The angular grid moves D11* by 0.1% and D31* by up to 2% between (21, 45) and (33, 67) at Nxi = 280, equally in both codes (they agree at every rung to 3.5e-4). The modes needed grow like 1/sqrt(nu*): 1% in D11* takes about 80 at nu* = 6.7e-4 and about 170 at 6.7e-5; dkx warns below max(80, 2/sqrt|nu*|)."
+      },
+      "monkes_example_database": {
+        "source": "MONKES add6c3f examples/W7X-EIM/dkes_input: monkes_Monoenergetic_Database.dat (sha256 a6baa2595b16e3ebf7a5f41589cc8dd09679d846dbd371f3af6c552a913f9326), MONKES's own run on ddkes2.data (sha256 cde45e18c4695ad451e0f469969ee08e146fce35d7902ed6a5724fd64dbcbefa) at N_theta = 31, N_zeta = 61, N_xi = 160, E_r = 0",
+        "dkx_deck": "validation/inputs/w7x_eim_dkes_mdke.input.namelist",
+        "dkx_deck_sha256": "fee74f78c6ccfbdb75e2a5891aba1080b23ea10d59c542ebf31a9e71ba8e36c6",
+        "deck_derivation": "geometryScheme 13 from ddkes2.data: boozer_bmnc(m, n) = borbi(n, m) (100 modes, 5 significant digits), iota = chip/psip = 0.86156, GHat = -bzeta = 14.0876, IHat = -btheta = 0; the mirror image (iota, n) -> (-iota, -n) of dkx_deck, so D11*, D33* and the Beidler D31* are those of the same field; rN 0.4472 with the psiAHat and aHat of dkx_deck",
+        "normalization": "tools.release.artifacts.dkes_to_beidler with g_hat 14.0876, iota 0.86156, B0 2.4311, r_hat sqrt(2*0.2*psiAHat/B0) = 0.22335, psi_p 0.5237 (MONKES's, from ddkes2.data)",
+        "dkx_commit": "0988b1fe304fe69b1a1541c8583940670c20f7fe",
+        "dkx_run": "monoenergetic_database(deck, nuPrime, [0.0], tol=1e-10), default route; office host (Linux x86-64, CPU, shared)",
+        "finding": "Same discrete system: agreement to 5e-11 or better down to nu/v = 3e-4. Below that the two codes' linear solves separate (1e-5 at nu/v = 1e-4, 3.3e-3 at 3e-5, 2.4e-2 at 1e-5); at these grids the low-collisionality system is under-resolved in pitch and ill-conditioned.",
+        "rows": [
+          {
+            "nu_over_v_per_m": 0.3,
+            "monkes_raw_dkes": {
+              "D11": 0.01908565050702955,
+              "D31": -0.001079732003337501,
+              "D13": 0.00107973200333874,
+              "D33": 2.204175406018691,
+              "D33_spitzer": 2.209519054983298
+            },
+            "dkx_beidler": {
+              "D11_star": 1.3340148218108798,
+              "D31_star": -0.0004399601122094978,
+              "D13_star": 0.00043996011220949954,
+              "D33_star": 0.9975815329799665
+            },
+            "relative_difference": {
+              "D11_star": -5.1958437552457326e-14,
+              "D31_star": -7.699396675775461e-13,
+              "D13_star": -1.91358040524392e-12,
+              "D33_star": -2.4424906541753444e-15
+            }
+          },
+          {
+            "nu_over_v_per_m": 0.1,
+            "monkes_raw_dkes": {
+              "D11": 0.008203825856789445,
+              "D31": -0.006314388928966534,
+              "D13": 0.00631438892896779,
+              "D33": 6.540004603642041,
+              "D33_spitzer": 6.628557164949894
+            },
+            "dkx_beidler": {
+              "D11_star": 0.5734164148337174,
+              "D31_star": -0.0025729340735823696,
+              "D13_star": 0.002572934073582346,
+              "D33_star": 0.9866407486419346
+            },
+            "relative_difference": {
+              "D11_star": -2.5790480862042386e-13,
+              "D31_star": -9.248157795127554e-14,
+              "D13_star": -3.0031532816110484e-13,
+              "D33_star": -2.6645352591003757e-15
+            }
+          },
+          {
+            "nu_over_v_per_m": 0.03,
+            "monkes_raw_dkes": {
+              "D11": 0.004750847233951999,
+              "D31": -0.02123155106854335,
+              "D13": 0.02123155106854411,
+              "D33": 20.99408256854233,
+              "D33_spitzer": 22.09519054983298
+            },
+            "dkx_beidler": {
+              "D11_star": 0.33206626223828534,
+              "D31_star": -0.008651253794118343,
+              "D13_star": 0.008651253794133975,
+              "D33_star": 0.9501652643000489
+            },
+            "relative_difference": {
+              "D11_star": 6.346034808757395e-13,
+              "D31_star": -6.983302824892235e-14,
+              "D13_star": 1.7013057629355899e-12,
+              "D33_star": -1.5765166949677223e-14
+            }
+          },
+          {
+            "nu_over_v_per_m": 0.01,
+            "monkes_raw_dkes": {
+              "D11": 0.003404582820706755,
+              "D31": -0.03962755023427194,
+              "D13": 0.03962755023427266,
+              "D33": 58.00868190595923,
+              "D33_spitzer": 66.28557164949895
+            },
+            "dkx_beidler": {
+              "D11_star": 0.23796746897551,
+              "D31_star": -0.016147100756279564,
+              "D13_star": 0.016147100756275564,
+              "D33_star": 0.8751328601749997
+            },
+            "relative_difference": {
+              "D11_star": 7.136513602290506e-13,
+              "D31_star": -5.784261958297066e-14,
+              "D13_star": -3.2385205628315816e-13,
+              "D33_star": 2.864375403532904e-14
+            }
+          },
+          {
+            "nu_over_v_per_m": 0.003,
+            "monkes_raw_dkes": {
+              "D11": 0.002456221430843609,
+              "D31": -0.03895792255643186,
+              "D13": 0.03895792255645109,
+              "D33": 170.2769606149794,
+              "D33_spitzer": 220.95190549833
+            },
+            "dkx_beidler": {
+              "D11_star": 0.171680592872032,
+              "D31_star": -0.01587424650414172,
+              "D13_star": 0.015874246504150702,
+              "D33_star": 0.7706516955847411
+            },
+            "relative_difference": {
+              "D11_star": 4.884981308350689e-14,
+              "D31_star": 2.1760371282653068e-14,
+              "D13_star": 9.414691248821327e-14,
+              "D33_star": -6.983302824892235e-14
+            }
+          },
+          {
+            "nu_over_v_per_m": 0.001,
+            "monkes_raw_dkes": {
+              "D11": 0.002447678833565718,
+              "D31": -0.005447447639450777,
+              "D13": 0.005447447639461694,
+              "D33": 459.9905179277028,
+              "D33_spitzer": 662.8557164949892
+            },
+            "dkx_beidler": {
+              "D11_star": 0.17108349761542782,
+              "D31_star": -0.0022196801310967926,
+              "D13_star": 0.0022196801310898563,
+              "D33_star": 0.6939527056656345
+            },
+            "relative_difference": {
+              "D11_star": -4.055644708955697e-13,
+              "D31_star": 3.176792162662423e-12,
+              "D13_star": -1.9519941218959502e-12,
+              "D33_star": -1.5709655798445965e-13
+            }
+          },
+          {
+            "nu_over_v_per_m": 0.0003,
+            "monkes_raw_dkes": {
+              "D11": 0.004279607172778349,
+              "D31": 0.08845086936896115,
+              "D13": -0.08845086932979547,
+              "D33": 1408.020116218274,
+              "D33_spitzer": 2209.519054983297
+            },
+            "dkx_beidler": {
+              "D11_star": 0.29912836336821313,
+              "D31_star": 0.03604121605212262,
+              "D13_star": -0.036041216036107576,
+              "D33_star": 0.6372518549016641
+            },
+            "relative_difference": {
+              "D11_star": -5.134559444286424e-12,
+              "D31_star": -5.004996417312668e-11,
+              "D13_star": -5.160771809897824e-11,
+              "D33_star": 7.388978318090267e-12
+            }
+          },
+          {
+            "nu_over_v_per_m": 0.0001,
+            "monkes_raw_dkes": {
+              "D11": 0.009699155660889601,
+              "D31": 0.2329025257396027,
+              "D13": -0.2329024600913502,
+              "D33": 4016.302448315862,
+              "D33_spitzer": 6628.557164949895
+            },
+            "dkx_beidler": {
+              "D11_star": 0.6779277243779149,
+              "D31_star": 0.09490127969311826,
+              "D13_star": -0.09490124315121914,
+              "D33_star": 0.6059121237336247
+            },
+            "relative_difference": {
+              "D11_star": -9.722231295583583e-06,
+              "D31_star": 1.244136856204392e-06,
+              "D13_star": 1.1409550737528917e-06,
+              "D33_star": 5.1541906840313345e-06
+            }
+          },
+          {
+            "nu_over_v_per_m": 3e-05,
+            "monkes_raw_dkes": {
+              "D11": 0.02810661936903304,
+              "D31": 0.3256727047296022,
+              "D13": -0.3256699118937129,
+              "D33": 12916.31323161333,
+              "D33_spitzer": 22095.19054983298
+            },
+            "dkx_beidler": {
+              "D11_star": 1.9579877133168082,
+              "D31_star": 0.1330739881070652,
+              "D13_star": -0.13307341422420335,
+              "D33_star": 0.5852993876502376
+            },
+            "relative_difference": {
+              "D11_star": -0.0033385468714012267,
+              "D31_star": 0.002800360511919564,
+              "D13_star": 0.0028046355679844925,
+              "D33_star": 0.001237835203631965
+            }
+          },
+          {
+            "nu_over_v_per_m": 1e-05,
+            "monkes_raw_dkes": {
+              "D11": 0.08083370894646827,
+              "D31": 0.3558097167954141,
+              "D13": -0.3557974181173633,
+              "D33": 37818.12078503804,
+              "D33_spitzer": 66285.57164949892
+            },
+            "dkx_beidler": {
+              "D11_star": 5.516399937805512,
+              "D31_star": 0.1484263834949507,
+              "D13_star": -0.14842385706065658,
+              "D33_star": 0.5752219240866733
+            },
+            "relative_difference": {
+              "D11_star": -0.02364096257970616,
+              "D31_star": 0.023754848555483488,
+              "D13_star": 0.023772809788129345,
+              "D33_star": 0.008218104758254796
+            }
+          }
+        ]
       }
     }
   ],

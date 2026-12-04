@@ -628,3 +628,49 @@ def test_w7x_eim_matches_monkes_at_the_same_coarse_grid(tmp_path) -> None:
     for ij in ("11", "31", "13", "33"):
         got = float(np.ravel(getattr(db, f"d{ij}_star"))[0])
         assert got == pytest.approx(monkes[f"D{ij}_star"], rel=3e-4), ij
+
+
+def test_w7x_eim_reproduces_the_monkes_example_database(tmp_path) -> None:
+    """MONKES ``examples/W7X-EIM/dkes_input`` database (``add6c3f``), from a coarse grid.
+
+    The database is MONKES's own run on a DKES ``ddkes2`` input at
+    ``(Ntheta, Nzeta, Nxi) = (31, 61, 160)``. ``w7x_eim_dkes_mdke.input.namelist`` is
+    that input as a ``geometryScheme = 13`` deck: ``boozer_bmnc(m, n) = borbi(n, m)``,
+    ``iota = chip/psip``, ``GHat = -bzeta``, the mirror image ``(iota, n) -> (-iota, -n)``
+    of ``w7x_eim_mdke``. At the database grid DKX reproduces every row from
+    ``nu/v = 0.3`` to ``1e-5`` to 2e-12 (same Fourier-collocation and Legendre
+    discretization, same 100 modes). At ``(15, 31, 40)`` it is within 1.6e-5 of the
+    ``nu/v = 0.1`` and ``0.01`` rows; the tolerance is 1e-4. MONKES raw coefficients
+    carry its ``psi_p = 0.5237``; ``r_hat`` is DKX's for the deck.
+    """
+    from dkx.monoenergetic import monoenergetic_database
+    from tools.release.artifacts import dkes_to_beidler
+
+    root = Path(__file__).resolve().parents[1]
+    deck = (root / "validation/inputs/w7x_eim_dkes_mdke.input.namelist").read_text()
+    for key, value in (("Ntheta", 15), ("Nzeta", 31), ("Nxi", 40)):
+        deck, count = re.subn(rf"(?m)^(\s*{key}\s*=).*$", rf"\g<1> {value}", deck)
+        assert count == 1, key
+    (tmp_path / "w7x.namelist").write_text(deck)
+    g_hat, iota, b0 = 14.0876, 0.4512 / 0.5237, 2.4311
+    # nu/v [1/m]: MONKES D11, D31, D13, D33, D33_Spitzer (raw rows of the database)
+    rows = {
+        0.1: (8.203825856789445e-03, -6.314388928966534e-03, 6.314388928967790e-03,
+              6.540004603642041e00, 6.628557164949894e00),
+        0.01: (3.404582820706755e-03, -3.962755023427194e-02, 3.962755023427266e-02,
+               5.800868190595923e01, 6.628557164949895e01),
+    }
+    nus = list(rows)
+    db = monoenergetic_database(
+        tmp_path / "w7x.namelist", [g_hat / b0 * nu / 0.8360276804879032 for nu in nus], [0.0]
+    )
+    for i, nu in enumerate(nus):
+        d11, d31, d13, d33, d33_spitzer = rows[nu]
+        monkes = dkes_to_beidler(
+            d11=d11, d31=d31, d13=d13, d33=d33, d33_spitzer=d33_spitzer, nu_over_v=nu,
+            g_hat=g_hat, iota=iota, b0_over_bbar=b0, r_hat=(2 * 0.2 * 0.30319016659006065 / b0) ** 0.5,
+            raw_b0_over_bbar=b0, psi_p=0.5237,
+        )
+        for ij in ("11", "31", "13", "33"):
+            got = float(np.ravel(getattr(db, f"d{ij}_star"))[i])
+            assert got == pytest.approx(monkes[f"D{ij}_star"], rel=1e-4), (nu, ij)
