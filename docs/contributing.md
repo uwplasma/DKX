@@ -61,6 +61,12 @@ and `wheel-install` when the change touches packaging. The coverage shards,
 `coverage-report`, `examples-smoke` and `external-data-smoke` run on pushes to
 main, nightly and on manual dispatch, so the coverage gate is enforced there.
 
+The `Weekly` workflow runs what that suite leaves out: the tests marked `slow`
+(the cross-code and literature benchmarks), one rung of the sealed Phi1 record
+solved again and compared with its SFINCS numbers, the analytic-limit and
+Fortran-parity tests on hosted Linux x86, and the tests marked `gpu` on a CUDA
+runner. It is not a required check and a push to main does not cancel it.
+
 ### Patch coverage on macOS
 
 On macOS `pytest --cov` aborts this suite with `SIGABRT` before pytest prints
