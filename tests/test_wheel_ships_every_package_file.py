@@ -25,10 +25,7 @@ from pathlib import Path
 
 import pytest
 
-try:  # tomllib is 3.11+; pyproject.toml declares requires-python >= 3.10.
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover - only on the declared floor
-    tomllib = None
+import tomllib
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
@@ -62,8 +59,6 @@ def _tracked_package_files() -> list[str]:
 
 
 def _package_data_patterns() -> dict[str, list[str]]:
-    if tomllib is None:
-        pytest.skip("tomllib needs Python 3.11; the other CI jobs run 3.11")
     config = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
     tool = config.get("tool", {}).get("setuptools", {}).get("package-data", {})
     return {package: list(patterns) for package, patterns in tool.items()}

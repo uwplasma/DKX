@@ -27,7 +27,7 @@ import time
 import warnings
 from importlib import metadata
 
-_PYTHON_FLOOR = (3, 11)
+_PYTHON_FLOOR = (3, 10)
 #: pyproject's floor; older versions fail deep inside a solve, not at import.
 _SOLVAX_FLOOR = (0, 35, 3)
 _PACKAGES = (("jax", True), ("jaxlib", True), ("numpy", True), ("scipy", True), ("equinox", True),
