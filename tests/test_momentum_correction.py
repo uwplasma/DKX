@@ -273,3 +273,24 @@ def test_loose_eager_solve_matches_the_strict_one_with_a_radial_electric_field()
                      for d in (False, True))  # fmt: skip
     assert eager[0] == pytest.approx(strict[0], rel=1e-6)
     np.testing.assert_allclose(eager[1], strict[1], rtol=1e-5)
+
+
+def test_a_cancelling_current_is_flagged() -> None:
+    """W7-X example deck at ``E_r = 0``: ``|<j.B>|`` is 0.22 of the ion current.
+
+    The corrected species flows are 7.7% (ions) and 4.7% (electrons) above FP and
+    ``<j.B>`` 19.6% above; at ``E_r = -2`` the ratio is 0.05 and ``<j.B>`` 56% above
+    (improved Sugama: 1.7%).  The solve says so.
+    """
+    from pathlib import Path
+
+    from dkx.drift_kinetic import kinetic_operator_from_namelist
+    from dkx.momentum_correction import friction_drives, momentum_corrected_solve
+    from dkx.namelist import parse_sfincs_input_text
+
+    deck = Path(__file__).parents[1] / "examples/sfincs_examples/geometryScheme4_2species_noEr/input.namelist"
+    text = deck.read_text().split("&export_f")[0]
+    pas, fp = (kinetic_operator_from_namelist(parse_sfincs_input_text(
+        text.replace("collisionOperator = 0", f"collisionOperator = {c}"))) for c in (1, 0))  # fmt: skip
+    with pytest.warns(UserWarning, match="largest species current"):
+        momentum_corrected_solve(pas, friction=friction_drives(pas, fp), differentiable=False)

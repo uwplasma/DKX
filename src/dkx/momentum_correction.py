@@ -354,10 +354,23 @@ def momentum_corrected_solve(
                 warnings.warn(f"the Pfirsch-Schlueter split did not settle in {passes} passes "
                               "(E* too large for the correction?)", stacklevel=2)
     f, _, a = carry
+    moments = profile_moments_from_operator(op, f)
+    j = moments["FSABjHat"].reshape(())
+    # The species currents carry the correction's few-percent errors; where they cancel,
+    # <j.B> carries them divided by the cancellation (W7-X example deck, E_r = -2:
+    # |<j.B>| = 0.05 of the ion current, ion flow +5.6%, <j.B> +56% against FP).
+    largest = jnp.max(jnp.abs(op.z_s * moments["FSABFlow"].reshape(-1)))
+    if not isinstance(j, jax.core.Tracer) and abs(float(j)) < 0.25 * float(largest):
+        warnings.warn(
+            f"|<j.B>| is {abs(float(j)) / float(largest):.2g} of the largest species current: "
+            "the correction's few-percent flow errors are amplified in it by the inverse of that "
+            "ratio; use collisionOperator = 0 or 3 for the current here.",
+            stacklevel=2,
+        )
     return MomentumCorrectionResult(
         state=f, uncorrected_state=g0, coefficients=a.reshape(s_n, n_sonine),
         flows=flow(f), uncorrected_flows=flow(g0),
-        fsab_j=profile_moments_from_operator(op, f)["FSABjHat"].reshape(()),
+        fsab_j=j,
         uncorrected_fsab_j=profile_moments_from_operator(op, g0)["FSABjHat"].reshape(()),
         e_star=e_star,
         passes=passes,
