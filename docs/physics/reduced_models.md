@@ -150,8 +150,8 @@ not a finite-$\nu$ prediction, and it has no $\sqrt\nu$ or $E_r$ physics.
 ## Parallel-momentum correction
 
 The correction is a fast approximation. Against full linearized Fokker–Planck on the
-same grid its bootstrap current is 4 to 12 % off at low collisionality (6 % in a
-tokamak, 4 to 7 % on W7-X, 9 to 12 % in a quasi-helical field; table below), and its ion
+same grid its bootstrap current is 1 to 12 % off at low collisionality (6 % in a
+tokamak, 1 to 7 % on W7-X, 9 to 12 % in a quasi-helical field; table below), and its ion
 flow and ion heat flux are off by more. Use the full Fokker–Planck operator
 (`collisionOperator = 0`) or the improved Sugama operator (`collisionOperator = 3`)
 when accuracy matters.
