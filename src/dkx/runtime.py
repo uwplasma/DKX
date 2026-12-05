@@ -131,6 +131,21 @@ def initialize_distributed_runtime_from_env() -> bool:
         return False
 
 
+def _is_writable_dir(path: str) -> bool:
+    """Whether a file can be created in ``path``, by a probe no other process shares.
+
+    A fixed probe name raced between the tasks of one Slurm step starting
+    together: one task removed the file another had just written, that task read
+    the cache as unwritable and fell back to a private node-local directory
+    (7 of 16 tasks of a two-node Perlmutter job).
+    """
+    try:
+        with tempfile.NamedTemporaryFile(dir=path, prefix=".dkx_write_test"):
+            return True
+    except OSError:
+        return False
+
+
 #: Host BLAS thread-count variables DKX defaults to one thread.
 _BLAS_THREAD_ENV = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
 
@@ -244,16 +259,6 @@ def configure(*, jax_x64: bool | None = None) -> None:
     _disable_cache = os.environ.get("DKX_DISABLE_COMPILATION_CACHE", "").strip().lower()
     if _disable_cache not in {"1", "true", "yes", "on"}:
         if not os.environ.get("JAX_COMPILATION_CACHE_DIR", "").strip():
-            def _is_writable_dir(path: str) -> bool:
-                try:
-                    test_path = os.path.join(path, ".dkx_write_test")
-                    with open(test_path, "wb") as f:
-                        f.write(b"")
-                    os.remove(test_path)
-                    return True
-                except OSError:
-                    return False
-
             # The cache is not size-capped (see the note after the jax config
             # update below), so entries accumulate here until the directory is
             # deleted; deleting it loses only compile time.
