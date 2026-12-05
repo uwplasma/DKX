@@ -190,8 +190,9 @@ def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int, factors: A
     result = solve(op, cols, **kw, **({} if factors is None else {"factors": factors}))
     x, factors = result.x.reshape(cols.shape), result.factors
     reuse = {} if factors is None else {"factors": factors}
-    # Only the full-band route returns factors and the full state a residual needs.
-    for _ in range(refine if factors is not None else 0):
+    # The truncated route returns only l <= 2, exactly; every other route returns the
+    # full state a residual needs (a Krylov route met only the loosened tolerance).
+    for _ in range(0 if result.method == "block_tridiagonal_truncated" else refine):
         residual = cols - jax.vmap(op.apply, in_axes=1, out_axes=1)(x)
         x = x + solve(op, residual, **kw, **reuse).x.reshape(cols.shape)
     return x, factors
@@ -219,13 +220,13 @@ def momentum_corrected_solve(
         n_sonine: Sonine terms; 2 is the 13-moment method of Sugama & Nishimura,
             3 the ``j_x = 2`` moment technique of Maassberg et al.
         tol, differentiable: passed to :func:`dkx.solve.solve`.
-        refine: iterative-refinement steps on the PAS solves of the full-band
-            route, default 1 for a non-differentiable call and 0 otherwise (the
-            electron Sonine drives are steep in speed; the elimination meets them
-            to ~1e-4 at low collisionality, and refinement moves ``<j.B>`` by
-            ~1e-7).  The truncated route keeps only the modes ``l <= 2`` and is
-            not refined (W7-X at ``nu_n = 8.3e-5``: ``<j.B>`` within 4e-8 of the
-            refined full-recovery solve).
+        refine: iterative-refinement steps on the PAS solves, default 1 for a
+            non-differentiable call (whose solves stop at 1e-3) and 0 otherwise
+            (the electron Sonine drives are steep in speed; the elimination meets
+            them to ~1e-4 at low collisionality, and refinement moves ``<j.B>``
+            by ~1e-7).  The truncated route keeps only the modes ``l <= 2``, which
+            it returns exactly, and is not refined (W7-X at ``nu_n = 8.3e-5``:
+            ``<j.B>`` within 4e-8 of the refined full-recovery solve).
     """
     from .run import profile_moments_from_operator  # noqa: PLC0415
 
