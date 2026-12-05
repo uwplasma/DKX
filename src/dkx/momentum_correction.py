@@ -57,7 +57,10 @@ the route stores it; the solves keep only the modes ``l <= 2``.  The route is
 traceable and differentiable.
 
 Scope.  The radial electric field enters only through the PAS operator, valid
-for ``E* << 1`` (Maassberg et al. 2009); and Mollen et al. (Phys. Plasmas 22,
+for ``E* << 1`` (Maassberg et al. 2009): the result carries ``E*`` per species
+and the solve warns above :data:`dkx.validity.E_STAR_TRAJECTORY_AGREEMENT` (1/3),
+or above 0.05 with a single split (``iterations=0``).
+Mollen et al. (Phys. Plasmas 22,
 112508, 2015) find a low-collisionality multi-species coefficient at ``E_r = 0``
 that no moment correction reproduces.
 """
@@ -102,6 +105,7 @@ class MomentumCorrectionResult:
         coefficients: ``(S, N)`` corrected Sonine flows ``<B alpha_ak>``.
         flows, uncorrected_flows: ``(S, N)`` ``<B alpha_ak>`` of ``state`` and ``g_0``.
         fsab_j, uncorrected_fsab_j: ``FSABjHat`` of ``state`` and of ``g_0``.
+        e_star: ``(S,)`` ``E*`` of the deck per species (:func:`_e_star`).
         passes: passes of the Pfirsch-Schlueter split that ran a PAS solve.
     """
 
@@ -112,6 +116,7 @@ class MomentumCorrectionResult:
     uncorrected_flows: Any
     fsab_j: Any
     uncorrected_fsab_j: Any
+    e_star: Any
     passes: Any
 
 
@@ -159,6 +164,24 @@ def _fsa(op: Any, field: jnp.ndarray) -> jnp.ndarray:
     """Flux-surface average over the trailing ``(T, Z)`` axes."""
     w_tz = op.theta_weights[:, None] * op.zeta_weights[None, :] / op.d_hat
     return jnp.einsum("...tz,tz->...", field, w_tz) / jnp.sum(w_tz)
+
+
+#: ``|E*|`` above which a single Pfirsch-Schlueter split (``iterations=0``) is measurably
+#: off: on the p + e tokamak test deck it is fine at 0.04 and 3.3% off in the ion flux at 0.09.
+_E_STAR_SINGLE_SPLIT = 0.05
+
+
+def _e_star(op: Any) -> jnp.ndarray:
+    """``E*`` per species: E x B over parallel poloidal motion at the thermal speed, ``(S,)``.
+
+    ``(v_E . grad theta)/(v b . grad theta) = (c dPhi/dpsi) B_zeta D / (v B B^theta)``
+    with ``D = grad psi . grad theta x grad zeta``, averaged over the surface; in
+    Boozer coordinates with ``I = 0`` it is ``c G dPhi/dpsi / (iota v B)``, the
+    ``E*`` of Landreman et al., Phys. Plasmas 21, 042503 (2014)
+    (:func:`dkx.validity.normalized_radial_electric_field`, with ``B0 -> B``).
+    """
+    ratio = _fsa(op, op.b_hat_sub_zeta * op.d_hat / (op.b_hat * op.b_hat_sup_theta))
+    return 0.5 * op.alpha * op.delta * op.dphi_hat_dpsi_hat_kinetic * ratio / jnp.sqrt(op.t_hat / op.m_hat)
 
 
 def _drive(op: Any, d_phi: jnp.ndarray, alpha: jnp.ndarray) -> jnp.ndarray:
@@ -248,8 +271,22 @@ def momentum_corrected_solve(
             at 0.062 and 0.59 of the ion flux.
     """
     from .run import profile_moments_from_operator  # noqa: PLC0415
+    from .validity import E_STAR_TRAJECTORY_AGREEMENT  # noqa: PLC0415
 
     op = pas_operator
+    e_star = _e_star(op)
+    e_max = None if isinstance(e_star, jax.core.Tracer) else float(jnp.max(jnp.abs(e_star)))
+    # The iterated split holds Gamma_i within 3% of FP to E* = 0.27 (tokamak test deck);
+    # a single split is already 3.3% off, with sum_a Z_a Gamma_a = 0.062 Gamma_i, at 0.09.
+    limit = E_STAR_TRAJECTORY_AGREEMENT if iterations else _E_STAR_SINGLE_SPLIT
+    if e_max is not None and e_max > limit:
+        warnings.warn(
+            f"|E*| = {e_max:.2g} > {limit:.2g} ({E_STAR_TRAJECTORY_AGREEMENT:.2g} iterated, "
+            f"{_E_STAR_SINGLE_SPLIT:.2g} with iterations=0): the momentum correction keeps E_r "
+            "in the PAS operator only and assumes E* << 1 (Maassberg et al. 2009); use "
+            "collisionOperator = 0 or 3 here.",
+            stacklevel=2,
+        )
     d_phi = friction if friction is not None else friction_drives(op, fp_operator, n_sonine)
     s_n = op.f_shape[0]
     # The structured elimination meets the steep electron drives to ~1e-4 at
@@ -317,10 +354,24 @@ def momentum_corrected_solve(
                 warnings.warn(f"the Pfirsch-Schlueter split did not settle in {passes} passes "
                               "(E* too large for the correction?)", stacklevel=2)
     f, _, a = carry
+    moments = profile_moments_from_operator(op, f)
+    j = moments["FSABjHat"].reshape(())
+    # The species currents carry the correction's few-percent errors; where they cancel,
+    # <j.B> carries them divided by the cancellation (W7-X example deck, E_r = -2:
+    # |<j.B>| = 0.05 of the ion current, ion flow +5.6%, <j.B> +56% against FP).
+    largest = jnp.max(jnp.abs(op.z_s * moments["FSABFlow"].reshape(-1)))
+    if not isinstance(j, jax.core.Tracer) and abs(float(j)) < 0.25 * float(largest):
+        warnings.warn(
+            f"|<j.B>| is {abs(float(j)) / float(largest):.2g} of the largest species current: "
+            "the correction's few-percent flow errors are amplified in it by the inverse of that "
+            "ratio; use collisionOperator = 0 or 3 for the current here.",
+            stacklevel=2,
+        )
     return MomentumCorrectionResult(
         state=f, uncorrected_state=g0, coefficients=a.reshape(s_n, n_sonine),
         flows=flow(f), uncorrected_flows=flow(g0),
-        fsab_j=profile_moments_from_operator(op, f)["FSABjHat"].reshape(()),
+        fsab_j=j,
         uncorrected_fsab_j=profile_moments_from_operator(op, g0)["FSABjHat"].reshape(()),
+        e_star=e_star,
         passes=passes,
     )  # fmt: skip

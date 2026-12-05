@@ -211,6 +211,33 @@ def test_bootstrap_term_collision_model_option() -> None:
         KineticBootstrapMismatch(profiles, collision_model="sugama")
 
 
+def test_e_star_follows_landreman_and_flags_a_strong_field() -> None:
+    """``E*`` read off the operator is Landreman et al.'s ``c G dPhi/dpsi/(iota v B0)``.
+
+    Phys. Plasmas 21, 042503 (2014), :func:`dkx.validity.normalized_radial_electric_field`;
+    the operator's version takes the surface average of ``1/B`` for ``1/B0``
+    (here ``B0 <1/B> = 1.015``).  The correction warns above
+    ``E_STAR_TRAJECTORY_AGREEMENT`` (1/3), or above 0.05 with a single split.
+    """
+    from dkx.momentum_correction import _e_star, _fsa, friction_drives, momentum_corrected_solve
+    from dkx.validity import normalized_radial_electric_field
+
+    for er, warns in ((10.0, False), (60.0, True)):
+        pas, fp = _operators({**_P_E, "Er = 0.0d+0": f"Er = {er}"})
+        expected = normalized_radial_electric_field(
+            alpha=1.0, delta=4.5694e-3, g_hat=1.0, iota=1.31, b0_over_bbar=1.0,
+            dphi_hat_dpsi_hat=pas.dphi_hat_dpsi_hat_kinetic, t_hat=pas.t_hat, m_hat=pas.m_hat)  # fmt: skip
+        np.testing.assert_allclose(_e_star(pas), expected * _fsa(pas, 1.0 / pas.b_hat), rtol=1e-12)
+        if warns:
+            with pytest.warns(UserWarning, match="E\\* << 1"):  # iterated (one pass: cheaper)
+                momentum_corrected_solve(pas, friction=friction_drives(pas, fp, 1), n_sonine=1,
+                                         iterations=1)
+        else:  # E* = 0.09: fine iterated, measurably off as a single split
+            with pytest.warns(UserWarning, match="iterations=0"):
+                momentum_corrected_solve(pas, friction=friction_drives(pas, fp, 1), n_sonine=1,
+                                         iterations=0)
+
+
 def test_radial_current_stays_ambipolar_with_a_radial_electric_field() -> None:
     """Axisymmetric p + e at ``E* = 0.27``: ``sum_a Z_a Gamma_a`` stays near zero.
 
@@ -246,3 +273,24 @@ def test_loose_eager_solve_matches_the_strict_one_with_a_radial_electric_field()
                      for d in (False, True))  # fmt: skip
     assert eager[0] == pytest.approx(strict[0], rel=1e-6)
     np.testing.assert_allclose(eager[1], strict[1], rtol=1e-5)
+
+
+def test_a_cancelling_current_is_flagged() -> None:
+    """W7-X example deck at ``E_r = 0``: ``|<j.B>|`` is 0.22 of the ion current.
+
+    The corrected species flows are 7.7% (ions) and 4.7% (electrons) above FP and
+    ``<j.B>`` 19.6% above; at ``E_r = -2`` the ratio is 0.05 and ``<j.B>`` 56% above
+    (improved Sugama: 1.7%).  The solve says so.
+    """
+    from pathlib import Path
+
+    from dkx.drift_kinetic import kinetic_operator_from_namelist
+    from dkx.momentum_correction import friction_drives, momentum_corrected_solve
+    from dkx.namelist import parse_sfincs_input_text
+
+    deck = Path(__file__).parents[1] / "examples/sfincs_examples/geometryScheme4_2species_noEr/input.namelist"
+    text = deck.read_text().split("&export_f")[0]
+    pas, fp = (kinetic_operator_from_namelist(parse_sfincs_input_text(
+        text.replace("collisionOperator = 0", f"collisionOperator = {c}"))) for c in (1, 0))  # fmt: skip
+    with pytest.warns(UserWarning, match="largest species current"):
+        momentum_corrected_solve(pas, friction=friction_drives(pas, fp), differentiable=False)
