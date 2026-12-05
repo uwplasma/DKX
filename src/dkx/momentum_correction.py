@@ -64,6 +64,7 @@ that no moment correction reproduces.
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from typing import Any
 
@@ -101,6 +102,7 @@ class MomentumCorrectionResult:
         coefficients: ``(S, N)`` corrected Sonine flows ``<B alpha_ak>``.
         flows, uncorrected_flows: ``(S, N)`` ``<B alpha_ak>`` of ``state`` and ``g_0``.
         fsab_j, uncorrected_fsab_j: ``FSABjHat`` of ``state`` and of ``g_0``.
+        passes: passes of the Pfirsch-Schlueter split that ran a PAS solve.
     """
 
     state: Any
@@ -110,6 +112,7 @@ class MomentumCorrectionResult:
     uncorrected_flows: Any
     fsab_j: Any
     uncorrected_fsab_j: Any
+    passes: Any
 
 
 def _laguerre(k2: jnp.ndarray, n_sonine: int) -> jnp.ndarray:
@@ -267,25 +270,52 @@ def momentum_corrected_solve(
 
     # The local Sonine flow is a surface part A B/<B^2> plus a Pfirsch-Schlueter
     # part.  Each pass drives the PAS equation with the part of the state's flow
-    # the drive misses (one substitution) and takes the surface part implicitly.
+    # the drive misses (one PAS solve) and takes the surface part implicitly.
     lhs = jnp.eye(len(h)) - flow(h).reshape(len(h), -1).T  # I - W, W_ij = <B alpha_i(h_j)>
-    f, drive, a, first = g0, 0.0, 0.0, None
-    for _ in range(1 + int(iterations)):
+
+    def split(f, drive):  # surface part and Pfirsch-Schlueter part of the missed alpha
         miss = _sonine_coefficients(op, f, test) - drive
         surface = _fsa(op, op.b_hat * miss)
-        ps = miss - op.b_hat * surface[..., None, None] / b2
-        if not isinstance(ps, jax.core.Tracer):
-            size = float(jnp.max(jnp.abs(ps)))
-            first = size if first is None else first
-            if size < 1e-6 * first:
-                break
-        q = _refined_solve(op, _drive(op, d_phi, ps)[:, None], kw, refine, factors)[0][:, 0]
+        return surface, miss - op.b_hat * surface[..., None, None] / b2
+
+    def step(carry, surface, ps, kw_step):
+        f, drive, a = carry
+        q = _refined_solve(op, _drive(op, d_phi, ps)[:, None], kw_step, refine, factors)[0][:, 0]
         da = jnp.linalg.solve(lhs, (surface + flow(q)).reshape(-1))
-        f, a = f + q + da @ h, a + da
-        drive = drive + ps + op.b_hat * da.reshape(s_n, n_sonine)[..., None, None] / b2
+        return f + q + da @ h, drive + ps + op.b_hat * da.reshape(s_n, n_sonine)[..., None, None] / b2, a + da
+
+    surface, ps = split(g0, 0.0)
+    first = jnp.max(jnp.abs(ps))
+    carry = step((g0, jnp.zeros_like(ps), jnp.zeros(len(h))), surface, ps, kw)
+
+    # Later passes stop once the split's error is below 1e-6 of the first.  Traced, they
+    # run in a scan whose body skips the solve after that, so jit and grad pay only for
+    # the passes needed; the traced solves have no host-side fallback.
+    if isinstance(first, jax.core.Tracer):
+        def body(carry, _):
+            surface, ps = split(*carry[:2])
+            run = jnp.max(jnp.abs(ps)) >= 1e-6 * first
+            inner = {**kw, "differentiable": True, "tol": tol}
+            return jax.lax.cond(run, lambda c: step(c, surface, ps, inner), lambda c: c, carry), run
+
+        carry, ran = jax.lax.scan(body, carry, None, length=int(iterations))
+        passes = 1 + jnp.sum(ran)
+    else:
+        passes = 1
+        for _ in range(int(iterations)):
+            surface, ps = split(*carry[:2])
+            if float(jnp.max(jnp.abs(ps))) < 1e-6 * float(first):
+                break
+            carry, passes = step(carry, surface, ps, kw), passes + 1
+        else:
+            if iterations:
+                warnings.warn(f"the Pfirsch-Schlueter split did not settle in {passes} passes "
+                              "(E* too large for the correction?)", stacklevel=2)
+    f, _, a = carry
     return MomentumCorrectionResult(
         state=f, uncorrected_state=g0, coefficients=a.reshape(s_n, n_sonine),
         flows=flow(f), uncorrected_flows=flow(g0),
         fsab_j=profile_moments_from_operator(op, f)["FSABjHat"].reshape(()),
         uncorrected_fsab_j=profile_moments_from_operator(op, g0)["FSABjHat"].reshape(()),
+        passes=passes,
     )  # fmt: skip
