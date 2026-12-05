@@ -59,6 +59,8 @@ dkx doctor [DECK] [--format text|json] [--show-host]
 
 Reports the install, the machine (cores, memory, devices), the NVIDIA driver
 and JAX CUDA plugin versions (`unknown` or `not installed` when nothing answers),
+whether GPU kernels are autotuned or deterministic (`XLA_FLAGS`; fresh compiles
+of autotuned kernels can differ at the solve tolerance),
 the environment in two groups (the variables you set, and the ones DKX and JAX
 set at startup, such as `NPROC`, `_DKX_NPROC_DEFAULTED` and
 `XLA_PYTHON_CLIENT_PREALLOCATE`), what `auto` chooses here, and runs a

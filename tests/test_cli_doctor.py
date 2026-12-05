@@ -126,7 +126,9 @@ def test_doctor_reads_the_cuda_plugin_and_the_driver_or_says_unknown(monkeypatch
     monkeypatch.setattr(doctor, "_run", lambda cmd: "550.54.14\n" if cmd[0] == "nvidia-smi" else "")
     monkeypatch.setattr(metadata, "version", lambda name: "0.6.2" if name == "jax-cuda12-plugin"
                         else (_ for _ in ()).throw(metadata.PackageNotFoundError(name)))
-    assert doctor._gpu_stack() == {"driver": "550.54.14", "cuda_plugins": {"jax-cuda12-plugin": "0.6.2"}}
+    monkeypatch.setenv("XLA_FLAGS", "--xla_gpu_deterministic_ops=true")
+    assert doctor._gpu_stack() == {"driver": "550.54.14", "cuda_plugins": {"jax-cuda12-plugin": "0.6.2"},
+                                   "gpu_repeatable": True}
     monkeypatch.setattr(doctor, "_run", lambda cmd: "NVIDIA-SMI has failed because it couldn't communicate")
     monkeypatch.setattr(doctor, "_read", lambda path: "NVRM version: NVIDIA UNIX x86_64 Kernel Module  535.183.01  Sun"
                         if path == "/proc/driver/nvidia/version" else "")

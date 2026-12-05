@@ -178,7 +178,10 @@ def _gpu_stack() -> dict:
             plugins[name] = metadata.version(name)
         except metadata.PackageNotFoundError:
             pass
-    return {"driver": driver, "cuda_plugins": plugins}
+    flags = os.environ.get("XLA_FLAGS", "")
+    # Fresh GPU compiles autotune their kernels, so repeated runs can differ at the solve tolerance.
+    repeatable = any(f in flags for f in ("--xla_gpu_deterministic_ops=true", "--xla_gpu_autotune_level=0"))
+    return {"driver": driver, "cuda_plugins": plugins, "gpu_repeatable": repeatable}
 
 
 def _compile_cache() -> dict:
@@ -467,7 +470,10 @@ def format_report(r: dict) -> str:
         lines.append(f"  - {d['id']} ({d['kind']}){mem}")
     g = r["gpu_stack"]
     lines.append(f"GPU stack:   NVIDIA driver {g['driver'] or 'unknown'}; JAX CUDA plugin "
-                 + (", ".join(f"{k} {v}" for k, v in g["cuda_plugins"].items()) or "not installed"))
+                 + (", ".join(f"{k} {v}" for k, v in g["cuda_plugins"].items()) or "not installed")
+                 + ("" if not g["cuda_plugins"] else "; kernels deterministic (XLA_FLAGS)"
+                    if g.get("gpu_repeatable") else
+                    "; kernels autotuned (XLA_FLAGS=--xla_gpu_deterministic_ops=true for repeatable runs)"))
     lines.append("Compile cache: " + (
         f"{_gib(c['bytes'])} in {c['files']} files, {'writable' if c['writable'] else 'NOT writable'}, {c['path']}"
         if c["path"] else "off"))
