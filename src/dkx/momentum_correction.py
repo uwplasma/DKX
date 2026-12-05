@@ -42,15 +42,24 @@ convolution done on DKX's speed grid), ``p`` the response to the friction of
 
     (I - W) A = <B alpha(g_0 + p)>,      W_ij = <B alpha_i(h_j)>,
 
-an ``(N S) x (N S)`` solve.  Every moment -- ``<j.B>``, particle and heat
-fluxes, flows -- is read off the corrected state with the ordinary moment table,
-so the radial fluxes carry their back-substituted correction.  The ``1 + N S``
-right-hand sides of the first PAS solve share one elimination; ``p`` is one
-more.  The route is traceable and differentiable.
+an ``(N S) x (N S)`` solve.  The Pfirsch-Schlueter part of the true particle
+and heat flows is fixed by the gradients, but ``alpha`` is a ``nu_D``-weighted
+projection, not a flow, and with ``E_r`` its poloidal variation depends on the
+collision model too: the split is then not exact.  Further passes repeat the
+step with the part of the corrected state's ``alpha`` that the drive missed,
+which converges geometrically (ratio 0.05 at ``E* = 0.09``, 0.14 at 0.27 on the
+tokamak test deck) to the solution of the model equation.  Every moment --
+``<j.B>``, particle and heat fluxes, flows -- is read off the corrected state
+with the ordinary moment table, so the radial fluxes carry their
+back-substituted correction.  The ``1 + N S`` right-hand sides of the first PAS
+solve share one elimination, which ``p`` and every later pass reuse wherever
+the route stores it; the solves keep only the modes ``l <= 2``.  The route is
+traceable and differentiable.
 
 Scope.  The radial electric field enters only through the PAS operator, valid
 for ``E* << 1`` (Maassberg et al. 2009): the result carries ``E*`` per species
-and the solve warns above :data:`dkx.validity.E_STAR_TRAJECTORY_AGREEMENT`.
+and the solve warns above :data:`dkx.validity.E_STAR_TRAJECTORY_AGREEMENT` (1/3),
+or above 0.05 with a single split (``iterations=0``).
 Mollen et al. (Phys. Plasmas 22,
 112508, 2015) find a low-collisionality multi-species coefficient at ``E_r = 0``
 that no moment correction reproduces.
@@ -80,7 +89,7 @@ def __getattr__(name: str) -> Any:
         raise AttributeError(
             f"dkx.momentum_correction.{name} was removed: use momentum_corrected_solve("
             "pas_operator, fp_operator). The single-moment database correction lacked the "
-            "heat-flow moment and so the temperature-gradient bootstrap drive (CHANGELOG)."
+            "heat-flow moment and so the temperature-gradient bootstrap drive."
         )
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -97,6 +106,7 @@ class MomentumCorrectionResult:
         flows, uncorrected_flows: ``(S, N)`` ``<B alpha_ak>`` of ``state`` and ``g_0``.
         fsab_j, uncorrected_fsab_j: ``FSABjHat`` of ``state`` and of ``g_0``.
         e_star: ``(S,)`` ``E*`` of the deck per species (:func:`_e_star`).
+        passes: passes of the Pfirsch-Schlueter split that ran a PAS solve.
     """
 
     state: Any
@@ -107,6 +117,7 @@ class MomentumCorrectionResult:
     fsab_j: Any
     uncorrected_fsab_j: Any
     e_star: Any
+    passes: Any
 
 
 def _laguerre(k2: jnp.ndarray, n_sonine: int) -> jnp.ndarray:
@@ -155,6 +166,11 @@ def _fsa(op: Any, field: jnp.ndarray) -> jnp.ndarray:
     return jnp.einsum("...tz,tz->...", field, w_tz) / jnp.sum(w_tz)
 
 
+#: ``|E*|`` above which a single Pfirsch-Schlueter split (``iterations=0``) is measurably
+#: off: on the p + e tokamak test deck it is fine at 0.04 and 3.3% off in the ion flux at 0.09.
+_E_STAR_SINGLE_SPLIT = 0.05
+
+
 def _e_star(op: Any) -> jnp.ndarray:
     """``E*`` per species: E x B over parallel poloidal motion at the thermal speed, ``(S,)``.
 
@@ -197,17 +213,22 @@ def friction_drives(pas_operator: Any, fp_operator: Any, n_sonine: int = 3) -> j
     return d[:, :, :, 1, 0, 0]
 
 
-def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int) -> jnp.ndarray:
-    """``K_PAS^-1 cols`` with ``refine`` steps of iterative refinement, ``(n, m)``."""
+def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int, factors: Any = None):
+    """``K_PAS^-1 cols`` with ``refine`` refinement steps; ``((n, m), factors)``.
+
+    ``factors`` from an earlier call are reused: every later solve is a substitution.
+    """
     from .solve import solve  # noqa: PLC0415
 
-    result = solve(op, cols, **kw)
-    x = result.x.reshape(cols.shape)
-    reuse = {} if result.factors is None else {"factors": result.factors}
-    for _ in range(refine):
+    result = solve(op, cols, **kw, **({} if factors is None else {"factors": factors}))
+    x, factors = result.x.reshape(cols.shape), result.factors
+    reuse = {} if factors is None else {"factors": factors}
+    # The truncated route returns only l <= 2, exactly; every other route returns the
+    # full state a residual needs (a Krylov route met only the loosened tolerance).
+    for _ in range(0 if result.method == "block_tridiagonal_truncated" else refine):
         residual = cols - jax.vmap(op.apply, in_axes=1, out_axes=1)(x)
         x = x + solve(op, residual, **kw, **reuse).x.reshape(cols.shape)
-    return x
+    return x, factors
 
 
 def momentum_corrected_solve(
@@ -220,6 +241,7 @@ def momentum_corrected_solve(
     tol: float = 1.0e-10,
     differentiable: bool = True,
     refine: int | None = None,
+    iterations: int = 8,
 ) -> MomentumCorrectionResult:
     """Momentum-corrected PAS solve of one surface.
 
@@ -233,9 +255,20 @@ def momentum_corrected_solve(
             3 the ``j_x = 2`` moment technique of Maassberg et al.
         tol, differentiable: passed to :func:`dkx.solve.solve`.
         refine: iterative-refinement steps on the PAS solves, default 1 for a
-            non-differentiable call and 0 otherwise (the electron Sonine drives
-            are steep in speed; the structured elimination meets them to ~1e-4
-            at low collisionality, and refinement moves ``<j.B>`` by ~1e-7).
+            non-differentiable call (whose solves stop at 1e-3) and 0 otherwise
+            (the electron Sonine drives are steep in speed; the elimination meets
+            them to ~1e-4 at low collisionality, and refinement moves ``<j.B>``
+            by ~1e-7).  The truncated route keeps only the modes ``l <= 2``, which
+            it returns exactly, and is not refined (W7-X at ``nu_n = 8.3e-5``:
+            ``<j.B>`` within 4e-8 of the refined full-recovery solve).
+        iterations: most passes after the first that correct the
+            Pfirsch-Schlueter split until the model equation holds; they stop once
+            the split's error is below 1e-6 of the first, traced or not.  Each
+            pass that runs is one PAS solve (a substitution only on the full-band
+            route; with ``E_r`` the passes needed cost as much as the first
+            solve each).  ``0`` is the single split, measurably off at finite
+            ``E_r``: at ``E* = 0.09`` and ``0.27`` it leaves ``sum_a Z_a Gamma_a``
+            at 0.062 and 0.59 of the ion flux.
     """
     from .run import profile_moments_from_operator  # noqa: PLC0415
     from .validity import E_STAR_TRAJECTORY_AGREEMENT  # noqa: PLC0415
@@ -243,11 +276,15 @@ def momentum_corrected_solve(
     op = pas_operator
     e_star = _e_star(op)
     e_max = None if isinstance(e_star, jax.core.Tracer) else float(jnp.max(jnp.abs(e_star)))
-    if e_max is not None and e_max > E_STAR_TRAJECTORY_AGREEMENT:
+    # The iterated split holds Gamma_i within 3% of FP to E* = 0.27 (tokamak test deck);
+    # a single split is already 3.3% off, with sum_a Z_a Gamma_a = 0.062 Gamma_i, at 0.09.
+    limit = E_STAR_TRAJECTORY_AGREEMENT if iterations else _E_STAR_SINGLE_SPLIT
+    if e_max is not None and e_max > limit:
         warnings.warn(
-            f"|E*| = {e_max:.2g} > {E_STAR_TRAJECTORY_AGREEMENT:.2g}: the "
-            "momentum correction keeps E_r in the PAS operator only and assumes E* << 1 "
-            "(Maassberg et al. 2009); use collisionOperator = 0 here.",
+            f"|E*| = {e_max:.2g} > {limit:.2g} ({E_STAR_TRAJECTORY_AGREEMENT:.2g} iterated, "
+            f"{_E_STAR_SINGLE_SPLIT:.2g} with iterations=0): the momentum correction keeps E_r "
+            "in the PAS operator only and assumes E* << 1 (Maassberg et al. 2009); use "
+            "collisionOperator = 0 or 3 here.",
             stacklevel=2,
         )
     d_phi = friction if friction is not None else friction_drives(op, fp_operator, n_sonine)
@@ -256,14 +293,15 @@ def momentum_corrected_solve(
     # low collisionality; refinement, not a many-column Krylov fallback, closes it.
     refine = (0 if differentiable else 1) if refine is None else int(refine)
     loose = tol if differentiable or refine == 0 else max(tol, 1e-3)
-    kw = dict(method="auto", tol=loose, differentiable=differentiable,
-              tier1_keep_lowest=op.n_xi, emit=None)  # fmt: skip
+    # Every drive and every moment lives on Legendre modes l <= 2, which the
+    # truncated elimination returns exactly: no route needs to keep all of them.
+    kw = dict(method="auto", tol=loose, differentiable=differentiable, emit=None)
     b2 = _fsa(op, op.b_hat**2)
     # One column per unit B-shaped Sonine flow, alpha_bk = B / <B^2>.
     unit = jnp.eye(s_n * n_sonine).reshape(-1, s_n, n_sonine)[..., None, None] * op.b_hat / b2
     rhs0 = op.rhs() if rhs is None else jnp.asarray(rhs)
     cols = jnp.concatenate([rhs0[:, None], _drive(op, d_phi, unit).T], axis=1)
-    sol = _refined_solve(op, cols, kw, refine)
+    sol, factors = _refined_solve(op, cols, kw, refine)
     g0, h = sol[:, 0], sol[:, 1:].T
 
     test = _projection(op, n_sonine)
@@ -271,18 +309,55 @@ def momentum_corrected_solve(
     def flow(state: jnp.ndarray) -> jnp.ndarray:  # <B alpha>, (..., S, N)
         return _fsa(op, op.b_hat * _sonine_coefficients(op, state, test))
 
-    # The Pfirsch-Schlueter part of the flow is set by the gradients alone, so
-    # the corrected state shares g0's; its friction is a known drive.
-    alpha0 = _sonine_coefficients(op, g0, test)
-    alpha_ps = alpha0 - op.b_hat * flow(g0)[..., None, None] / b2
-    p = _refined_solve(op, _drive(op, d_phi, alpha_ps)[:, None], kw, refine)[:, 0]
-    w = flow(h).reshape(len(h), -1).T  # W_ij = <B alpha_i(h_j)>
-    a = jnp.linalg.solve(jnp.eye(len(h)) - w, (flow(g0) + flow(p)).reshape(-1))
-    f = g0 + p + a @ h
+    # The local Sonine flow is a surface part A B/<B^2> plus a Pfirsch-Schlueter
+    # part.  Each pass drives the PAS equation with the part of the state's flow
+    # the drive misses (one PAS solve) and takes the surface part implicitly.
+    lhs = jnp.eye(len(h)) - flow(h).reshape(len(h), -1).T  # I - W, W_ij = <B alpha_i(h_j)>
+
+    def split(f, drive):  # surface part and Pfirsch-Schlueter part of the missed alpha
+        miss = _sonine_coefficients(op, f, test) - drive
+        surface = _fsa(op, op.b_hat * miss)
+        return surface, miss - op.b_hat * surface[..., None, None] / b2
+
+    def step(carry, surface, ps, kw_step):
+        f, drive, a = carry
+        q = _refined_solve(op, _drive(op, d_phi, ps)[:, None], kw_step, refine, factors)[0][:, 0]
+        da = jnp.linalg.solve(lhs, (surface + flow(q)).reshape(-1))
+        return f + q + da @ h, drive + ps + op.b_hat * da.reshape(s_n, n_sonine)[..., None, None] / b2, a + da
+
+    surface, ps = split(g0, 0.0)
+    first = jnp.max(jnp.abs(ps))
+    carry = step((g0, jnp.zeros_like(ps), jnp.zeros(len(h))), surface, ps, kw)
+
+    # Later passes stop once the split's error is below 1e-6 of the first.  Traced, they
+    # run in a scan whose body skips the solve after that, so jit and grad pay only for
+    # the passes needed; the traced solves have no host-side fallback.
+    if isinstance(first, jax.core.Tracer):
+        def body(carry, _):
+            surface, ps = split(*carry[:2])
+            run = jnp.max(jnp.abs(ps)) >= 1e-6 * first
+            inner = {**kw, "differentiable": True, "tol": tol}
+            return jax.lax.cond(run, lambda c: step(c, surface, ps, inner), lambda c: c, carry), run
+
+        carry, ran = jax.lax.scan(body, carry, None, length=int(iterations))
+        passes = 1 + jnp.sum(ran)
+    else:
+        passes = 1
+        for _ in range(int(iterations)):
+            surface, ps = split(*carry[:2])
+            if float(jnp.max(jnp.abs(ps))) < 1e-6 * float(first):
+                break
+            carry, passes = step(carry, surface, ps, kw), passes + 1
+        else:
+            if iterations:
+                warnings.warn(f"the Pfirsch-Schlueter split did not settle in {passes} passes "
+                              "(E* too large for the correction?)", stacklevel=2)
+    f, _, a = carry
     return MomentumCorrectionResult(
         state=f, uncorrected_state=g0, coefficients=a.reshape(s_n, n_sonine),
         flows=flow(f), uncorrected_flows=flow(g0),
         fsab_j=profile_moments_from_operator(op, f)["FSABjHat"].reshape(()),
         uncorrected_fsab_j=profile_moments_from_operator(op, g0)["FSABjHat"].reshape(()),
         e_star=e_star,
+        passes=passes,
     )  # fmt: skip

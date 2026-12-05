@@ -721,8 +721,9 @@ class KineticBootstrapMismatch:
                 if friction is not None:
                     from dkx.momentum_correction import momentum_corrected_solve  # noqa: PLC0415
 
+                    # One split: <j.B> moves by under 0.4% with more passes (E* <= 0.27).
                     corrected = momentum_corrected_solve(operator, friction=friction, n_sonine=3,
-                                                         tol=self.tol)  # fmt: skip
+                                                         tol=self.tol, iterations=0)  # fmt: skip
                     return corrected.fsab_j * PARALLEL_CURRENT
                 if root is None:
                     return evaluate(operator)[1]
