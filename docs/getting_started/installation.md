@@ -17,21 +17,32 @@ NetCDF or HDF5 file, or plot one.
 dkx doctor
 ```
 
-`dkx doctor` prints one row per check and exits non-zero when any blocking
-check fails. It reports what the process observes rather than what the
-environment requests:
+`dkx doctor` prints the report to paste into a support request: DKX and how it
+is installed, Python, the CPU (physical, logical and granted cores, cgroup
+quota), RAM, package versions, each JAX device with its memory limit and use,
+the compilation cache, the relevant environment variables (`DKX_*`, `XLA_*`,
+`JAX_*`, `CUDA_VISIBLE_DEVICES`, thread counts, a Slurm summary), what `auto`
+chooses on this machine (devices for batched scans, threads, memory budgets),
+a two-point `E_r` scan with its gradient on the CPU and on each GPU, and
+warnings for known traps (a GPU with a CPU-only jaxlib, per-task GPU binding,
+oversubscribed threads, jax versions with known defects, GPU preallocation, an
+unwritable cache). `dkx doctor input.namelist` adds the deck's size, route and
+peak-memory estimate. The home directory prints as `~`, the user and host
+names as `<user>` and `<host>` (`--show-host` keeps the host). It exits
+non-zero only on a blocking problem:
 
 | check | fails when |
 |---|---|
 | `python` | the interpreter version is below 3.10 |
 | `dkx` | warns (does not fail) when running from a source checkout rather than an installed distribution |
-| `solvax` | missing, or below the 0.19.0 floor the doctor checks (the package itself requires 0.28.1) |
-| `jax`, `jaxlib`, `numpy`, `scipy`, `rich` | missing |
-| `h5py`, `netCDF4`, `matplotlib` | missing (warning only) |
+| `solvax` | missing, or below the 0.35.3 floor |
+| `jax`, `jaxlib`, `numpy`, `scipy`, `equinox`, `rich` | missing |
+| `h5py`, `netCDF4`, `matplotlib`, `booz_xform_jax` | missing (warning only) |
 | `float64` | a JAX array requested as `float64` materializes as another dtype |
 | `devices` | JAX enumerates no devices |
+| `self-test <device>` | the solve raises, or its gradient differs from a central difference by more than 1e-5 |
 
-`dkx doctor --format json` prints the same rows as JSON.
+`dkx doctor --format json` prints the same report as JSON.
 
 ## The solver library
 
