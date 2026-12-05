@@ -198,6 +198,47 @@ jobs:
           echo "running: ${targets[*]}"
           python -m pytest -q -n 2 --dist=loadscope --splits 3 --group ${{ matrix.group }} --splitting-algorithm least_duration -m "not slow" -p no:cacheprovider "${targets[@]}"
 
+  # The declared floor: Python 3.10, where jax stops at 0.6.2. Every other job
+  # runs 3.11, so a 3.11-only import or a newer jax API would otherwise reach a
+  # release unseen. Collecting the whole suite catches the imports; a short set
+  # of solve, autodiff, CLI and TOML tests catches the API differences.
+  python-floor:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      JAX_ENABLE_X64: "True"
+      DKX_PROFILE: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: "3.10"
+          enable-cache: false
+          activate-environment: true
+          venv-path: ${{ runner.temp }}/venv
+      - name: Install on the floor
+        run: |
+          uv pip install ".[dev]" "jax==0.6.2" "jaxlib==0.6.2"
+          python -c "import sys, jax, tomli, dkx; assert sys.version_info[:2] == (3, 10); assert jax.__version__ == '0.6.2'"
+      - name: Collect the suite and run the floor subset
+        run: |
+          python -m pytest -q --collect-only -p no:cacheprovider > /dev/null
+          python -m pytest -q -n 2 -m "not slow" -p no:cacheprovider \
+            tests/test_package_metadata.py \
+            tests/test_float64_single_owner.py \
+            tests/test_compilation_cache_is_not_size_capped.py \
+            tests/test_readme_quickstart_runs.py \
+            tests/test_cli_case.py \
+            tests/test_run_rhsmode1.py \
+            tests/test_run_transport.py \
+            tests/test_transport_limits.py \
+            tests/test_sensitivity.py \
+            tests/test_scan_survives_a_failing_point.py
+
   coverage:
     needs: changes
     if: needs.changes.outputs.code == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -720,6 +761,7 @@ jobs:
     needs:
       - coverage-report
       - pr-fast
+      - python-floor
       - docs-gate
       - examples-smoke
       - external-data-smoke
