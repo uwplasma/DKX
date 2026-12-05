@@ -63,7 +63,7 @@ returned state satisfies the kinetic equation ({doc}`user_guide/convergence`).
 | {doc}`numerics/index` | understand the discretization, the solver routes, preconditioners, factor reuse and adjoints |
 | {doc}`benchmarks/index` | check the analytic limits, the SFINCS, MONKES and YANCC comparisons and the performance record |
 | {doc}`features`, {doc}`design_decisions` | see what the code can do and why it is built the way it is |
-| {doc}`api`, {doc}`changelog` | the reference API and the release history |
+| {doc}`api` | the reference API |
 
 ## Evidence at a glance
 
@@ -125,7 +125,6 @@ design_decisions
 :hidden:
 
 api
-changelog
 references
 contributing
 ```
