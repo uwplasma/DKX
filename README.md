@@ -60,7 +60,7 @@ pip install -U "jax[cuda12]"       # add for NVIDIA GPUs
 dkx doctor                         # checks the environment
 ```
 
-Python ≥ 3.11. From source: `pip install -e .` in a clone.
+Python ≥ 3.10. From source: `pip install -e .` in a clone.
 Optional Boozer transforms: `pip install -e ".[booz]"`.
 
 ## Quickstart

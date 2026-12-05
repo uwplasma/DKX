@@ -190,8 +190,8 @@ def _doctor_checks() -> list[tuple[str, str, str]]:
 
     py = ".".join(str(n) for n in sys.version_info[:3])
     rows.append(
-        ("ok", "python", py) if sys.version_info >= (3, 11)
-        else ("fail", "python", f"{py} is below the 3.11 floor")
+        ("ok", "python", py) if sys.version_info >= (3, 10)
+        else ("fail", "python", f"{py} is below the 3.10 floor")
     )
 
     try:
