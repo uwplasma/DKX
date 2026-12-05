@@ -148,6 +148,7 @@ def test_float32_factors_are_applied_at_float32_precision() -> None:
     v = jnp.ones(op.total_size)
     highest = (jax.lax.Precision.HIGHEST, jax.lax.Precision.HIGHEST)
     for fn in build_coarse_preconditioner(op):
+        fn(v)  # the transposed map builds its border on the first call; not inside the trace
         found = _float32_product_precisions(fn, v)
         assert found and all(p == highest for p in found), found
 
