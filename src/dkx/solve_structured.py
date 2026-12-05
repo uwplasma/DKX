@@ -74,6 +74,7 @@ from dkx.solve_common import (  # noqa: E402
 from dkx.structured_direct import (  # noqa: E402
     CoupledSolver,
     _TIER1_KEEP_LOWEST_DEFAULT,
+    _keep_lowest,
     _is_traced,
     _resolve_subsystem_batch,
     _tier1_budget_bytes,
@@ -951,7 +952,7 @@ def tier1_truncated_tail_blocks(
     rhs: jnp.ndarray,
     solution: jnp.ndarray,
     *,
-    keep_lowest: int = _TIER1_KEEP_LOWEST_DEFAULT,
+    keep_lowest: int | None = _TIER1_KEEP_LOWEST_DEFAULT,
     keep_highest: int = 2,
 ) -> jnp.ndarray:
     """Recover exact final Legendre blocks after a truncated structured solve.
@@ -969,7 +970,7 @@ def tier1_truncated_tail_blocks(
     _require_solvax()
     if int(keep_highest) < 1:
         raise ValueError("keep_highest must be at least 1")
-    keep_lowest = min(int(keep_lowest), op.n_xi)
+    keep_lowest = _keep_lowest(op, keep_lowest)
     ok, reason = _truncation_supported(op, keep_lowest)
     if not ok:
         raise NotImplementedError(

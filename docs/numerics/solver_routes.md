@@ -226,10 +226,11 @@ coarse bands, so it is not an `auto` choice; it pays where iterations dominate.
 
 The drives of RHSMode 1, 2 and 3 (radial gradients on $L = 0, 2$, the inductive
 field on $L = 1$) live on the lowest three Legendre modes and every transport
-moment on the lowest four: the vm momentum flux contracts $L = 1$ and $L = 3$.
+moment on the lowest three, except the RHSMode 1 vm momentum flux, which contracts
+$L = 1$ and $L = 3$.
 The truncated kernel therefore runs the forward elimination over all $N_\xi$
 blocks but keeps only the lowest `tier1_keep_lowest` blocks of the solution
-(default 4). Its peak memory is
+(default 4 for RHSMode 1 and 3 for RHSMode 2 and 3). Its peak memory is
 
 $$
 \mathcal{O}\!\left(K\,m^2\right),\qquad K = \texttt{tier1\_keep\_lowest},

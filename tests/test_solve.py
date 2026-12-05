@@ -36,7 +36,7 @@ from dkx.namelist import parse_sfincs_input_text, read_sfincs_input
 from dkx.coarse_precond import _COARSE_DIAGONAL_FLOOR, _l0_pin_gamma
 from _solve_modules import solve_modules
 from dkx.solve import (
-    _TIER1_KEEP_LOWEST_DEFAULT as KEEP,
+    _keep_lowest,
     SolveResult,
     _resolve_subsystem_batch,
     build_coarse_preconditioner,
@@ -51,6 +51,7 @@ from dkx.solve import (
 )
 
 REF = Path(__file__).parent / "ref"
+KEEP = 4  # Legendre blocks the truncated kernel keeps by default for RHSMode 1
 
 
 def _load_op(name: str) -> KineticOperator:
@@ -257,17 +258,20 @@ def test_truncated_matches_full_lowest_blocks_and_moments(name: str, which) -> N
     assert trunc.method == "block_tridiagonal_truncated"
     assert trunc.converged
 
+    # Four blocks where the RHSMode 1 momentum flux (l = 1 and 3) is written, three otherwise.
+    keep = _keep_lowest(op, None)
+    assert keep == (4 if which is None else 3)
     n_s, n_x, n_xi, n_t, n_z = op.f_shape
     n_tz = n_t * n_z
     xf, xt = np.asarray(full.x), np.asarray(trunc.x)
     ff = xf[: op.f_size].reshape(n_s, n_x, n_xi, n_tz, -1)
     ft = xt[: op.f_size].reshape(n_s, n_x, n_xi, n_tz, -1)
-    # The lowest KEEP Legendre blocks are exact; higher blocks are zero-padded.
-    dl = np.linalg.norm(ft[:, :, :KEEP] - ff[:, :, :KEEP]) / np.linalg.norm(ff[:, :, :KEEP])
+    # The lowest keep Legendre blocks are exact; higher blocks are zero-padded.
+    dl = np.linalg.norm(ft[:, :, :keep] - ff[:, :, :keep]) / np.linalg.norm(ff[:, :, :keep])
     assert dl < 1e-10
-    assert not np.any(ft[:, :, KEEP:])
+    assert not np.any(ft[:, :, keep:])
 
-    # Output moments contract only l < KEEP, so they match.
+    # The written output moments contract only l < keep, so they match.
     xf_stack = xf.T if xf.ndim == 2 else xf[None, :]
     xt_stack = xt.T if xt.ndim == 2 else xt[None, :]
     m_full, m_trunc = _vm_moments(op, xf_stack), _vm_moments(op, xt_stack)
@@ -275,6 +279,8 @@ def test_truncated_matches_full_lowest_blocks_and_moments(name: str, which) -> N
         a, b = m_full[key], m_trunc[key]
         rel = np.abs(a - b) / np.maximum(np.abs(a), 1e-300)
         assert rel.max() < 1e-10, f"{key}: {rel.max():.3e}"
+    if which is not None:
+        return  # RHSMode 2/3 write no momentum flux.
     a, b = m_full["momentumFlux"], m_trunc["momentumFlux"]
     assert np.linalg.norm(a - b) < 1e-10 * np.linalg.norm(a), np.linalg.norm(a - b) / np.linalg.norm(a)
 

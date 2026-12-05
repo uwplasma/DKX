@@ -778,12 +778,23 @@ def coupled_preconditioner(op: KineticOperator, keep: int, f32: bool = False) ->
 _TIER1_BUDGET_GB_DEFAULT = 8.0
 _TIER1_BUDGET_ENV = "DKX_TIER1_MEMORY_BUDGET_GB"
 
-# RHSMode 1/2/3 drives (radial gradient on L=0,2; inductive E_parallel on L=1)
-# live on L <= 2, and every output moment on L <= 3: the vm momentum flux
-# contracts L=1 and L=3 (moments.rhsmode1_moments), the other fluxes, flows,
-# sources and FSA constraints L <= 2.  Keeping four solution blocks is
-# therefore exact for every written transport quantity.
-_TIER1_KEEP_LOWEST_DEFAULT = 4
+# ``None``: the truncated kernel keeps as many Legendre blocks as the written
+# outputs need (:func:`_keep_lowest`).
+_TIER1_KEEP_LOWEST_DEFAULT = None
+
+
+def _keep_lowest(op: KineticOperator, keep: int | None) -> int:
+    """Legendre blocks the truncated structured direct kernel keeps, at most ``Nxi``.
+
+    The RHSMode 1/2/3 drives (radial gradients on L=0,2; inductive E_parallel on
+    L=1) live on L <= 2, and so does every written output moment except the
+    RHSMode 1 vm momentum flux, which contracts L=1 and L=3
+    (``moments.rhsmode1_moments``).  The default keeps four blocks for RHSMode 1
+    and three otherwise.
+    """
+    if keep is None:
+        keep = 4 if int(op.rhs_mode) == 1 else 3
+    return min(int(keep), int(op.n_xi))
 
 
 def _is_traced(*arrays: Any) -> bool:
@@ -896,7 +907,7 @@ def tier1_peak_memory_bytes(op: KineticOperator) -> float:
 
 def tier1_truncated_peak_memory_bytes(
     op: KineticOperator,
-    keep_lowest: int = _TIER1_KEEP_LOWEST_DEFAULT,
+    keep_lowest: int | None = _TIER1_KEEP_LOWEST_DEFAULT,
     subsystem_batch: int | str = "auto",
 ) -> float:
     """Working-set estimate of :func:`_solve_tier1_truncated` (structured direct).
@@ -937,7 +948,7 @@ def tier1_truncated_peak_memory_bytes(
     mm_bytes = m * m * 8.0
     n_s = float(op.n_species)
     batch = n_s * float(op.n_x)
-    keep = float(min(int(keep_lowest), int(op.n_xi)))
+    keep = float(_keep_lowest(op, keep_lowest))
     if isinstance(subsystem_batch, str):
         width = float(_resolve_subsystem_batch(op, subsystem_batch, int(keep)))
     else:
@@ -951,7 +962,7 @@ def tier1_truncated_peak_memory_bytes(
 
 def tier1_truncated_subsystem_width(
     op: KineticOperator,
-    keep_lowest: int = _TIER1_KEEP_LOWEST_DEFAULT,
+    keep_lowest: int | None = _TIER1_KEEP_LOWEST_DEFAULT,
     memory_budget_gb: float | None = None,
 ) -> int:
     """Largest subsystem batch width whose modeled footprint fits the budget.

@@ -162,8 +162,9 @@ not see this structure and fills in.
 
 **Choice.** Eliminate each chain with block-Thomas (following Escoto,
 arXiv:2510.27513, and Hirshman et al., *Phys. Fluids* **29**, 2951 (1986)), and
-keep only the lowest `tier1_keep_lowest = 4` blocks of the solution, where every
-RHSMode 1, 2 and 3 drive and output moment lives (the vm momentum flux reads $L = 3$).
+keep only the lowest blocks of the solution where every RHSMode 1, 2 and 3 drive
+and written output moment lives: four for RHSMode 1 (the vm momentum flux reads
+$L = 3$), three for RHSMode 2 and 3.
 
 **Consequence.**
 
