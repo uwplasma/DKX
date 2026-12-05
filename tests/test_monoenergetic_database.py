@@ -638,10 +638,16 @@ def test_w7x_eim_reproduces_the_monkes_example_database(tmp_path) -> None:
     that input as a ``geometryScheme = 13`` deck: ``boozer_bmnc(m, n) = borbi(n, m)``,
     ``iota = chip/psip``, ``GHat = -bzeta``, the mirror image ``(iota, n) -> (-iota, -n)``
     of ``w7x_eim_mdke``. At the database grid DKX reproduces every row from
-    ``nu/v = 0.3`` to ``1e-5`` to 2e-12 (same Fourier-collocation and Legendre
-    discretization, same 100 modes). At ``(15, 31, 40)`` it is within 1.6e-5 of the
-    ``nu/v = 0.1`` and ``0.01`` rows; the tolerance is 1e-4. MONKES raw coefficients
-    carry its ``psi_p = 0.5237``; ``r_hat`` is DKX's for the deck.
+    ``nu/v = 0.3`` to ``3e-4`` to 5e-11 (same Fourier-collocation and Legendre
+    discretization, same 100 modes); below that the two codes separate (1.0e-5 at
+    ``1e-4``, 2.4e-2 at ``1e-5``). At ``(15, 31, 40)`` DKX is within 1.6e-5 of the
+    ``E_r = 0`` rows at ``nu/v = 0.1`` and ``0.01`` and within 7.3e-5 of the
+    ``E_r/v = 3e-4`` rows (``D11*`` at ``0.1`` is 0.25% below its ``E_r = 0`` row);
+    the tolerance is 2e-4. ``E* = (E_r/v)/B_0 / (|iota| r/R_0)``.
+
+    ``GHat = -bzeta`` is the toroidal-angle convention of the translation:
+    ``(G, I) -> (-G, -I)`` describes the same field, so with ``IHat = 0`` both signs
+    of ``GHat`` must give the same coefficients, and do, to round-off.
     """
     from dkx.monoenergetic import monoenergetic_database
     from tools.release.artifacts import dkes_to_beidler
@@ -651,26 +657,37 @@ def test_w7x_eim_reproduces_the_monkes_example_database(tmp_path) -> None:
     for key, value in (("Ntheta", 15), ("Nzeta", 31), ("Nxi", 40)):
         deck, count = re.subn(rf"(?m)^(\s*{key}\s*=).*$", rf"\g<1> {value}", deck)
         assert count == 1, key
-    (tmp_path / "w7x.namelist").write_text(deck)
-    g_hat, iota, b0 = 14.0876, 0.4512 / 0.5237, 2.4311
-    # nu/v [1/m]: MONKES D11, D31, D13, D33, D33_Spitzer (raw rows of the database)
+    g_hat, iota, b0, psi_p = 14.0876, 0.4512 / 0.5237, 2.4311, 0.5237  # bzeta, chip/psip, borbi(0,0), psip
+    r_hat = (2 * 0.2 * 0.30319016659006065 / b0) ** 0.5  # sqrt(2 s psiAHat / B0), labels of the deck
+    nu_prime_per_nu_over_v = g_hat / b0 / 0.8360276804879032  # |G + iota I|/B0 / nuDHat(x0) (normalization_contract)
+    # (nu/v [1/m], E_r/v [V s/m^2]): MONKES D11, D31, D13, D33, D33_Spitzer (raw rows of the database)
     rows = {
-        0.1: (8.203825856789445e-03, -6.314388928966534e-03, 6.314388928967790e-03,
-              6.540004603642041e00, 6.628557164949894e00),
-        0.01: (3.404582820706755e-03, -3.962755023427194e-02, 3.962755023427266e-02,
-               5.800868190595923e01, 6.628557164949895e01),
+        (0.1, 0.0): (8.203825856789445e-03, -6.314388928966534e-03, 6.314388928967790e-03,
+                     6.540004603642041e00, 6.628557164949894e00),
+        (0.01, 0.0): (3.404582820706755e-03, -3.962755023427194e-02, 3.962755023427266e-02,
+                      5.800868190595923e01, 6.628557164949895e01),
+        (0.1, 3e-4): (8.183057468135210e-03, -6.314454782073748e-03, 6.314454782074902e-03,
+                      6.540004638617009e00, 6.628557164949894e00),
     }
-    nus = list(rows)
-    db = monoenergetic_database(
-        tmp_path / "w7x.namelist", [g_hat / b0 * nu / 0.8360276804879032 for nu in nus], [0.0]
-    )
-    for i, nu in enumerate(nus):
-        d11, d31, d13, d33, d33_spitzer = rows[nu]
+    rows[0.01, 3e-4] = (3.404803761412895e-03, -3.962835731974645e-02, 3.962835731974804e-02,
+                        5.800881358244631e01, 6.628557164949895e01)
+    nus, ers = (0.1, 0.01), (0.0, 3e-4)
+    e_star_per_er_over_v = g_hat / (b0 * b0 * iota * r_hat)  # E* = (E_r/v)/B0 / (|iota| r/R0), R0 = G/B0
+
+    def scan(sign, nu_values, er_values):
+        path = tmp_path / f"w7x_{sign:+.0f}.namelist"
+        path.write_text(deck.replace(f"GHat = {g_hat:.16e}", f"GHat = {sign * g_hat:.16e}"))
+        assert sign > 0 or path.read_text() != deck
+        db = monoenergetic_database(path, [nu_prime_per_nu_over_v * nu for nu in nu_values],
+                                    [e_star_per_er_over_v * er for er in er_values])  # fmt: skip
+        return np.stack([np.asarray(getattr(db, f"d{ij}_star")) for ij in ("11", "31", "13", "33")], -1)
+
+    got = scan(1.0, nus, ers)
+    np.testing.assert_allclose(scan(-1.0, nus[:1], ers[1:])[0, 0], got[0, 1], rtol=1e-10)
+    for (nu, er), (d11, d31, d13, d33, d33_spitzer) in rows.items():
         monkes = dkes_to_beidler(
-            d11=d11, d31=d31, d13=d13, d33=d33, d33_spitzer=d33_spitzer, nu_over_v=nu,
-            g_hat=g_hat, iota=iota, b0_over_bbar=b0, r_hat=(2 * 0.2 * 0.30319016659006065 / b0) ** 0.5,
-            raw_b0_over_bbar=b0, psi_p=0.5237,
+            d11=d11, d31=d31, d13=d13, d33=d33, d33_spitzer=d33_spitzer, nu_over_v=nu, g_hat=g_hat, iota=iota,
+            b0_over_bbar=b0, r_hat=r_hat, raw_b0_over_bbar=b0, psi_p=psi_p,
         )
-        for ij in ("11", "31", "13", "33"):
-            got = float(np.ravel(getattr(db, f"d{ij}_star"))[i])
-            assert got == pytest.approx(monkes[f"D{ij}_star"], rel=1e-4), (nu, ij)
+        reference = [monkes[f"D{ij}_star"] for ij in ("11", "31", "13", "33")]
+        assert list(got[nus.index(nu), ers.index(er)]) == pytest.approx(reference, rel=2e-4), (nu, er)

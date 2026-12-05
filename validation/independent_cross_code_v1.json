@@ -516,7 +516,7 @@
         "deck_derivation": "geometryScheme 13 from ddkes2.data: boozer_bmnc(m, n) = borbi(n, m) (100 modes, 5 significant digits), iota = chip/psip = 0.86156, GHat = -bzeta = 14.0876, IHat = -btheta = 0; the mirror image (iota, n) -> (-iota, -n) of dkx_deck, so D11*, D33* and the Beidler D31* are those of the same field; rN 0.4472 with the psiAHat and aHat of dkx_deck",
         "normalization": "tools.release.artifacts.dkes_to_beidler with g_hat 14.0876, iota 0.86156, B0 2.4311, r_hat sqrt(2*0.2*psiAHat/B0) = 0.22335, psi_p 0.5237 (MONKES's, from ddkes2.data)",
         "dkx_commit": "0988b1fe304fe69b1a1541c8583940670c20f7fe",
-        "dkx_run": "monoenergetic_database(deck, nuPrime, [0.0], tol=1e-10), default route; office host (Linux x86-64, CPU, shared)",
+        "dkx_run": "monoenergetic_database(deck, nuPrime, [0.0], tol=1e-10), default route; a shared Linux x86-64 CPU host",
         "finding": "Same discrete system: agreement to 5e-11 or better down to nu/v = 3e-4. Below that the two codes' linear solves separate (1e-5 at nu/v = 1e-4, 3.3e-3 at 3e-5, 2.4e-2 at 1e-5); at these grids the low-collisionality system is under-resolved in pitch and ill-conditioned.",
         "rows": [
           {
