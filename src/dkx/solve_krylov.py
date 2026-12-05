@@ -65,19 +65,17 @@ from dkx.structured_direct import (  # noqa: E402
     coupled_available,
 )
 
-# Recycled Krylov preconditioner routes of ``solve(preconditioner=...)``.  All
-# three invert the *same* SFINCS-simplified operator and differ only in how.
-# ``"coarse"`` is the historical default (exact block-Thomas over L with dense
-# ``Ntheta*Nzeta`` blocks); ``"multigrid"`` swaps its inner f-block inverse for
-# the semicoarsened V-cycle of :mod:`dkx.multigrid`; ``"sparse"`` keeps the
-# inverse exact but eliminates in a fill-reducing order on the host
-# (:mod:`dkx.sparse_precond`), which is what the Fortran reference does.
+# Recycled Krylov preconditioner routes of ``solve(preconditioner=...)``.  Both
+# invert the *same* SFINCS-simplified operator exactly and differ only in how.
+# ``"coarse"`` is the historical default (block-Thomas over L with dense
+# ``Ntheta*Nzeta`` blocks); ``"sparse"`` eliminates in a fill-reducing order on
+# the host (:mod:`dkx.sparse_precond`), which is what the Fortran reference does.
 # Legendre blocks the "coupled" preconditioner factors with full speed coupling.
 _COUPLED_PRECOND_KEEP = 2
 
 _COUPLED_PRECOND_F32 = True  # float32 dense L < keep factors too (same iterations on HSX FP)
 
-_TIER2_PRECONDITIONERS = ("coarse", "coarse_triangle", "coupled", "multigrid", "sparse", "sparse_triangle", "none")
+_TIER2_PRECONDITIONERS = ("coarse", "coarse_triangle", "coupled", "sparse", "sparse_triangle", "none")
 
 def _escalate_after_tier2_stall(
     op: KineticOperator,
@@ -143,10 +141,10 @@ def _escalate_after_tier2_stall(
 
     # Rung 1: a preconditioner that can do what the stalled one could not.
     #
-    # "coarse", "sparse" and "multigrid" are three inverses of one simplified
-    # operator, so they differ in fill and cost, not in what they approximate.
+    # "coarse" and "sparse" are two exact inverses of one simplified operator,
+    # so they differ in fill and cost, not in what they approximate.
     # When the stall comes from the Fokker-Planck speed coupling that
-    # ``preconditioner_x = 1`` drops, none of them can fix it: on NCSX that
+    # ``preconditioner_x = 1`` drops, neither can fix it: on NCSX that
     # coupling is what makes GCROT iterations grow with Ntheta
     # (2026-09-14 ntheta-iteration-growth study).  Retaining its
     # upper triangle changes the operator being inverted and cuts iterations
@@ -160,9 +158,9 @@ def _escalate_after_tier2_stall(
     # "coarse" eliminates L first and fills the angular stencils in; with a
     # dense collision operator it keeps the same triangle (2.9-3.1x fewer
     # iterations on HSX Fokker-Planck decks, 2026-10-05 ladder of #303).
-    kinds = ("sparse", "multigrid")
+    kinds = ("sparse",)
     if op.fp is not None or op.sugama is not None:
-        kinds = ("coarse_triangle", "sparse_triangle", "multigrid")
+        kinds = ("coarse_triangle", "sparse_triangle")
     for kind in kinds:
         if kind == preconditioner:
             continue
@@ -373,13 +371,10 @@ def build_tier2_preconditioner(
     factorization of the SFINCS-simplified operator); ``"coarse_triangle"`` is
     the same factorization with the collision operator's upper speed triangle
     retained, Fortran ``preconditioner_x = 2``, applied by back-substitution
-    over ``x`` rather than one batched solve; ``"multigrid"`` is
-    :func:`dkx.multigrid.build_multigrid_preconditioner`, which approximates
-    the inverse of that *same* operator with a semicoarsened multigrid V-cycle
-    and so is affordable where the cubic-in-``Ntheta*Nzeta`` factorization is
-    not; ``"sparse"`` is :func:`dkx.sparse_precond.build_sparse_preconditioner`,
-    which keeps the inverse exact but eliminates in a fill-reducing order on the
-    host instead of eliminating ``L`` first, so the angular stencils stay sparse.
+    over ``x`` rather than one batched solve; ``"sparse"`` is
+    :func:`dkx.sparse_precond.build_sparse_preconditioner`, which keeps the
+    inverse exact but eliminates in a fill-reducing order on the host instead of
+    eliminating ``L`` first, so the angular stencils stay sparse.
     ``"sparse_triangle"`` retains the same speed triangle as ``"coarse_triangle"``
     using these sparse factors. All routes eliminate the border identically, and
     none changes the solution: they change how fast the Krylov route gets
@@ -395,16 +390,12 @@ def build_tier2_preconditioner(
         from dkx.structured_direct import coupled_preconditioner  # noqa: PLC0415
 
         return coupled_preconditioner(op, _COUPLED_PRECOND_KEEP, _COUPLED_PRECOND_F32)
-    if kind in ("sparse", "sparse_triangle"):
-        from dkx.sparse_precond import build_sparse_preconditioner  # noqa: PLC0415
+    from dkx.sparse_precond import build_sparse_preconditioner  # noqa: PLC0415
 
-        return build_sparse_preconditioner(
-            op, drop_l_coupling=drop_l_coupling,
-            retain_speed_triangle=kind == "sparse_triangle",
-        )
-    from dkx.multigrid import build_multigrid_preconditioner  # noqa: PLC0415
-
-    return build_multigrid_preconditioner(op, drop_l_coupling=drop_l_coupling)
+    return build_sparse_preconditioner(
+        op, drop_l_coupling=drop_l_coupling,
+        retain_speed_triangle=kind == "sparse_triangle",
+    )
 
 def _solve_tier2(
     op: KineticOperator,
