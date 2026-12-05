@@ -4,6 +4,13 @@ import os
 from pathlib import Path
 import sys
 
+try:
+    import tomllib  # noqa: F401
+except ModuleNotFoundError:  # Python 3.10: the tests read TOML through the backport
+    import tomli
+
+    sys.modules["tomllib"] = tomli
+
 os.environ.setdefault("JAX_ENABLE_X64", "True")
 from jax import config as jax_config
 
