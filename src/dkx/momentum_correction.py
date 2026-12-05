@@ -294,7 +294,8 @@ def momentum_corrected_solve(
 
     # Later passes stop once the split's error is below 1e-6 of the first.  Traced, they
     # run in a scan whose body skips the solve after that, so jit and grad pay only for
-    # the passes needed; the traced solves have no host-side fallback.
+    # the passes needed (under vmap, cond is a select: every pass is paid); the traced
+    # solves have no host-side fallback.
     if isinstance(first, jax.core.Tracer):
         def body(carry, _):
             surface, ps = split(*carry[:2])

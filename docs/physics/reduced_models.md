@@ -215,7 +215,8 @@ surface part and a Pfirsch–Schlüter part taken from $g_0$ is exact only witho
 (the projection $\alpha$ is $\nu_D$-weighted, not a flow); the solve repeats the step on
 the part of $\alpha$ the drive missed, one PAS solve per pass, until the model
 equation holds; passes stop once the split's error falls below $10^{-6}$ of the first,
-also under `jit` and `grad` (a scan that skips the solve of converged passes). With a single split the same deck at $E^* = 0.27$ gives
+also under `jit` and `grad` (a scan that skips the solve of converged passes). Under
+`vmap` the skip becomes a select, so every pass up to `iterations` is paid. With a single split the same deck at $E^* = 0.27$ gives
 $\sum_a Z_a\Gamma_a/\Gamma_i = 0.59$ and an ion flux 130 % above FP; iterated (seven
 more passes) it gives $-5.5\times10^{-4}$ and $-2.0$ %. Limits: the radial electric field enters
 only through the PAS operator, so $E^* \ll 1$ is assumed (Maassberg et al.); PAS on the
