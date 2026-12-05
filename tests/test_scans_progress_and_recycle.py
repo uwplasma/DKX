@@ -269,7 +269,7 @@ def test_run_er_scan_parallel_path_uses_executor(
 
     monkeypatch.setattr(scans, "localize_equilibrium_file_in_place", lambda **_kwargs: None)
     monkeypatch.setattr(scans, "run_from_namelist", _fake_run)
-    monkeypatch.setattr(scans.concurrent.futures, "ProcessPoolExecutor", _FakePool)
+    monkeypatch.setattr(scans.concurrent.futures, "ThreadPoolExecutor", _FakePool)
     monkeypatch.setattr(scans.concurrent.futures, "as_completed", lambda futures: list(futures))
     messages: list[tuple[int, str]] = []
 
@@ -282,7 +282,7 @@ def test_run_er_scan_parallel_path_uses_executor(
     )
 
     assert result.values == (1.0, 0.0)
-    assert [path.name for path in result.run_dirs] == ["Er0", "Er1"]
+    assert [path.name for path in result.run_dirs] == ["Er1", "Er0"]  # pairs with values
     assert sorted(writes) == ["Er0", "Er1"]
     assert any("jobs=2 (parallel)" in message for _level, message in messages)
     assert sum("scan-er: progress" in message for _level, message in messages) == 2

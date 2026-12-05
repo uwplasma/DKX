@@ -350,13 +350,20 @@ def test_distributed_runtime_env_bootstrap_parses_and_calls_jax(monkeypatch: pyt
     assert dkx.initialize_distributed_runtime_from_env() is True
     assert calls == [
         {
-            "coordinator_address": "127.0.0.1",
-            "coordinator_port": 3456,
+            "coordinator_address": "127.0.0.1:3456",
             "num_processes": 4,
             "process_id": 2,
         }
     ]
     assert dkx.initialize_distributed_runtime_from_env() is True
+    assert len(calls) == 1
+
+    # A Slurm allocation alone starts nothing: no DKX solve spans processes.
+    monkeypatch.setattr(dkx.runtime, "_distributed_runtime_initialized", False)
+    monkeypatch.delenv("DKX_DISTRIBUTED", raising=False)
+    monkeypatch.setenv("SLURM_NTASKS", "8")
+    monkeypatch.setenv("SLURM_STEP_NUM_TASKS", "8")
+    assert dkx.initialize_distributed_runtime_from_env() is False
     assert len(calls) == 1
 
 
