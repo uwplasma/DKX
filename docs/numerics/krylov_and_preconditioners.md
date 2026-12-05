@@ -36,7 +36,7 @@ matrix-free to `KineticOperator.apply` and right-preconditioned. Its knobs on
   - outer-cycle cap; exceeding it triggers the escalation ladder of {doc}`solver_routes`
 * - `preconditioner`
   - `None` (`"coarse"`)
-  - `"coarse"`, `"coarse_triangle"`, `"sparse"`, `"multigrid"`, `"none"`
+  - `"coarse"`, `"coarse_triangle"`, `"sparse"`, `"none"`
 * - `krylov_memory_budget_gb`
   - `None`
   - memory the widened basis may take; else `DKX_KRYLOV_MEMORY_BUDGET_GB`, else a quarter of available memory
@@ -233,8 +233,7 @@ about $10^3$ times larger than the $L = 0$ block, lets the pin dominate the bloc
 it regularizes. The pin is therefore adaptive
 (`dkx.coarse_precond._l0_pin_gamma`): sized by the `1e-8` invertibility floor
 and applied only where the block's own $L = 0$ diagonal does not clear it. On an
-NCSX geometry at `11 x 21 x 41 x 5` (`tools/benchmarks/tier2_multigrid_ladder.py`,
-Apple M4):
+NCSX geometry at `11 x 21 x 41 x 5` (Apple M4):
 
 ```{list-table}
 :header-rows: 1
@@ -469,65 +468,27 @@ preconditioner is never differentiated (the implicit adjoint differentiates the
 solution), which is why a host callback is admissible here and not on the solve
 path.
 
-## Why multigrid does not replace the factorization
+## Why there is no multigrid preconditioner
 
-`preconditioner="multigrid"` (`dkx.multigrid`) keeps the same simplified operator
-and bordered elimination and replaces the inner inverse with a semicoarsened
-geometric multigrid V-cycle over $(\theta, \zeta[, \xi])$, with the block-Thomas
-solve on the coarsest grid. It is linear in grid size. Measured on NCSX,
-`collisionOperator = 0` with the $\dot x$ and $\dot\xi$ terms on,
-`solverTolerance = 1e-8`, GCROT `m = 30, k = 8` capped at 600 iterations (Apple
-M4, `tools/benchmarks/tier2_multigrid_ladder.py`):
+A semicoarsened geometric multigrid V-cycle over $(\theta, \zeta)$ of the same
+simplified operator, with exact Legendre-plane relaxation and the block-Thomas
+solve on the coarsest grid, was measured and removed. On
+NCSX, full Fokker–Planck with the $\dot x$ and $\dot\xi$ terms, it stopped at
+the 600-iteration cap with a residual of $2.2\times10^{-3}$ at
+`11 x 21 x 41 x 5` (47,357 unknowns), where the coarse route reaches
+$1.7\times10^{-11}$ in 21 iterations; on finite-difference W7-X decks of 4k to
+8k unknowns it stalled at 6,000 iterations on 7 of 8 combinations of species,
+$E_r$ and collision operator, where `coarse` and `sparse` converge in 3 to 24.
+On axisymmetric decks its smoother is already the exact inverse, so it matched
+`coarse` at a higher cost.
 
-```{list-table}
-:header-rows: 1
-
-* - grid ($N_\theta\times N_\zeta\times N_\xi\times N_x$)
-  - unknowns
-  - route
-  - iterations
-  - build + solve
-  - peak RSS
-  - final residual
-* - 11 x 21 x 41 x 5
-  - 47,357
-  - coarse
-  - 21
-  - 4.3 s
-  - 2.7 GB
-  - 1.7e-11
-* - 11 x 21 x 41 x 5
-  - 47,357
-  - multigrid
-  - 600 (cap)
-  - 23.0 s
-  - 1.6 GB
-  - 2.2e-03
-* - 21 x 41 x 81 x 7
-  - 488,194
-  - coarse
-  - killed after 40 min
-  - —
-  - 11.6 GB
-  - —
-* - 21 x 41 x 81 x 7
-  - 488,194
-  - multigrid
-  - 600 (cap)
-  - 186 s
-  - 5.9 GB
-  - 4.8e-03
-```
-
-Multigrid makes the large case runnable and does not reach tolerance. The cause
-is structural and pinned by `tests/test_multigrid.py`: **parallel streaming and
-the mirror force are strictly off-diagonal in the Legendre index.** A $\theta$-
-or $\zeta$-line relaxation at fixed $L$ never sees the dominant term, and the
-$L$-line contains the mirror force, which is nearly skew-symmetric with a
-diagonal ($\nu_D L(L+1)/2$) that vanishes with collisionality. On one
-$(s, x)$ block of the W7-X standard-configuration simplified operator
-(`9 x 11 x 13`, alternating exact line solves, $\omega = 1$; the study script
-was removed and is in the git history):
+The cause is structural: **parallel streaming and the mirror force are strictly
+off-diagonal in the Legendre index.** A $\theta$- or $\zeta$-line relaxation at
+fixed $L$ never sees the dominant term, and the $L$-line contains the mirror
+force, which is nearly skew-symmetric with a diagonal ($\nu_D L(L+1)/2$) that
+vanishes with collisionality. On one $(s, x)$ block of the W7-X
+standard-configuration simplified operator (`9 x 11 x 13`, alternating exact
+line solves, $\omega = 1$):
 
 ```{list-table}
 :header-rows: 1
@@ -547,20 +508,11 @@ was removed and is in the git history):
 ```
 
 $\rho(S) > 1$ means the relaxation diverges, and no coarse-grid correction
-rescues it. Two further observations close the other doors: the operator's
-near-null directions are constant along field lines, which are neither $\theta$
-nor $\zeta$ modes, so coarsening either angle changes the discrete near-null
-space; and coarsening $N_\xi$ as well makes the two-grid correction worse than
-none (error recovered to 1.023), so `coarsen_xi` is `False` by default. A
-low-order pitch-grid surrogate inside the preconditioner cannot be both accurate
-(18 GMRES iterations, centered, but divergent smoothing) and smoothable (0.24
-two-grid factor, but 201 iterations).
-
-What would work is a different discretization, pitch on a grid, which changes
-answers at fixed resolution, breaks Fortran matrix parity, and needs the
-collision operators re-derived where they are dense. A prototype of that
-discretization is in the git history. The multigrid preconditioner stays opt-in,
-for grids where the exact factorization does not fit.
+rescues it. Multigrid needs a pitch grid with upwinded, diagonally dominant
+stencils (the SFINCS `geometricMultigrid` branch and YANCC), which changes
+answers at fixed resolution and breaks Fortran matrix parity. Decks whose dense
+bands do not fit run on the generated or float32 coarse factors below, or on
+`sparse`.
 
 ## Decks the dense bands do not fit
 

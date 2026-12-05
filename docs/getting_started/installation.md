@@ -1,12 +1,12 @@
 # Installation
 
-DKX is a Python package built on JAX. It needs Python 3.11 or later.
+DKX is a Python package built on JAX. It needs Python 3.10 or later.
 
 ```console
 pip install dkx
 ```
 
-The install pulls in everything a run needs: `jax`, `numpy>=2.1`, `scipy`,
+The install pulls in everything a run needs: `jax>=0.6.2`, `numpy>=2.1`, `scipy`,
 `h5py`, `netCDF4`, `matplotlib`, `rich` and `solvax>=0.28.1`
 (`pyproject.toml`). No optional extra is required to solve a case, write a
 NetCDF or HDF5 file, or plot one.
@@ -23,7 +23,7 @@ environment requests:
 
 | check | fails when |
 |---|---|
-| `python` | the interpreter version is below 3.11 |
+| `python` | the interpreter version is below 3.10 |
 | `dkx` | warns (does not fail) when running from a source checkout rather than an installed distribution |
 | `solvax` | missing, or below the 0.19.0 floor the doctor checks (the package itself requires 0.28.1) |
 | `jax`, `jaxlib`, `numpy`, `scipy`, `rich` | missing |

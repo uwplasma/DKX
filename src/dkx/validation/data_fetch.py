@@ -68,20 +68,25 @@ def _safe_extract(tf: tarfile.TarFile, target: Path) -> None:
 def _download_archive(manifest: dict, destination: Path) -> None:
     url = _release_asset_url(manifest)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    tmp = destination.with_suffix(destination.suffix + ".tmp")
-    with urlopen(url, timeout=120) as response, tmp.open("wb") as f:
-        while True:
-            chunk = response.read(1024 * 1024)
-            if not chunk:
-                break
-            f.write(chunk)
-    digest = _sha256(tmp)
-    if digest != manifest["archive_sha256"]:
+    # One temporary file per process: tasks of one Slurm step that start together
+    # shared a fixed ".tmp" name and replaced it from under each other.
+    fd, name = tempfile.mkstemp(dir=destination.parent, prefix=destination.name + ".", suffix=".tmp")
+    tmp = Path(name)
+    try:
+        with urlopen(url, timeout=120) as response, os.fdopen(fd, "wb") as f:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                f.write(chunk)
+        digest = _sha256(tmp)
+        if digest != manifest["archive_sha256"]:
+            raise RuntimeError(
+                f"Checksum mismatch for {url}: got {digest}, expected {manifest['archive_sha256']}"
+            )
+        tmp.replace(destination)
+    finally:
         tmp.unlink(missing_ok=True)
-        raise RuntimeError(
-            f"Checksum mismatch for {url}: got {digest}, expected {manifest['archive_sha256']}"
-        )
-    tmp.replace(destination)
 
 
 def _file_records_by_basename(manifest: dict) -> dict[str, list[dict]]:

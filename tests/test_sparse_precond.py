@@ -77,8 +77,7 @@ def _agreement(op: KineticOperator, seed: int = 0, *, triangle: bool = False) ->
 
 # ``er_xdot`` pairs the Er xiDot term with a per-speed constraint border and is
 # numerically singular -- ``dkx.solve``'s residual guard rejects its adjoint
-# outright, and ``tests/test_multigrid.py`` excludes it from solution-vector
-# comparisons for the same reason.  Two exact factorizations of a near-singular
+# outright.  Two exact factorizations of a near-singular
 # matrix agree everywhere except along its near-null direction, so comparing
 # preconditioner *outputs* there measures the conditioning, not the assembly.
 # It is checked below by the well-posed statement instead.

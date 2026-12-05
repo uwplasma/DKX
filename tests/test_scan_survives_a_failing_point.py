@@ -445,14 +445,15 @@ def test_equilibrium_digest_cache_invalidates_same_path_replacement(tmp_path, mo
     equilibrium.write_bytes(b"old geometry")
     deck = '&geometryParameters\n equilibriumFile = "field.nc"\n/\n'
     fingerprint = _driver_stub().scan_input_fingerprint
-    real_digest = hashlib.file_digest
+    real_sha256 = hashlib.sha256
     calls = []
 
-    def counted(*args):
-        calls.append(1)
-        return real_digest(*args)
+    def counted(data=b""):
+        if data.endswith(b" geometry"):  # hashing the equilibrium file, not the deck
+            calls.append(1)
+        return real_sha256(data)
 
-    monkeypatch.setattr(hashlib, "file_digest", counted)
+    monkeypatch.setattr(hashlib, "sha256", counted)
     before = fingerprint(deck, tmp_path / "input.namelist")
     assert fingerprint(deck + "! comment\n", tmp_path / "input.namelist") == before
     assert len(calls) == 1

@@ -20,12 +20,10 @@ import re
 from dataclasses import replace
 from pathlib import Path
 
-import jax.numpy as jnp
 import pytest
 
 from dkx.drift_kinetic import KineticOperator
 from dkx.inputs import _validate, read_sfincs_input, sfincs_input_from_raw
-from dkx.multigrid import simplified_operator
 
 ROOT = Path(__file__).resolve().parents[1]
 REF = Path(__file__).parent / "ref"
@@ -77,24 +75,6 @@ def test_the_docs_say_preconditioner_xi_drops_the_off_by_two_terms():
     text = (ROOT / "docs" / "user_guide" / "sfincs_namelist.md").read_text()
     assert "L±2" in text and "populateMatrix.F90" in text
     assert "preconditioner_xi=1`` drops the **L±2** terms" in text
-
-
-def _op() -> KineticOperator:
-    return KineticOperator.from_namelist(
-        read_sfincs_input(REF / "quick_2species_FPCollisions_noEr.input.namelist")
-    )
-
-
-def test_drop_l_coupling_severs_the_l_plus_minus_one_bands():
-    """The behavioural half: the flag zeroes the streaming/mirror coupling."""
-    op = _op()
-    kept = simplified_operator(op, drop_l_coupling=False)
-    dropped = simplified_operator(op, drop_l_coupling=True)
-
-    assert jnp.any(kept.xi_coupling_lower != 0.0)
-    assert jnp.any(kept.xi_coupling_upper != 0.0)
-    assert jnp.all(dropped.xi_coupling_lower == 0.0)
-    assert jnp.all(dropped.xi_coupling_upper == 0.0)
 
 
 def test_preconditioner_xi_is_parsed_validated_and_inert():
