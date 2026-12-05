@@ -229,8 +229,9 @@ def test_e_star_follows_landreman_and_flags_a_strong_field() -> None:
             dphi_hat_dpsi_hat=pas.dphi_hat_dpsi_hat_kinetic, t_hat=pas.t_hat, m_hat=pas.m_hat)  # fmt: skip
         np.testing.assert_allclose(_e_star(pas), expected * _fsa(pas, 1.0 / pas.b_hat), rtol=1e-12)
         if warns:
-            with pytest.warns(UserWarning, match="E\\* << 1"):
-                momentum_corrected_solve(pas, friction=friction_drives(pas, fp, 1), n_sonine=1)
+            with pytest.warns(UserWarning, match="E\\* << 1"):  # iterated (one pass: cheaper)
+                momentum_corrected_solve(pas, friction=friction_drives(pas, fp, 1), n_sonine=1,
+                                         iterations=1)
         else:  # E* = 0.09: fine iterated, measurably off as a single split
             with pytest.warns(UserWarning, match="iterations=0"):
                 momentum_corrected_solve(pas, friction=friction_drives(pas, fp, 1), n_sonine=1,
