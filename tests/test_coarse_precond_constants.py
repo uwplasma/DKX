@@ -163,3 +163,60 @@ def test_solves_on_the_reusable_route_release_their_factors():
 
     first = live_bytes_after_solve()
     assert live_bytes_after_solve() <= first
+
+
+def test_the_coarse_guards_count_the_krylov_programs_copy_of_the_factors(monkeypatch):
+    """XLA's own memory analysis of the GCROT program against what the guards charge.
+
+    On an accelerator the reusable route and the speed triangle index their factors
+    inside a loop, and XLA copies them once into the program (an RTX A4000 measured
+    0.94-1.06 times the stored bytes); the dense route reads unstacked rows and makes
+    no copy, and XLA:CPU makes none at all.  The guards charge
+    ``_ACCELERATOR_LOOP_COPIES`` to exactly the first two on an accelerator.
+    """
+    import solvax
+
+    op = _load_op("quick_2species_FPCollisions_noEr")
+    b = op.rhs().reshape(-1)
+
+    def temp(precond) -> float:
+        def run(pc, op, b):
+            return solvax.krylov._gcrot_impl(op.apply, b, precond=pc, m=30, k=10, rtol=1e-8, max_restarts=3).x
+
+        return jax.jit(run).lower(precond, op, b).compile().memory_analysis().temp_size_in_bytes
+
+    unpreconditioned = temp(None)
+    fits, factors_fit = cp._coarse_bands_fit, cp._coarse_factors_fit
+    for route, charged in (("reusable", cp._loop_copies()), ("triangle", cp._loop_copies()), ("dense", 0.0)):
+        monkeypatch.setattr(cp, "_coarse_bands_fit", (lambda op, itemsize=8: False) if route == "reusable" else fits)
+        monkeypatch.setattr(cp, "_coarse_factors_fit", (lambda op: True) if route == "reusable" else factors_fit)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            precond, _ = build_coarse_preconditioner(op, retain_speed_triangle=route == "triangle")
+        packed = solvax._reuse._pack(precond)
+        stored = sum(leaf.nbytes for leaf in packed.leaves if leaf.ndim >= 3)
+        assert temp(packed) - unpreconditioned <= (charged + 0.1) * stored, route
+
+    # The guard charges the copy only on an accelerator.
+    monkeypatch.setattr(cp, "_coarse_factors_fit", factors_fit)
+    need = cp.coarse_preconditioner_factor_bytes(op) * cp._COARSE_RESIDENT_OVERHEAD
+    monkeypatch.setattr(cp, "_coarse_memory_budget", lambda: 1.5 * need)
+    monkeypatch.setattr(cp, "_device_memory_stats", lambda: None)
+    assert cp._coarse_factors_fit(op)
+    monkeypatch.setattr(cp, "_device_memory_stats", lambda: (2.0 * need, 1.5 * need))
+    assert not cp._coarse_factors_fit(op)
+
+
+def test_the_triangle_guard_charges_the_loop_copy_on_the_stored_rows(monkeypatch):
+    """The speed triangle's loop copies the rows the route stores (an ``Nxi_for_x`` ramp
+    stores fewer than the upper bound): the W7-X FP E_r deck stores 9.83 of 16.85 GiB,
+    fits a 0.9 A100 pool with that copy and does not fit the 0.75 pool."""
+    op = _load_op("quick_2species_FPCollisions_noEr")
+    _, counts = cp._coarse_row_layout(op)
+    n_t, n_z = op.f_shape[3:]
+    stored = 3.0 * sum(counts) * (n_t * n_z) ** 2 * 8.0
+    need = cp.coarse_preconditioner_band_bytes(op) * cp._COARSE_BAND_RESIDENT_OVERHEAD + stored
+    monkeypatch.setattr(cp, "_loop_copies", lambda: 1.0)
+    for budget, fits in ((1.01 * need, True), (0.99 * need, False)):
+        monkeypatch.setattr(cp, "_coarse_memory_budget", lambda b=budget: b)
+        assert cp._coarse_bands_fit(op, indexed_in_loop=True) is fits
