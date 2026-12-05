@@ -329,7 +329,7 @@ the best finite iterate reached so far:
 1. Other preconditioners of the same simplified operator: first
    `coarse_triangle` (retains the collision operator's upper speed triangle,
    Fortran `preconditioner_x = 2`) when there is a Fokker–Planck or Sugama
-   operator, then `sparse_triangle` or `sparse`, then `multigrid`. Each rung
+   operator, then `sparse_triangle` or `sparse`. Each rung
    runs the restart policy of the first attempt (short probe cycles, then the
    wide restart); an explicit `restart` stays fixed.
 2. Four times the outer-cycle budget, at the wide restart of the memory-aware

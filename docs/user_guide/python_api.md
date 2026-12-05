@@ -82,7 +82,7 @@ The drivers take `method` and `tol` for common use, or a full
 | `recycle_dim` | `8` | recycled directions |
 | `max_restarts` | `200` | outer-cycle cap; exceeding it sends `auto` to sparse direct |
 | `differentiable` | `False` | wrap the solve for implicit differentiation |
-| `use_preconditioner`, `preconditioner` | `True`, `None` | coarse-operator preconditioner on/off, or `coarse`, `multigrid`, `sparse`, `none` |
+| `use_preconditioner`, `preconditioner` | `True`, `None` | coarse-operator preconditioner on/off, or `coarse`, `sparse`, `none` |
 | `device` | `None` | JAX device or platform string |
 | `memory_budget_gb` | `None` | budget for the route choice (and, with MUMPS, the process envelope) |
 | `direct_backend` | `None` | `None` is SuperLU; `"mumps"` needs SOLVAX 0.25.0 or later and PyMUMPS |
