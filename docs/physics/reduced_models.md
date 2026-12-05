@@ -168,9 +168,10 @@ convolution done on DKX's speed grid) and $p$ the response to the friction of $g
 Pfirsch–Schlüter flow. $\langle j\cdot B\rangle$, the flows and the radial fluxes are then
 read off $f$ with the ordinary moment table, so the fluxes carry their back-substituted
 correction. Cost: one PAS solve with $1 + NS$ right-hand sides ($N$ Sonine terms, $S$
-species), one more single-column solve (a substitution where the full-band route keeps
-its factors) and an $NS \times NS$ dense solve. The solves keep only the Legendre modes
-$\ell \le 2$ that every drive and moment lives on; everything is
+species), one more single-column solve per pass of the Pfirsch–Schlüter split (two on
+the p + e test deck below at $E_r = 0$, eight at $E^* = 0.27$; a substitution where the
+full-band route keeps its factors) and an $NS \times NS$ dense solve. The solves keep
+only the Legendre modes $\ell \le 2$ that every drive and moment lives on; everything is
 traceable and differentiable (`momentum_corrected_solve`; in a VMEX objective,
 `KineticBootstrapMismatch(..., collision_model="pas+momentum_correction")`).
 
@@ -208,8 +209,16 @@ these grids: on four shared host cores it took 47–101 s per surface on the QA 
 the structured elimination of $1 + NS$ columns over dense $(\theta,\zeta)$ blocks dominates.
 
 Fluxes: on the p + e test deck $\sum_a Z_a\Gamma_a/\Gamma_i$ is 0.96 for PAS and
-$-2\times10^{-3}$ corrected, at the deck's discretization level ($3\times10^{-3}$ for FP);
-the corrected ion flux is within 3.2 % of FP's. Limits: the radial electric field enters
+$1.5\times10^{-3}$ corrected, at the deck's discretization level ($3\times10^{-3}$ for FP);
+the corrected ion flux is within 2.9 % of FP's. The split of the local Sonine flow into a
+surface part and a Pfirsch–Schlüter part taken from $g_0$ is exact only without $E_r$
+(the projection $\alpha$ is $\nu_D$-weighted, not a flow); the solve repeats the step on
+the part of $\alpha$ the drive missed, one PAS solve per pass, until the model
+equation holds; passes stop once the split's error falls below $10^{-6}$ of the first,
+also under `jit` and `grad` (a scan that skips the solve of converged passes). Under
+`vmap` the skip becomes a select, so every pass up to `iterations` is paid. With a single split the same deck at $E^* = 0.27$ gives
+$\sum_a Z_a\Gamma_a/\Gamma_i = 0.59$ and an ion flux 130 % above FP; iterated (seven
+more passes) it gives $-5.5\times10^{-4}$ and $-2.0$ %. Limits: the radial electric field enters
 only through the PAS operator, so $E^* \ll 1$ is assumed (Maassberg et al.); PAS on the
 $\ell \ne 1$ part leaves a few-percent residual in the tokamak banana regime that more
 Sonine terms do not remove; and Mollén et al. (Phys. Plasmas 22, 112508, 2015) report a

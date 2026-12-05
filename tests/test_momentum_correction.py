@@ -7,15 +7,15 @@ small tokamak (geometryScheme 1) solved three ways on the same grid: plain
 pitch-angle scattering (PAS), PAS with the correction, and the full linearized
 Fokker-Planck operator (FP), which is the truth the correction is held to.
 
-Measured 2026-10-04, float64, on the decks below:
+Measured 2026-10-04 (fluxes 2026-12-04, iterated split), float64, on the decks below:
 
 =============================================  ======================
 quantity                                       measured
 =============================================  ======================
 p+e tokamak ``<j.B>``: PAS / FP - 1            +0.084
 p+e ``<j.B>`` corrected / FP - 1, 1..5 Sonine  +0.159 -0.113 -0.056 -0.048 -0.046
-p+e ``sum_a Z_a Gamma_a / Gamma_i``            PAS 0.96, corrected -2.0e-3, FP 3.2e-3
-p+e ``Gamma_i`` corrected / FP (3 Sonine)      0.968
+p+e ``sum_a Z_a Gamma_a / Gamma_i``            PAS 0.96, corrected 1.5e-3, FP 3.2e-3
+p+e ``Gamma_i`` corrected / FP (3 Sonine)      0.971
 H+C6 ``<j.B>``: PAS / FP - 1                   -0.843
 H+C6 ``<j.B>`` corrected / FP - 1, 1..5 Sonine -0.027 -0.028 -0.031 -0.025 -0.024
 =============================================  ======================
@@ -133,7 +133,7 @@ def test_corrected_fluxes_are_intrinsically_ambipolar(electron_ion) -> None:
     PAS breaks it; the corrected model operator conserves total parallel
     momentum exactly (the projection is weighted by ``nu_D``), so the
     back-substituted fluxes are ambipolar to the deck's discretization level,
-    like FP's (measured 3.2e-3 FP, 2.0e-3 corrected, 0.96 PAS).
+    like FP's (measured 3.2e-3 FP, 1.5e-3 corrected, 0.96 PAS).
     """
     pas, fp, x_fp, result = electron_ion
     z = np.asarray(pas.z_s)
@@ -211,6 +211,29 @@ def test_bootstrap_term_collision_model_option() -> None:
         KineticBootstrapMismatch(profiles, collision_model="sugama")
 
 
+def test_radial_current_stays_ambipolar_with_a_radial_electric_field() -> None:
+    """Axisymmetric p + e at ``E* = 0.27``: ``sum_a Z_a Gamma_a`` stays near zero.
+
+    Intrinsic ambipolarity holds for any ``E_r`` with the full trajectories
+    (Landreman et al., Phys. Plasmas 21, 042503, 2014).  A single split of the
+    Pfirsch-Schlueter flow (``iterations=0``) leaves ``sum_a Z_a Gamma_a / Gamma_i``
+    at 0.062 at ``E* = 0.09`` and 0.59 at 0.27, with ``Gamma_i`` +3.3% and +130%
+    against FP; the iterated model equation gives 2.2e-3 and -5.5e-4, ``Gamma_i``
+    -2.8% and -2.0%, ``<j.B>`` -5.5% and -5.4%.  FP: 1.6e-3 and -4.6e-3.
+    """
+    from dkx.momentum_correction import friction_drives, momentum_corrected_solve
+    from dkx.solve import solve
+
+    pas, fp = _operators({**_P_E, "Er = 0.0d+0": "Er = 30.0"})
+    j_fp, g_fp = _moments(fp, solve(fp, fp.rhs(), emit=None).x)
+    result = momentum_corrected_solve(pas, friction=friction_drives(pas, fp), differentiable=False)
+    j, g = _moments(pas, result.state)
+    assert result.passes == 8
+    assert abs(np.asarray(pas.z_s) @ g) < 5e-3 * abs(g[0])
+    assert g[0] == pytest.approx(g_fp[0], rel=0.04)
+    assert j == pytest.approx(j_fp, rel=0.065)
+
+
 def test_loose_eager_solve_matches_the_strict_one_with_a_radial_electric_field() -> None:
     """At ``E_r != 0`` the PAS solves are not the truncated elimination; the eager call
     stops them at 1e-3 and refines, and must land on the strict (differentiable) answer."""
@@ -218,7 +241,8 @@ def test_loose_eager_solve_matches_the_strict_one_with_a_radial_electric_field()
 
     pas, fp = _operators({**_P_E, "Er = 0.0d+0": "Er = 10.0"})
     friction = friction_drives(pas, fp)
-    eager, strict = (_moments(pas, momentum_corrected_solve(pas, friction=friction, differentiable=d).state)
+    eager, strict = (_moments(pas, momentum_corrected_solve(pas, friction=friction, differentiable=d,
+                                                            iterations=0).state)
                      for d in (False, True))  # fmt: skip
     assert eager[0] == pytest.approx(strict[0], rel=1e-6)
     np.testing.assert_allclose(eager[1], strict[1], rtol=1e-5)
