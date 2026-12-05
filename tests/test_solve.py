@@ -1455,9 +1455,8 @@ def test_adjoint_residual_is_recorded_on_the_solve_result() -> None:
     assert rec.label.startswith("adjoint")
     assert not rec.within_tolerance and not diag.converged
     # FD agreement does not override an unmet original-equation tolerance.
-    assert rec.residual_norm > rec.target
-    assert rec.limit == rec.target
-    assert rec.floor > rec.limit
+    # The rounding floor (capped at 32 tol ||b||) sets the limit; the defect is above it.
+    assert rec.target < rec.floor == rec.limit < rec.residual_norm
     assert diag.worst_relative_residual == rec.relative_residual
     assert 0.0 < rec.relative_residual < 1e-6
 
@@ -1465,21 +1464,24 @@ def test_adjoint_residual_is_recorded_on_the_solve_result() -> None:
     assert diag.records == [] and diag.worst_relative_residual == 0.0
 
 
+# ||A|| = 1, ||x|| = 1e6, tol = 1e-10: rounding scale 7.1e-9, cap 32 tol ||b|| = 3.2e-9.
 @pytest.mark.parametrize("residual,rhs,factor,accepted", [
-    (1e-9, 1., 1., False),  # Below the diagnostic scale, above requested tol.
-    (1e-9, 1., 20., True),  # Explicit expert relaxation still works.
+    (3e-9, 1., 1., True),  # Inside the rounding scale and the cap.
+    (5e-9, 1., 1., False),  # Inside the rounding scale, above the cap.
+    (5e-9, 1., 20., True),  # Explicit expert relaxation still works.
     (1e-200, 0., 1., False),  # A nonzero defect whose squared norm underflows.
     (0., 0., 1., True),
     (0., np.inf, 1., False),
 ])
-def test_adjoint_guard_does_not_promote_backward_error_to_acceptance(residual, rhs, factor, accepted):
+def test_adjoint_guard_caps_the_backward_error_at_32_tol(residual, rhs, factor, accepted):
     from dkx.solve_common import _admit
 
-    ok, _ = _admit(jnp.array([1e6]), jnp.array([residual]), jnp.array([rhs]), (1e-10, 0., factor))
+    ok, _ = _admit(jnp.array([1e6]), jnp.array([residual]), jnp.array([rhs]), (1e-10, 0., factor), 1.)
     assert bool(ok) == accepted
 
 
-def test_jitted_adjoint_rejects_a_defect_below_the_backward_error_scale():
+@pytest.mark.parametrize("defect,rejected", [(5e-9, True), (2e-9, False)])
+def test_jitted_adjoint_rejects_a_defect_above_32_tol_below_the_rounding_scale(defect, rejected):
     from dkx.solve_common import _guarded_solve, _implicit_solve
 
     diagonal = jnp.array([1., 1e-12])
@@ -1488,14 +1490,14 @@ def test_jitted_adjoint_rejects_a_defect_below_the_backward_error_scale():
     def transpose(x):
         return diagonal*x
     def adjoint(rhs):
-        inaccurate = rhs/diagonal + jnp.array([1e-9, 0.])
+        inaccurate = rhs/diagonal + jnp.array([defect, 0.])
         return _guarded_solve("adjoint (transposed)", 0, transpose, rhs, inaccurate,
                               tol=1e-10, atol=0., factor=1., check=True,
                               diagnostics=None)
     def loss(rhs):
         x = _implicit_solve(apply, transpose, rhs, lambda b: b/diagonal, adjoint)
         return jnp.dot(jnp.array([1., 1e-6]), x)
-    assert np.isnan(jax.jit(jax.grad(loss))(jnp.ones(2))).any()
+    assert np.isnan(jax.jit(jax.grad(loss))(jnp.ones(2))).any() == rejected
 
 
 def test_singular_tier2_adjoint_returns_nan_instead_of_a_wrong_gradient() -> None:
@@ -2074,6 +2076,30 @@ def test_zero_rhs_requires_the_explicit_absolute_tolerance() -> None:
     assert _converged_flag(np.array([0.0]), rhs, tol=1e-10, atol=0.0)
     assert not _converged_flag(np.array([1e-30]), rhs, tol=1e-10, atol=0.0)
     assert _converged_flag(np.array([1e-12]), rhs, tol=1e-10, atol=1e-12)
+
+
+def test_rounding_residual_is_accepted_at_every_rhs_scale_and_a_miss_is_not() -> None:
+    """``solve`` accepts what rounding leaves, for a tiny and a normal column alike.
+
+    ``A (c x) = c b``: scaling the drive scales the answer, so the relative
+    residual of a direct solve does not depend on ``c``. At ``tol = 1e-18``
+    (below eps) the 111-unknown tokamak deck leaves about 7e-18 relative, which
+    is rounding; main reported it unconverged at every scale. One short GMRES
+    cycle on the same columns is a real miss and stays rejected.
+    """
+    op = _load_op("output_scheme1_tokamak_1species_tiny")
+    b = op.rhs()
+    rhs = jnp.stack([1e-10 * b, b], axis=1)
+    direct = solve(op, rhs, method="block_tridiagonal", tol=1e-18)
+    relative = np.asarray(direct.residual_norms) / np.linalg.norm(np.asarray(rhs), axis=0)
+    assert direct.converged and np.all(relative < 32 * np.finfo(float).eps)
+    np.testing.assert_allclose(direct.x[:, 0], 1e-10 * direct.x[:, 1], rtol=0,
+                               atol=1e-12 * float(jnp.max(jnp.abs(1e-10 * direct.x[:, 1]))))
+    stalled = solve(op, rhs, method="gmres", tol=1e-10, use_preconditioner=False,
+                    restart=2, max_restarts=1)
+    assert not stalled.converged
+    zero = solve(op, jnp.zeros_like(b), method="block_tridiagonal", tol=1e-10)
+    assert zero.converged and not np.any(np.asarray(zero.x))
 
 
 def test_invalid_residual_or_rhs_norm_is_rejected() -> None:

@@ -103,12 +103,14 @@ operators whose null space the constraint scheme does not span; the singular
 full Fokker–Planck system with `constraintScheme = 1` is the recorded case. DKX
 therefore recomputes $\|A^\mathsf{T}\lambda - g\|$ from the operator after the
 transposed solve, never the Krylov estimate, and returns NaN if either the
-forward or the transposed residual misses `max(atol, tol * ||rhs||)`. The test
+forward or the transposed residual misses the acceptance limit
+`max(atol, tol ||b||, min(32 eps (||A|| ||x|| + ||b||), 32 max(tol, eps) ||b||))`,
+the same rule as the `converged` flag of every route. The test
 is traced, so the whole solve stays `jit`- and `grad`-compatible with no host
 callback. `check_adjoint=False` disables it; `record_adjoint=True` also records
 the residuals in `SolveResult.adjoint` through a host callback;
 `adjoint_residual_factor` (default 1) relaxes the gate explicitly. A
-homogeneous equation requires entrywise zero defect.
+homogeneous equation with `atol = 0` requires entrywise zero defect.
 
 The gate covers the recycled Krylov route and full-state structured solves.
 Partial recovery on the truncated structured kernel (next section) has no

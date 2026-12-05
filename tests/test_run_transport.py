@@ -201,7 +201,7 @@ def test_run_rejects_rhsmode1() -> None:
         run_transport_matrix(REF / "pas_1species_PAS_noEr_tiny_scheme1.input.namelist", emit=None)
 
 
-def test_residual_at_floor_accepts_rounding_and_rejects_real_error(monkeypatch):
+def test_rounding_floor_accepts_rounding_and_rejects_real_error(monkeypatch):
     import numpy as np
     from types import SimpleNamespace
 
@@ -211,8 +211,8 @@ def test_residual_at_floor_accepts_rounding_and_rejects_real_error(monkeypatch):
     op = SimpleNamespace(total_size=4)
     x = np.ones((4, 1))
     rhs = 2.0 * np.ones((4, 1))
-    assert sc._residual_at_floor(op, x, rhs, np.array([1e-15]), tol=1e-18)
-    assert not sc._residual_at_floor(op, x, rhs, np.array([1e-3]), tol=1e-18)
+    assert sc._converged_flag(np.array([1e-15]), rhs, 1e-18, 0.0, op, x)
+    assert not sc._converged_flag(np.array([1e-3]), rhs, 1e-18, 0.0, op, x)
 
 
 def test_rounding_floor_never_admits_more_than_32_times_tol(monkeypatch):
@@ -230,8 +230,8 @@ def test_rounding_floor_never_admits_more_than_32_times_tol(monkeypatch):
     monkeypatch.setattr(sc, "_pinned_matvecs", lambda _op: (lambda v: 1e10 * v, None))
     op = SimpleNamespace(total_size=4)
     x, rhs = np.ones((4, 1)), np.ones((4, 1))  # ||A|| ||x|| / ||b|| = 1e10
-    assert not sc._residual_at_floor(op, x, rhs, np.array([3e-7]), tol=1e-10)
-    assert sc._residual_at_floor(op, x, rhs, np.array([6e-9]), tol=1e-10)
+    assert not sc._converged_flag(np.array([3e-7]), rhs, 1e-10, 0.0, op, x)
+    assert sc._converged_flag(np.array([6e-9]), rhs, 1e-10, 0.0, op, x)
 
 
 def test_a_profile_inside_its_rounding_floor_is_accepted_with_unchanged_moments() -> None:
@@ -245,6 +245,6 @@ def test_a_profile_inside_its_rounding_floor_is_accepted_with_unchanged_moments(
     deck = REF / "output_scheme1_tokamak_1species_tiny.input.namelist"
     reference = run_profile(deck, tol=1e-10)
     tight = run_profile(deck, tol=1e-18)
-    assert not tight.solve_result.converged
+    assert tight.solve_result.converged
     for key in ("particleFlux_vm_psiHat", "heatFlux_vm_psiHat", "FSABFlow"):
         np.testing.assert_allclose(tight.moments[key], reference.moments[key], rtol=1e-12, atol=0)

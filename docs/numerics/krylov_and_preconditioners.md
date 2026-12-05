@@ -47,8 +47,10 @@ matrix-free to `KineticOperator.apply` and right-preconditioned. Its knobs on
 
 Convergence is judged on the true residual $\|b - Au\|$ recomputed from the
 operator, per right-hand-side column, against `max(atol, tol * ||b_j||)` with
-`tol = 1e-10` by default. The Krylov method's internal estimate is never the
-acceptance test.
+`tol = 1e-10` by default. A column that stalls above that target is still
+accepted inside the rounding floor
+`min(32 eps (||A|| ||x_j|| + ||b_j||), 32 max(tol, eps) ||b_j||)`, the rule every
+route shares. The Krylov method's internal estimate is never the acceptance test.
 
 ## Restart length
 

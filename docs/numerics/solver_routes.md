@@ -392,7 +392,8 @@ escalation rung.
 3. **Factorization and one defect correction.** SuperLU is the default. The
    solution is corrected once against the original operator, and each
    right-hand-side column is accepted against its own norm,
-   `max(atol, tol * ||b_j||)`.
+   `max(atol, tol * ||b_j||)`, or inside the rounding floor
+   `min(32 eps (||A|| ||x_j|| + ||b_j||), 32 max(tol, eps) ||b_j||)`.
 
 The collaborator grid solves to a relative residual of `1.3e-14` in 846 s. Cost
 grows as the 2.8 power of the unknowns in time and the 1.6 power in memory, so

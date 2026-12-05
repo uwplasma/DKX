@@ -706,7 +706,8 @@ def test_batch_status_rejects_bad_states_and_handles_zero_drive(tmp_path, monkey
             batch_mod.batched_er_scan(problem, fields, tol=tol)
 
 
-def test_batch_zero_tolerance_rejects_underflowed_defect(tmp_path, monkeypatch):
+def test_batch_zero_rhs_rejects_underflowed_defect(tmp_path, monkeypatch):
+    """With ``b = 0`` the acceptance limit is zero, so only an exact zero defect passes."""
     from types import SimpleNamespace
     import jax
     import jax.numpy as jnp
@@ -714,7 +715,7 @@ def test_batch_zero_tolerance_rejects_underflowed_defect(tmp_path, monkeypatch):
     from dkx import er as er_mod
 
     problem = er_mod.prepare(_write(tmp_path, _pas_deck()))
-    rhs = jnp.zeros(problem.operator.total_size).at[0].set(1.)
+    rhs = jnp.zeros(problem.operator.total_size)
     monkeypatch.setattr(type(problem.operator), "rhs", lambda self: rhs)
     monkeypatch.setattr(type(problem.operator), "apply", lambda self, x: x)
     monkeypatch.setattr(batch_mod, "solve", lambda *args, **kwargs: SimpleNamespace(
