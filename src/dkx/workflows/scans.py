@@ -322,7 +322,7 @@ def _run_er_scan_batched(
                 np.isfinite(residual)
                 and (
                     residual <= tolerance * rhs_norm
-                    or _residual_at_floor(op, state, op.rhs(), residual)
+                    or _residual_at_floor(op, state, op.rhs(), residual, tol=tolerance)
                 )
             )
             if not converged:
