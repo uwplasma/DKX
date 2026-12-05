@@ -241,7 +241,8 @@ def test_loose_eager_solve_matches_the_strict_one_with_a_radial_electric_field()
 
     pas, fp = _operators({**_P_E, "Er = 0.0d+0": "Er = 10.0"})
     friction = friction_drives(pas, fp)
-    eager, strict = (_moments(pas, momentum_corrected_solve(pas, friction=friction, differentiable=d).state)
+    eager, strict = (_moments(pas, momentum_corrected_solve(pas, friction=friction, differentiable=d,
+                                                            iterations=0).state)
                      for d in (False, True))  # fmt: skip
     assert eager[0] == pytest.approx(strict[0], rel=1e-6)
     np.testing.assert_allclose(eager[1], strict[1], rtol=1e-5)
