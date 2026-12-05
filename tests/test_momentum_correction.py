@@ -163,6 +163,16 @@ def test_impurity_friction_restores_the_bootstrap_current() -> None:
         assert abs(float(result.fsab_j) / j_fp - 1.0) < 0.04  # measured -0.027, -0.031
 
 
+def test_a_missed_tolerance_is_reported_not_returned() -> None:
+    """The refined PAS solves are held to ``tol`` (they reach ~1e-13 here)."""
+    from dkx.momentum_correction import friction_drives, momentum_corrected_solve
+
+    pas, fp = _operators()
+    friction = friction_drives(pas, fp, 1)
+    with pytest.raises(RuntimeError, match="momentum-corrected PAS solve"):
+        momentum_corrected_solve(pas, friction=friction, n_sonine=1, tol=1e-16, differentiable=False)
+
+
 def test_gradient_matches_finite_differences(electron_ion) -> None:
     """``d<j.B>/d(dT/dpsi)`` through both PAS solves and the moment system."""
     import dataclasses

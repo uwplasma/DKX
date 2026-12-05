@@ -318,6 +318,36 @@ def test_gradient_through_truncated_route_matches_finite_differences() -> None:
     np.testing.assert_allclose(g, fd, rtol=1e-4)
 
 
+def test_traced_truncated_route_meets_tol_or_returns_nan() -> None:
+    """Under ``jit``/``grad`` the partial truncated route is held to ``tol``.
+
+    One elimination of these two drives leaves a 1.7e-11 relative residual on
+    the retained rows; one defect correction 6e-13. ``converged`` cannot be
+    read under tracing, so a traced state must meet ``tol`` or be NaN.
+    """
+    op0 = _load_op("monoenergetic_PAS_tiny_scheme1")
+    rhs = jnp.stack([op0.rhs(1), op0.rhs(2)], axis=1)
+    w = jnp.asarray(np.random.default_rng(3).standard_normal((op0.total_size, 2)))
+
+    def state(scale, tol, differentiable=True):
+        op = replace(op0, t_hat=op0.t_hat * scale)
+        return solve(op, rhs, method="block_tridiagonal_truncated", tol=tol,
+                     differentiable=differentiable, emit=None).x
+
+    x = np.asarray(jax.jit(lambda s: state(s, 1e-11))(1.0))
+    r = np.asarray(rhs) - np.asarray(jax.vmap(op0.apply, 1, 1)(x))
+    r = r[: op0.f_size].reshape(*op0.f_shape, 2)[:, :, :2]  # rows the retained blocks fix
+    assert np.all(np.linalg.norm(r.reshape(-1, 2), axis=0)
+                  <= 1e-11 * np.linalg.norm(np.asarray(rhs), axis=0))
+    g = float(jax.grad(lambda s: jnp.sum(w * state(s, 1e-11)))(1.0))
+    eps = 1e-4  # measured agreement 8e-7; smaller steps hit solve noise
+    fd = float(jnp.sum(w * (state(1 + eps, 1e-13, False) - state(1 - eps, 1e-13, False)))) / (2 * eps)
+    np.testing.assert_allclose(g, fd, rtol=1e-5)
+    # A tolerance below what the route reaches is NaN, value and gradient.
+    assert np.all(np.isnan(np.asarray(jax.jit(lambda s: state(s, 1e-15))(1.0))))
+    assert np.isnan(float(jax.jit(jax.grad(lambda s: jnp.sum(w * state(s, 1e-15))))(1.0)))
+
+
 # ---------------------------------------------------------------------------
 # Ramped (non-uniform Nxi_for_x) PAS decks: per-subsystem truncated structured direct
 # ---------------------------------------------------------------------------

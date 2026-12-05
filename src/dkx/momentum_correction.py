@@ -66,6 +66,8 @@ _configure_runtime()
 import jax  # noqa: E402
 import jax.numpy as jnp  # noqa: E402
 
+from .solve_common import _admit, _is_traced  # noqa: E402
+
 __all__ = ["MomentumCorrectionResult", "friction_drives", "momentum_corrected_solve"]
 
 _REMOVED = ("ParallelViscosity", "momentum_corrected_bootstrap", "parallel_friction_matrix",
@@ -179,8 +181,12 @@ def friction_drives(pas_operator: Any, fp_operator: Any, n_sonine: int = 3) -> j
     return d[:, :, :, 1, 0, 0]
 
 
-def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int) -> jnp.ndarray:
-    """``K_PAS^-1 cols`` with ``refine`` steps of iterative refinement, ``(n, m)``."""
+def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int, tol: float) -> jnp.ndarray:
+    """``K_PAS^-1 cols`` with ``refine`` steps of iterative refinement, ``(n, m)``.
+
+    The result is held to ``tol`` per column (the rule of ``solve``'s own flag):
+    a miss raises, or returns NaN under tracing.
+    """
     from .solve import solve  # noqa: PLC0415
 
     result = solve(op, cols, **kw)
@@ -189,7 +195,14 @@ def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int) -> jnp.nda
     for _ in range(refine):
         residual = cols - jax.vmap(op.apply, in_axes=1, out_axes=1)(x)
         x = x + solve(op, residual, **kw, **reuse).x.reshape(cols.shape)
-    return x
+    residual = cols - jax.vmap(op.apply, in_axes=1, out_axes=1)(x)
+    ok, (res, b_norm, _) = _admit(x, residual, cols, (tol, 0.0, 1.0))
+    if not _is_traced(ok) and not bool(jnp.all(ok)):
+        raise RuntimeError(
+            f"momentum-corrected PAS solve missed tol={tol:g}: relative residuals "
+            f"{(res / b_norm).tolist()}"
+        )
+    return x * jnp.where(ok, 1.0, jnp.nan)  # NaN gradient too, not zero
 
 
 def momentum_corrected_solve(
@@ -213,7 +226,8 @@ def momentum_corrected_solve(
         friction: cached :func:`friction_drives` (same ``n_sonine``).
         n_sonine: Sonine terms; 2 is the 13-moment method of Sugama & Nishimura,
             3 the ``j_x = 2`` moment technique of Maassberg et al.
-        tol, differentiable: passed to :func:`dkx.solve.solve`.
+        tol, differentiable: passed to :func:`dkx.solve.solve`. Each refined PAS
+            solve must meet ``tol``; a miss raises (NaN under tracing).
         refine: iterative-refinement steps on the PAS solves, default 1 for a
             non-differentiable call and 0 otherwise (the electron Sonine drives
             are steep in speed; the structured elimination meets them to ~1e-4
@@ -235,7 +249,7 @@ def momentum_corrected_solve(
     unit = jnp.eye(s_n * n_sonine).reshape(-1, s_n, n_sonine)[..., None, None] * op.b_hat / b2
     rhs0 = op.rhs() if rhs is None else jnp.asarray(rhs)
     cols = jnp.concatenate([rhs0[:, None], _drive(op, d_phi, unit).T], axis=1)
-    sol = _refined_solve(op, cols, kw, refine)
+    sol = _refined_solve(op, cols, kw, refine, tol)
     g0, h = sol[:, 0], sol[:, 1:].T
 
     test = _projection(op, n_sonine)
@@ -247,7 +261,7 @@ def momentum_corrected_solve(
     # the corrected state shares g0's; its friction is a known drive.
     alpha0 = _sonine_coefficients(op, g0, test)
     alpha_ps = alpha0 - op.b_hat * flow(g0)[..., None, None] / b2
-    p = _refined_solve(op, _drive(op, d_phi, alpha_ps)[:, None], kw, refine)[:, 0]
+    p = _refined_solve(op, _drive(op, d_phi, alpha_ps)[:, None], kw, refine, tol)[:, 0]
     w = flow(h).reshape(len(h), -1).T  # W_ij = <B alpha_i(h_j)>
     a = jnp.linalg.solve(jnp.eye(len(h)) - w, (flow(g0) + flow(p)).reshape(-1))
     f = g0 + p + a @ h
