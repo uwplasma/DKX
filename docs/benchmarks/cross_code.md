@@ -82,6 +82,32 @@ $\nu^* = 6.7\times10^{-4}$ and about 170 at $6.7\times10^{-5}$, and a monoenerge
 solve warns below $N_\xi = \max(80, 2/\sqrt{|\nu^*|})$. The ladder is stored with the
 W7-X case of `validation/independent_cross_code_v1.json`.
 
+### The MONKES example database
+
+MONKES ships a W7-X EIM database (`examples/W7X-EIM/dkes_input`) computed from a
+DKES `ddkes2` input at $31 \times 61 \times 160$. The same input written as a
+`geometryScheme = 13` deck (`validation/inputs/w7x_eim_dkes_mdke.input.namelist`:
+`boozer_bmnc(m, n) = borbi(n, m)`, $\iota$ = `chip/psip`, `GHat = -bzeta`, the mirror
+image $(\iota, n) \to (-\iota, -n)$ of the Boozer-file deck) reproduces every row at the
+same grid:
+
+| $\nu/v$ [m$^{-1}$] | $0.3$ to $3\times10^{-4}$ (7 rows) | $10^{-4}$ | $3\times10^{-5}$ | $10^{-5}$ |
+| --- | --- | --- | --- | --- |
+| largest relative difference in $D_{11}^*, D_{31}^*, D_{13}^*, D_{33}^*$ | $5\times10^{-11}$ | $1.0\times10^{-5}$ | $3.3\times10^{-3}$ | $2.4\times10^{-2}$ |
+
+Down to $\nu/v = 3\times10^{-4}$ the two codes give the same answer to the same discrete
+system. Below that the system is ill-conditioned, and their answers separate. Which of the
+two departs from the exact discrete solution at $31 \times 61 \times 160$ is not
+established. At $15 \times 31 \times 60$ and $\nu/v = 10^{-5}$, SciPy's SuperLU on DKX's
+assembled matrix reproduces DKX's $D^*$ to $10^{-13}$, while MONKES differs there by 24% in
+$D_{11}^*$. The separation does not matter physically: these rows are under-resolved in
+pitch, and the ladder above shows both codes reaching the same value from $N_\xi = 280$.
+At $15 \times 31 \times 40$ DKX is within $2\times10^{-5}$ of the database for
+$\nu/v \ge 3\times10^{-3}$ at $E_r = 0$, and within $7\times10^{-5}$ of the
+$E_r/v = 3\times10^{-4}$ rows. A test anchors four rows ($\nu/v = 0.1, 0.01$; both $E_r$).
+The rows are stored with the W7-X case of
+`validation/independent_cross_code_v1.json`.
+
 ## The ICNTS monoenergetic benchmark
 
 The International Collaboration on Neoclassical Transport in Stellarators
