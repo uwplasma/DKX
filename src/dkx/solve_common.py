@@ -291,16 +291,27 @@ def _residual_norms(
     res = jax.vmap(matvec, in_axes=1, out_axes=1)(x2d) - rhs2d
     return jnp.linalg.norm(res, axis=0)
 
-def _backward_error_floor(a_norm, x_norm, b_norm):
-    """Residual a solve of ``A x = b`` cannot beat in floating point, per column.
+def _backward_error_floor(a_norm, x_norm, b_norm, tol):
+    """Residual a returned state may keep beyond ``tol * ||b||``, per column.
 
-    A backward-stable solve leaves ``||r|| ~ eps * (||A|| ||x|| + ||b||)``, so a
-    relative tolerance finer than that is unreachable and depends on the BLAS and
-    LAPACK rounding; capped at ``_ADJOINT_FLOOR_MAX_RELATIVE * ||b||``.
+    Acceptance in DKX, in one place. :func:`dkx.solve.solve` (its ``converged``
+    flag and the in-graph NaN guard of differentiable routes) accepts
+    ``||r|| <= max(atol, tol * ||b||)``. Drivers that certify a deck's state
+    (``run_profile``, ``run_transport_matrix``, E_r scans, ``batched_solve``)
+    also accept ``||r|| <= min(32 eps (||A|| ||x|| + ||b||), 32 max(tol, eps) ||b||)``.
+
+    A backward-stable solve leaves ``||r|| ~ eps (||A|| ||x|| + ||b||)``, the
+    Rigal-Gaches normwise backward error (Higham, *Accuracy and Stability of
+    Numerical Algorithms*, 2nd ed., Thm 7.1), so a ``tol`` below rounding is
+    unreachable. That bound is no certificate on badly scaled kinetic systems:
+    a two-species stellarator PAS sweep had backward error 5.7e-15 yet relative
+    residual 1.5e-7 and retained blocks 4.8e-6 off, while one defect correction
+    reached 7e-12. The cap keeps the forward-error bound ``cond * eta`` (Thm
+    7.2) within a factor 32 of what ``tol`` asks.
     """
     return jnp.minimum(
         _ADJOINT_FLOOR_SLACK * _EPS64 * (a_norm * x_norm + b_norm),
-        _ADJOINT_FLOOR_MAX_RELATIVE * b_norm,
+        _ADJOINT_FLOOR_SLACK * jnp.maximum(tol, _EPS64) * b_norm,
     )
 
 def _converged_flag(
@@ -371,13 +382,8 @@ def _pinned_matvecs(
 # ``adjoint_residual_factor``.
 DEFAULT_ADJOINT_RESIDUAL_FACTOR = 1.0
 
-# Backward-error scale of :func:`_backward_error_floor`.  Profile, scan, ambipolar
-# and transport-matrix solves accept a residual within it when the requested
-# tolerance is finer.
+# Slack of :func:`_backward_error_floor` over the rounding scale and over ``tol``.
 _ADJOINT_FLOOR_SLACK = 32.0
-
-# Cap of that floor relative to ||b||, so it never admits more than 1e-6.
-_ADJOINT_FLOOR_MAX_RELATIVE = 1e-6
 
 # Rademacher probes used to estimate ``||A||`` for that floor.  Each costs one
 # operator apply against the hundreds the Krylov solve itself runs.
@@ -402,13 +408,13 @@ def _operator_norm_estimate(
         est = jnp.maximum(est, jnp.linalg.norm(matvec(u)) / jnp.linalg.norm(u))
     return est
 
-def _residual_at_floor(op, x, rhs, residuals) -> bool:
+def _residual_at_floor(op, x, rhs, residuals, *, tol) -> bool:
     """True when every column's residual is within :func:`_backward_error_floor`."""
     n = op.total_size
     x2, b2 = (np.asarray(v, dtype=np.float64).reshape(n, -1) for v in (x, rhs))
     floor = _backward_error_floor(
         float(_operator_norm_estimate(_pinned_matvecs(op)[0], n)),
-        np.linalg.norm(x2, axis=0), np.linalg.norm(b2, axis=0),
+        np.linalg.norm(x2, axis=0), np.linalg.norm(b2, axis=0), tol,
     )
     return bool(np.all(np.asarray(residuals) <= np.asarray(floor)))
 
@@ -460,7 +466,7 @@ def _residual_guard(
                 solution_norm=x_norm,
                 operator_norm=a_norm,
                 target=target,
-                floor=float(_backward_error_floor(a_norm, x_norm, b_norm)),
+                floor=float(_backward_error_floor(a_norm, x_norm, b_norm, tol)),
                 limit=factor * target,
                 within_tolerance=bool(np.asarray(ok)),
             )
