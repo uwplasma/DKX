@@ -226,7 +226,22 @@ def test_radial_current_stays_ambipolar_with_a_radial_electric_field() -> None:
 
     pas, fp = _operators({**_P_E, "Er = 0.0d+0": "Er = 30.0"})
     j_fp, g_fp = _moments(fp, solve(fp, fp.rhs(), emit=None).x)
-    j, g = _moments(pas, momentum_corrected_solve(pas, friction=friction_drives(pas, fp)).state)
+    result = momentum_corrected_solve(pas, friction=friction_drives(pas, fp), differentiable=False)
+    j, g = _moments(pas, result.state)
+    assert result.passes == 8
     assert abs(np.asarray(pas.z_s) @ g) < 5e-3 * abs(g[0])
     assert g[0] == pytest.approx(g_fp[0], rel=0.04)
     assert j == pytest.approx(j_fp, rel=0.065)
+
+
+def test_loose_eager_solve_matches_the_strict_one_with_a_radial_electric_field() -> None:
+    """At ``E_r != 0`` the PAS solves are not the truncated elimination; the eager call
+    stops them at 1e-3 and refines, and must land on the strict (differentiable) answer."""
+    from dkx.momentum_correction import friction_drives, momentum_corrected_solve
+
+    pas, fp = _operators({**_P_E, "Er = 0.0d+0": "Er = 10.0"})
+    friction = friction_drives(pas, fp)
+    eager, strict = (_moments(pas, momentum_corrected_solve(pas, friction=friction, differentiable=d).state)
+                     for d in (False, True))  # fmt: skip
+    assert eager[0] == pytest.approx(strict[0], rel=1e-6)
+    np.testing.assert_allclose(eager[1], strict[1], rtol=1e-5)
