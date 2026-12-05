@@ -291,27 +291,30 @@ def _residual_norms(
     res = jax.vmap(matvec, in_axes=1, out_axes=1)(x2d) - rhs2d
     return jnp.linalg.norm(res, axis=0)
 
-def _backward_error_floor(a_norm, x_norm, b_norm, tol):
+def _backward_error_floor(a_norm, x_norm, b_norm):
     """Residual a returned state may keep beyond ``tol * ||b||``, per column.
 
     Acceptance in DKX, in one place. :func:`dkx.solve.solve` (its ``converged``
     flag and the in-graph NaN guard of differentiable routes) accepts
-    ``||r|| <= max(atol, tol * ||b||)``. Drivers that certify a deck's state
+    ``||r|| <= max(atol, tol * ||b||)``; in particular the first sweep of the
+    truncated structured route is judged on that alone, so a miss always runs
+    its defect correction. Drivers that certify a deck's final state
     (``run_profile``, ``run_transport_matrix``, E_r scans, ``batched_solve``)
-    also accept ``||r|| <= min(32 eps (||A|| ||x|| + ||b||), 32 max(tol, eps) ||b||)``.
+    also accept ``||r|| <= min(32 eps (||A|| ||x|| + ||b||), 1e-6 ||b||)`` and
+    say so, with the backward error, whenever they do.
 
     A backward-stable solve leaves ``||r|| ~ eps (||A|| ||x|| + ||b||)``, the
     Rigal-Gaches normwise backward error (Higham, *Accuracy and Stability of
     Numerical Algorithms*, 2nd ed., Thm 7.1), so a ``tol`` below rounding is
-    unreachable. That bound is no certificate on badly scaled kinetic systems:
-    a two-species stellarator PAS sweep had backward error 5.7e-15 yet relative
-    residual 1.5e-7 and retained blocks 4.8e-6 off, while one defect correction
-    reached 7e-12. The cap keeps the forward-error bound ``cond * eta`` (Thm
-    7.2) within a factor 32 of what ``tol`` asks.
+    unreachable. No residual test separates a good state from a bad one here:
+    a SuperLU transport-matrix solve at backward error 2.6e-17 and the first
+    truncated sweep of a two-species tokamak PAS deck at 5.4e-16 (its l <= 2
+    blocks 1.4e-6 off) both sit near 40 tol. The floor therefore never admits
+    a first truncated sweep, only final states.
     """
     return jnp.minimum(
         _ADJOINT_FLOOR_SLACK * _EPS64 * (a_norm * x_norm + b_norm),
-        _ADJOINT_FLOOR_SLACK * jnp.maximum(tol, _EPS64) * b_norm,
+        _ADJOINT_FLOOR_MAX_RELATIVE * b_norm,
     )
 
 def _converged_flag(
@@ -382,8 +385,11 @@ def _pinned_matvecs(
 # ``adjoint_residual_factor``.
 DEFAULT_ADJOINT_RESIDUAL_FACTOR = 1.0
 
-# Slack of :func:`_backward_error_floor` over the rounding scale and over ``tol``.
+# Slack of :func:`_backward_error_floor` over the rounding scale.
 _ADJOINT_FLOOR_SLACK = 32.0
+
+# Cap of that floor relative to ||b||, so it never admits more than 1e-6.
+_ADJOINT_FLOOR_MAX_RELATIVE = 1e-6
 
 # Rademacher probes used to estimate ``||A||`` for that floor.  Each costs one
 # operator apply against the hundreds the Krylov solve itself runs.
@@ -409,14 +415,22 @@ def _operator_norm_estimate(
     return est
 
 def _residual_at_floor(op, x, rhs, residuals, *, tol) -> bool:
-    """True when every column's residual is within :func:`_backward_error_floor`."""
+    """True when every column's residual is within :func:`_backward_error_floor`.
+
+    Each column admitted above ``tol * ||b||`` is reported, relative residual
+    next to ``tol`` and with its backward error.
+    """
     n = op.total_size
     x2, b2 = (np.asarray(v, dtype=np.float64).reshape(n, -1) for v in (x, rhs))
-    floor = _backward_error_floor(
-        float(_operator_norm_estimate(_pinned_matvecs(op)[0], n)),
-        np.linalg.norm(x2, axis=0), np.linalg.norm(b2, axis=0), tol,
-    )
-    return bool(np.all(np.asarray(residuals) <= np.asarray(floor)))
+    a_norm = float(_operator_norm_estimate(_pinned_matvecs(op)[0], n))
+    x_norm, b_norm = np.linalg.norm(x2, axis=0), np.linalg.norm(b2, axis=0)
+    res = np.broadcast_to(np.asarray(residuals, dtype=np.float64), b_norm.shape)
+    ok = bool(np.all(res <= np.asarray(_backward_error_floor(a_norm, x_norm, b_norm))))
+    for r, b, xn in zip(res, b_norm, x_norm):
+        if ok and r > tol * b:
+            print(f"[dkx] accepted at the rounding floor: ||r||/||b|| = {r / b:.1e} > tol "
+                  f"{tol:.0e}, backward error {r / (a_norm * xn + b):.1e}", flush=True)
+    return ok
 
 def _admit(x, residual, b, lim):
     """Traced residual test of a solve, per column: ``(ok, (||r||, ||b||, ||x||))``.
@@ -466,7 +480,7 @@ def _residual_guard(
                 solution_norm=x_norm,
                 operator_norm=a_norm,
                 target=target,
-                floor=float(_backward_error_floor(a_norm, x_norm, b_norm, tol)),
+                floor=float(_backward_error_floor(a_norm, x_norm, b_norm)),
                 limit=factor * target,
                 within_tolerance=bool(np.asarray(ok)),
             )

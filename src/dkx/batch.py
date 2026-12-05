@@ -511,7 +511,7 @@ def batched_solve(
         # tight tolerance sits inside.
         floor = _backward_error_floor(
             _operator_norm_estimate(_pinned_matvecs(op_i)[0], op.total_size),
-            jnp.linalg.norm(state), rhs_norm, tol,
+            jnp.linalg.norm(state), rhs_norm,
         )
         within_tolerance = jnp.where(
             (tol == 0) | jnp.all(rhs == 0), zero_defect,

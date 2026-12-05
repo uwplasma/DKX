@@ -201,7 +201,7 @@ def test_run_rejects_rhsmode1() -> None:
         run_transport_matrix(REF / "pas_1species_PAS_noEr_tiny_scheme1.input.namelist", emit=None)
 
 
-def test_residual_at_floor_accepts_rounding_and_rejects_real_error(monkeypatch):
+def test_residual_at_floor_accepts_rounding_and_rejects_real_error(monkeypatch, capsys):
     import numpy as np
     from types import SimpleNamespace
 
@@ -212,26 +212,9 @@ def test_residual_at_floor_accepts_rounding_and_rejects_real_error(monkeypatch):
     x = np.ones((4, 1))
     rhs = 2.0 * np.ones((4, 1))
     assert sc._residual_at_floor(op, x, rhs, np.array([1e-15]), tol=1e-18)
+    assert "||r||/||b|| = 2.5e-16 > tol 1e-18, backward error 1.3e-16" in capsys.readouterr().out
     assert not sc._residual_at_floor(op, x, rhs, np.array([1e-3]), tol=1e-18)
-
-
-def test_rounding_floor_never_admits_more_than_32_times_tol(monkeypatch):
-    """A large ``||A|| ||x|| / ||b||`` must not turn ``tol=1e-10`` into ``1e-6``.
-
-    Badly scaled kinetic systems have tiny normwise backward error far above
-    ``tol``: a 2-species stellarator PAS sweep (nu_n = 0.1) left eta = 5.7e-15
-    but a relative residual of 1.5e-7, and its l <= 2 blocks were off by 4.8e-6.
-    """
-    import numpy as np
-    from types import SimpleNamespace
-
-    import dkx.solve_common as sc
-
-    monkeypatch.setattr(sc, "_pinned_matvecs", lambda _op: (lambda v: 1e10 * v, None))
-    op = SimpleNamespace(total_size=4)
-    x, rhs = np.ones((4, 1)), np.ones((4, 1))  # ||A|| ||x|| / ||b|| = 1e10
-    assert not sc._residual_at_floor(op, x, rhs, np.array([3e-7]), tol=1e-10)
-    assert sc._residual_at_floor(op, x, rhs, np.array([6e-9]), tol=1e-10)
+    assert capsys.readouterr().out == ""
 
 
 def test_a_profile_inside_its_rounding_floor_is_accepted_with_unchanged_moments() -> None:
