@@ -218,9 +218,9 @@ def test_auto_policy_truncation_invalid_falls_through_to_tier2() -> None:
     rhs = np.asarray(op.rhs())
     n_s, n_x, n_xi, n_t, n_z = op.f_shape
     f = rhs[: op.f_size].reshape(n_s, n_x, n_xi, n_t * n_z).copy()
-    f[0, 0, 3, 0] = 1.0  # inject l=3 support (keep defaults to 3)
+    f[0, 0, 3, 0] = 1.0  # inject l=3 support; keep=3 < Nxi=4 (the default 4 is full recovery here)
     rhs_bad = jnp.concatenate([jnp.asarray(f).reshape(-1), jnp.asarray(rhs[op.f_size :])])
-    r = solve(op, rhs_bad, method="auto", tier1_memory_budget_gb=1e-12, tol=1e-9)
+    r = solve(op, rhs_bad, method="auto", tier1_memory_budget_gb=1e-12, tol=1e-9, tier1_keep_lowest=3)
     assert r.method == "gcrot"
     assert r.converged
 
