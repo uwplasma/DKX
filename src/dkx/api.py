@@ -505,7 +505,7 @@ def bounce_averaged_transport(
     n_field_periods: int = 160,
     points_per_period: int = 48,
     n_pitch: int = 128,
-    n_quad: int = 32,
+    n_quad: int = 40,
     max_wells: int = 224,
     n_field_lines: int = 1,
     m_keep: int | None = None,

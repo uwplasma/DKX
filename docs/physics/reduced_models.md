@@ -126,10 +126,13 @@ $\epsilon_{\mathrm{eff}}$ alone.
 For analytic schemes $\langle|\nabla\psi|\rangle$ uses the large-aspect-ratio circular
 model; file geometries use the metric when available.
 
-Each well uses 32 Gauss nodes by default: merged wells spanning several periods near
-$B_{\max}$ need them (with 14, $\epsilon_{\mathrm{eff}}^{3/2}$ on W7-X EIM was 1%, 14%, 28% and 77% high at
-$s = 0.2, 0.4, 0.5, 0.7$). A well crossing the end of the field line is dropped rather than
-cut there. Against NEO_JAX's field-line integrator (`run_neo`, $128\times128$, 200 pitch
+Each well uses 40 Gauss nodes by default: merged wells spanning several periods near
+$B_{\max}$ need them. On one field line of 160 periods, $\Gamma_c$ with 40 nodes is within
+1.2% of 96 nodes on W7-X EIM at $s = 0.2, 0.5, 0.7$ and on the Landreman–Paul QA field at
+$s = 0.25, 0.52$; with 14 nodes it was 1%, 29%, 77%, 88% and 11% high, with 32 nodes 5% low
+on QA at $s = 0.25$. Beyond 40 nodes the values scatter by about 2% with the pitch grid.
+Pitch nodes are evaluated 16 at a time, so memory does not grow with `n_pitch`. A well
+crossing the end of the field line is dropped rather than cut there. Against NEO_JAX's field-line integrator (`run_neo`, $128\times128$, 200 pitch
 classes), in NEO's normalization and with the same flux-surface average
 $\langle|\nabla\psi|\rangle$, eight field lines of 160 periods give $5.642\times10^{-4}$
 against $5.638\times10^{-4}$ at $s = 0.20$ and $4.422\times10^{-4}$ against $4.475\times10^{-4}$

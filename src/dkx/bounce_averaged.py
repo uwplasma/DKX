@@ -401,7 +401,8 @@ def _gamma_c_line(b_hat, g_hat, i_hat, iota, n_periods, b0, alpha0,
         ratio = h_w * h_w / jnp.where(good, i_w, 1.0)
         return jnp.sum(jnp.where(good, ratio, 0.0))
 
-    integ = jax.vmap(per_rho)(rho)
+    # pitch nodes in batches: vmap over all of them held n_pitch x max_wells x n_quad x modes at once
+    integ = jax.lax.map(per_rho, rho, batch_size=16)
     return jnp.trapezoid(integ, rho) / l_norm, b_min, b_max
 
 @functools.partial(jax.jit, static_argnums=(4, 6, 7, 8, 9, 10, 11, 12, 13))
@@ -428,7 +429,7 @@ def bounce_averaged_transport(
     n_field_periods: int = 160,
     points_per_period: int = 48,
     n_pitch: int = 128,
-    n_quad: int = 32,
+    n_quad: int = 40,
     max_wells: int = 224,
     n_field_lines: int = 1,
     m_keep: int | None = None,
@@ -453,7 +454,10 @@ def bounce_averaged_transport(
         n_field_periods, points_per_period: ergodic field-line length / pre-scan
             resolution (more periods -> better flux-surface coverage).
         n_pitch: pitch (reflecting-field) quadrature nodes.
-        n_quad: sine-substitution Gauss-Legendre nodes per well.
+        n_quad: sine-substitution Gauss-Legendre nodes per well. 40 is within 1.2% of
+            96 on W7-X EIM (s = 0.2, 0.5, 0.7) and QA (s = 0.25, 0.52), one line;
+            14 was 1-88% high, 32 5% low on QA s = 0.25. Memory grows as
+            16 x max_wells x n_quad x modes (pitch nodes are evaluated 16 at a time).
         max_wells: static upper bound on trapping wells per field line (must
             exceed the number of ripple wells over ``n_field_periods``).
         n_field_lines: number of field lines averaged; ``> 1`` reduces the
