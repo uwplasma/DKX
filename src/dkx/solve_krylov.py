@@ -73,7 +73,20 @@ from dkx.structured_direct import (  # noqa: E402
 # Legendre blocks the "coupled" preconditioner factors with full speed coupling.
 _COUPLED_PRECOND_KEEP = 2
 
-_COUPLED_PRECOND_F32 = True  # float32 dense L < keep factors too (same iterations on HSX FP)
+def _coupled_f32() -> bool:
+    """Whether the coupled preconditioner stores its dense ``L < keep`` factors in float32.
+
+    On a CPU only, where float32 shortens the dense build (#325: HSX FP 508 against
+    642 s, 17 iterations either way).  These Schur complements can be nearly singular:
+    on the NCSX H + e deck at E_r = 0 (665,270 unknowns) their 1-norm condition numbers
+    are 1.8e12 and 2.5e12, so a float32 LU is a different map in the near-null
+    directions.  On an A100 that took GCROT 60-64 iterations against 14 in float64,
+    with an answer that moved with the autotuned kernels, while the float64 build took
+    as long (21.7 against 22.1 s) for 1 GB more device memory.  On a CPU the deck still
+    finishes first in float32 (101 against 140 s; 23 against 14 iterations).  The tail
+    stays float32 on both.
+    """
+    return jax.default_backend() == "cpu"
 
 _TIER2_PRECONDITIONERS = ("coarse", "coarse_triangle", "coupled", "sparse", "sparse_triangle", "none")
 
@@ -341,7 +354,8 @@ def _auto_preconditioner(op: KineticOperator, budget_gb: float | None) -> str:
         available = _resident_memory_bytes(_available_memory_bytes, 1)
         budget = 0.5 * physical if physical is not None else 0.0
         budget = budget if available is None else min(budget, available)
-    return "coupled" if coupled_precond_peak_bytes(op, _COUPLED_PRECOND_KEEP) <= budget else "coarse"
+    peak = coupled_precond_peak_bytes(op, _COUPLED_PRECOND_KEEP, f32=_coupled_f32())
+    return "coupled" if peak <= budget else "coarse"
 
 def _resolve_preconditioner(
     preconditioner: str | None, use_preconditioner: bool
@@ -389,7 +403,7 @@ def build_tier2_preconditioner(
     if kind == "coupled":
         from dkx.structured_direct import coupled_preconditioner  # noqa: PLC0415
 
-        return coupled_preconditioner(op, _COUPLED_PRECOND_KEEP, _COUPLED_PRECOND_F32)
+        return coupled_preconditioner(op, _COUPLED_PRECOND_KEEP, _coupled_f32())
     from dkx.sparse_precond import build_sparse_preconditioner  # noqa: PLC0415
 
     return build_sparse_preconditioner(
@@ -494,11 +508,11 @@ def _solve_tier2(
     # the memory available after the preconditioner is built, within the
     # original inner-step cap ``restart * max_restarts``.
     windows_after_probe: list[tuple[int, int]] = []
-    # The float32 coupled apply is a fixed map only to single precision: reconstructing
+    # The coupled apply (float32 tail) is a fixed map only to single precision: reconstructing
     # M^{-1}(V y) from V alone amplifies that error, and the first wide cycle ended at 80x
     # ||b|| on the HSX QHS 66,004-unknown deck at |E_r| >= 15 (stalled after 892 to 1,253
     # iterations; with Z stored it converges in 487 to 572). Its wide window keeps Z.
-    keeps_z = preconditioner == "coupled" and _COUPLED_PRECOND_F32
+    keeps_z = preconditioner == "coupled"
     if (
         auto_restart_recovery and not differentiable and not traced
         and prebuilt_precond is None and restart > 0

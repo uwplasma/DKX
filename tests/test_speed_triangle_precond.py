@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -431,6 +432,24 @@ def test_auto_picks_coupled_only_when_its_peak_fits(tmp_path) -> None:
     assert S._auto_preconditioner(op, peak * 1.01) == "coupled"
     assert S._auto_preconditioner(op, peak * 0.99) == "coarse"
     assert S._auto_preconditioner(_operator(tmp_path, collision=1), 1e3) == "coarse"  # PAS
+
+
+def test_a_gpu_keeps_the_dense_coupled_factors_in_float64(tmp_path, monkeypatch) -> None:
+    """Their condition numbers reach 2e12 (NCSX H + e, E_r = 0); in float32 an A100
+    took 60-64 GCROT iterations against 14.  The memory rule charges what is built."""
+    S = solve_modules
+    import dkx.structured_direct as sd
+
+    op = _two_species_operator(tmp_path, nx=4)
+    built: list = []
+    monkeypatch.setattr(sd, "coupled_preconditioner", lambda op, keep, f32: built.append(f32))
+    for backend, f32 in (("gpu", False), ("cpu", True)):
+        monkeypatch.setattr(jax, "default_backend", lambda b=backend: b)
+        S.build_tier2_preconditioner(op, "coupled")
+        assert built[-1] is f32
+        peak = sd.coupled_precond_peak_bytes(op, S._COUPLED_PRECOND_KEEP, f32=f32) / 2.0**30
+        assert S._auto_preconditioner(op, peak * 1.01) == "coupled"
+        assert S._auto_preconditioner(op, peak * 0.99) == "coarse"
 
 
 def test_the_coupled_choice_follows_physical_memory_until_it_cannot_fit(tmp_path, monkeypatch) -> None:

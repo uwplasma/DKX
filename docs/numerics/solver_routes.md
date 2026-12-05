@@ -199,8 +199,11 @@ operator; the $L$-diagonal drift half is kept at $L \le 2$, as in the coarse rou
 The tail is eliminated and swept by `lax.scan`, padded with identity blocks
 where `Nxi_for_x` truncates; its bands are two scalars per $L$ over shared
 streaming and mirror blocks. The dense $L < 2$ Schur step is formed one column
-pair at a time, never as the full $W = S^{-1} L_o$. All its factors are float32
-(`dkx.solve_krylov._COUPLED_PRECOND_F32`); production HSX FP keeps 17 iterations.
+pair at a time, never as the full $W = S^{-1} L_o$. On a CPU all its factors are
+float32 (`dkx.solve_krylov._coupled_f32`); production HSX FP keeps 17 iterations.
+On a GPU the dense $L < 2$ factors are float64: their condition numbers reach 2e12
+on the NCSX H + e deck at $E_r = 0$, where float32 factors took an A100 60-64
+iterations against 14.
 
 `method="auto"` takes `coupled` instead of `coarse` for Fokker–Planck and
 Sugama decks without magnetic drifts when `coupled_precond_peak_bytes` fits `krylov_memory_budget_gb`
