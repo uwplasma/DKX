@@ -1672,6 +1672,12 @@ def _bordered_precond(
     return precond
 
 
+#: jax < 0.8 cannot run a ``lax.map``/``scan`` with stacked outputs under
+#: ``jax.ensure_compile_time_eval`` ("Evaluation rule for 'empty' not
+#: implemented"), which the deferred build below needs inside a trace.
+_DEFER_UNDER_TRACE = jax.__version_info__ >= (0, 8)
+
+
 def _lazy_projected_precond(
     op: KineticOperator,
     build: Callable[[], Callable[[jnp.ndarray], jnp.ndarray]],
@@ -1691,9 +1697,9 @@ def _lazy_projected_precond(
     arrays and its border columns are not recomputed on every traced
     application. An operator or ``deps`` that are themselves traced (jit over
     operator leaves) are built eagerly, as before, so no tracer is cached beyond
-    its trace.
+    its trace. Below jax 0.8 the projection is built at once (``_DEFER_UNDER_TRACE``).
     """
-    if _any_traced(op, *deps):
+    if _any_traced(op, *deps) or not _DEFER_UNDER_TRACE:
         return build()
     built: list[Callable[[jnp.ndarray], jnp.ndarray]] = []
 
