@@ -43,6 +43,25 @@ def pytest_configure() -> None:
     _ensure_reference_goldens()
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _release_compiled_programs():
+    """Drop compiled programs after each module.
+
+    On Linux every compiled CPU executable keeps its memory mappings, and a
+    serial run of a few physics modules reaches the kernel's
+    ``vm.max_map_count`` (65,530), after which LLVM aborts with "cannot
+    allocate memory" at a few GB resident.
+    """
+    yield
+    if sys.platform.startswith("linux"):
+        import gc
+
+        import jax
+
+        jax.clear_caches()
+        gc.collect()
+
+
 @pytest.fixture(autouse=True)
 def _restore_dkx_environment():
     """Prevent solver-policy environment overrides from leaking across tests."""
