@@ -853,7 +853,8 @@ def main(argv: list[str] | None = None) -> int:
     _add_common_cli_args(p_doctor)
     _add_parallel_cli_args(p_doctor)
     p_doctor.add_argument("deck", nargs="?", help="Optional input.namelist or case file: report its auto route.")
-    p_doctor.add_argument("--format", choices=("text", "json"), default="text")
+    p_doctor.add_argument("--format", choices=("text", "table", "json"), default="text",
+                          help="text (table is the same) or json.")
     p_doctor.add_argument("--show-host", action="store_true", help="Print the host name instead of <host>.")
     p_doctor.set_defaults(func=_cmd_doctor)
 

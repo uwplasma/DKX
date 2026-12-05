@@ -40,7 +40,8 @@ def test_doctor_prints_every_section_and_exits_zero_without_a_gpu(cached, capsys
     assert cli.main(["doctor"]) == 0
     out = capsys.readouterr().out
     for section in ("Python:", "CPU:", "RAM:", "Packages:", "JAX backend:", "JAX devices:",
-                    "Compile cache:", "Environment:", "What auto chooses here:", "batched scans:",
+                    "Compile cache:", "GPU stack:", "Environment set by you:",
+                    "Environment set by DKX and JAX at startup:", "What auto chooses here:", "batched scans:",
                     "CPU threads:", "memory:", "Self-test", "Status: no blocking problem found."):
         assert section in out, section
     assert "cpu:0: ok, gradient matches a central difference" in out
@@ -87,7 +88,7 @@ def test_doctor_warns_about_the_known_traps(report) -> None:
     fake["compile_cache"] = {"path": "/x", "bytes": 0, "files": 0, "writable": False}
     text = "\n".join(doctor._warnings(fake))
     for phrase in ("sees 1 of the node's 4", "--gpu-bind=none", "oversubscribe", "jax-ml/jax#33479",
-                   "XLA_PYTHON_CLIENT_PREALLOCATE=false", "not writable"):
+                   "a second process on the same GPU", "XLA_PYTHON_CLIENT_PREALLOCATE=false", "not writable"):
         assert phrase in text, phrase
 
 
@@ -102,6 +103,89 @@ def test_a_gpu_hidden_on_purpose_gets_no_reinstall_advice(monkeypatch, report) -
     assert "CUDA_VISIBLE_DEVICES=''" in text and "install" not in text
     monkeypatch.delenv("CUDA_VISIBLE_DEVICES")
     assert "jax[cuda12]" in "\n".join(doctor._warnings(fake))
+
+
+def test_a_deck_larger_than_the_free_memory_is_warned_about(monkeypatch, report) -> None:
+    """An HSX deck estimated at 78 GiB on a host with 10 GiB free printed nothing; unknown free memory stays silent."""
+    monkeypatch.setattr(doctor, "_deck_route", lambda path, chunk: {"peak_estimate_bytes": 78 * doctor._GIB})
+    fake = copy.deepcopy(report)
+    fake["machine"]["ram_available_bytes"] = 10 * doctor._GIB
+    fake["auto"] = doctor._auto(fake["machine"], fake["devices"], "hsx.namelist")
+    assert "78.00 GiB exceeds the 10.00 GiB free on the host" in "\n".join(doctor._warnings(fake))
+    fake["machine"]["ram_available_bytes"] = None
+    fake["auto"] = doctor._auto(fake["machine"], fake["devices"], "hsx.namelist")
+    assert fake["auto"]["deck"]["free_bytes"] is None and "exceeds" not in "\n".join(doctor._warnings(fake))
+    gpu = [{"id": "cuda:0", "kind": "A4000", "bytes_limit": 16 * doctor._GIB, "pool_bytes": None,
+            "bytes_in_use": 6 * doctor._GIB}]
+    assert doctor._free_memory("gpu", fake["machine"], gpu) == ("cuda:0", 10 * doctor._GIB)
+
+
+def test_doctor_reads_the_cuda_plugin_and_the_driver_or_says_unknown(monkeypatch) -> None:
+    from importlib import metadata
+
+    monkeypatch.setattr(doctor, "_run", lambda cmd: "550.54.14\n" if cmd[0] == "nvidia-smi" else "")
+    monkeypatch.setattr(metadata, "version", lambda name: "0.6.2" if name == "jax-cuda12-plugin"
+                        else (_ for _ in ()).throw(metadata.PackageNotFoundError(name)))
+    assert doctor._gpu_stack() == {"driver": "550.54.14", "cuda_plugins": {"jax-cuda12-plugin": "0.6.2"}}
+    monkeypatch.setattr(doctor, "_run", lambda cmd: "NVIDIA-SMI has failed because it couldn't communicate")
+    monkeypatch.setattr(doctor, "_read", lambda path: "NVRM version: NVIDIA UNIX x86_64 Kernel Module  535.183.01  Sun"
+                        if path == "/proc/driver/nvidia/version" else "")
+    assert doctor._gpu_stack()["driver"] == "535.183.01"
+    monkeypatch.setattr(doctor, "_read", lambda path: "")
+    assert doctor._gpu_stack()["driver"] is None
+
+
+def test_a_cpu_only_jaxlib_next_to_an_nvidia_driver_is_named(monkeypatch, report) -> None:
+    """Driver present, no GPU device, no CUDA plugin: the jaxlib is CPU-only; with a plugin it is a mismatch."""
+    fake = copy.deepcopy(report)
+    fake["backend"] = "cpu"
+    fake["gpu_stack"] = {"driver": "550.54.14", "cuda_plugins": {}}
+    monkeypatch.setattr(doctor.os.path, "exists", lambda path: False)
+    for name in ("CUDA_VISIBLE_DEVICES", "JAX_PLATFORMS"):
+        monkeypatch.delenv(name, raising=False)
+    text = "\n".join(doctor._warnings(fake))
+    assert "driver 550.54.14" in text and "CPU-only jaxlib" in text and "jax[cuda12]" in text
+    fake["gpu_stack"]["cuda_plugins"] = {"jax-cuda12-plugin": "0.6.2"}
+    text = "\n".join(doctor._warnings(fake))
+    assert "jax-cuda12-plugin 0.6.2" in text and "CPU-only" not in text and "pip install" not in text
+
+
+def test_doctor_names_dkx_devices_and_what_auto_takes(monkeypatch, report) -> None:
+    """DKX_DEVICES caps the devices ``auto`` takes; a value the resolver refuses is reported, not raised."""
+    monkeypatch.setenv("DKX_DEVICES", "1")
+    auto = doctor._auto(report["machine"], report["devices"], None)
+    assert "DKX_DEVICES=1" in auto["scan_devices_why"]
+    import dkx.batch
+
+    def refuse(devices, batch):
+        raise ValueError("DKX_DEVICES='0': give a positive number of devices.")
+
+    monkeypatch.setattr(dkx.batch, "_resolve_devices", refuse)
+    fake = copy.deepcopy(report)
+    fake["auto"] = doctor._auto(report["machine"], report["devices"], None)
+    assert "give a positive number" in "\n".join(doctor._warnings(fake))
+
+
+def test_doctor_separates_the_users_variables_from_the_ones_dkx_sets(monkeypatch, report) -> None:
+    """A variable added or changed after ``configure()`` read the environment is not the user's."""
+    from dkx import runtime
+
+    monkeypatch.setattr(runtime, "_ENV_AT_START", {"DKX_CORES": "4", "NPROC": "16"})
+    for name, value in {"DKX_CORES": "4", "NPROC": "4", "_DKX_NPROC_DEFAULTED": "1",
+                        "XLA_PYTHON_CLIENT_PREALLOCATE": "false"}.items():
+        monkeypatch.setenv(name, value)
+    env = doctor._environment()
+    assert "DKX_CORES" not in env["set_at_startup"]
+    assert {"NPROC", "_DKX_NPROC_DEFAULTED", "XLA_PYTHON_CLIENT_PREALLOCATE"} <= set(env["set_at_startup"])
+    text = doctor.format_report({**report, "environment": env})
+    users, ours = text.split("Environment set by you:")[1].split("Environment set by DKX and JAX at startup:")
+    assert "DKX_CORES=4" in users and "NPROC" not in users and "_DKX_NPROC_DEFAULTED=1" in ours
+
+
+def test_doctor_accepts_table_as_the_text_format(cached, capsys) -> None:
+    """``--format table`` was the default before the report became labelled text; old scripts keep working."""
+    assert cli.main(["doctor", "--format", "table"]) == 0
+    assert "What auto chooses here:" in capsys.readouterr().out
 
 
 def test_python_warnings_raised_while_checking_go_into_the_report(monkeypatch, report) -> None:
