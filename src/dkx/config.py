@@ -18,7 +18,10 @@ import re
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 import warnings
 
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
 
 if TYPE_CHECKING:
     from dkx.auto_grid import AutoGrid

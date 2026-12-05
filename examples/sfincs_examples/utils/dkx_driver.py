@@ -76,7 +76,7 @@ def scan_input_fingerprint(text: str, source_path: Path) -> str:
         cached = _EQUILIBRIUM_DIGESTS.get(equilibrium)
         if cached is None or cached[0] != stamp:
             with equilibrium.open("rb") as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                digest = hashlib.sha256(stream.read()).hexdigest()
             after = equilibrium.stat()
             if stamp != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
                 raise ValueError(f"Equilibrium changed while hashing: {equilibrium}")
