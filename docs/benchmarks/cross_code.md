@@ -131,8 +131,9 @@ interpolates between its trapped fractions 0.24, 0.45 and 0.63, which matter mos
 at the $\epsilon = 0.05$ and $0.2$ rows. DKX uses $61 \times 160 \times 14$
 ($N_\theta \times N_\xi \times N_x$, $N_\zeta = 1$), and $41 \times 96 \times 10$ for
 the rows at $n$ = 3e19, 2e20, 1e21 and 1.15e21. On the ladders at $\nu_e^* = 0.24$,
-2, 5 and 10, raising $N_\theta$ to 81, $N_\xi$ to 240 or $N_x$ to 18 from
-$61 \times 160 \times 14$ moves the current by at most 0.02%, and
+2, 5 and 10, raising $N_\theta$ to 101, $N_\xi$ to 320, $N_x$ to 18 or the
+Rosenbluth-potential Legendre count `NL` from 4 to 6 moves the current from
+$61 \times 160 \times 14$ by less than 0.03%, and
 $41 \times 96 \times 10$ is within 0.2% of it. The test grid $25 \times 48 \times 7$
 is within 0.2% at $\nu_e^* \ge 2$ and 1.7% low at $\epsilon = 0.05$,
 $\nu_e^* = 0.24$, where $N_\xi = 48$ is short.
