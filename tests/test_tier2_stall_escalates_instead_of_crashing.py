@@ -139,8 +139,8 @@ def _spy_on_rungs(monkeypatch) -> list[str]:
 
 
 def test_the_ladder_restores_the_dropped_speed_coupling_first(monkeypatch) -> None:
-    """``sparse`` and ``multigrid`` invert the same simplified operator that
-    stalled, so neither can answer a stall caused by the Fokker-Planck speed
+    """``sparse`` inverts the same simplified operator that
+    stalled, so it cannot answer a stall caused by the Fokker-Planck speed
     coupling that operator drops. Retaining its upper triangle is the rung that
     changes the operator, and it reuses the factors already built, so it goes
     first on a deck that has a dense collision operator to retain."""
