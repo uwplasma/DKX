@@ -503,16 +503,6 @@ def solve(
                 SFINCS-simplified operator, with dense ``Ntheta*Nzeta``
                 blocks.  ``O(Nxi Nspecies Nx (Ntheta Nzeta)**3)`` time and
                 ``O(Nxi Nspecies Nx (Ntheta Nzeta)**2)`` memory *per solve*.
-            ``"multigrid"``
-                the same simplified operator, inverted approximately by the
-                semicoarsened geometric multigrid V-cycle of
-                :mod:`dkx.multigrid`: linear in the grid size and therefore
-                affordable at angular resolutions where the cubic
-                factorization is not.  It buys that affordability at the cost
-                of preconditioner quality — on the measured NCSX
-                full-Fokker-Planck ladder it does *not* reach the Krylov
-                tolerance, and ``docs/benchmarks/performance.md`` records both the table
-                and the diagnosis — so it stays opt-in.
             ``"sparse"``
                 the same simplified operator, inverted *exactly* but in a
                 fill-reducing elimination order

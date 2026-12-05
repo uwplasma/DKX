@@ -3,9 +3,9 @@
 :func:`build_coarse_preconditioner` inverts the SFINCS-simplified coarse
 operator exactly and hands the result to :mod:`dkx.solve` as the recycled
 Krylov right-preconditioner.  It lives here rather than in ``dkx/solve.py``
-because it is a self-contained owner with two drop-in siblings ---
-:mod:`dkx.sparse_precond` and :mod:`dkx.multigrid` --- that both reproduce its
-pins and both import the pieces from this module.
+because it is a self-contained owner with a drop-in sibling,
+:mod:`dkx.sparse_precond`, that reproduces its pins and imports the pieces
+from this module.
 
 The simplified operator is block-tridiagonal over Legendre modes and uncoupled
 over ``(species, x)``, so one block-Thomas factorization per subsystem inverts
@@ -591,8 +591,7 @@ def _materialize_full_border(
 # Invertibility floor of the coarse f-block, relative to the operator's own band
 # magnitude.  1e-8 is tiny enough to leave a real diagonal -- and the tightly
 # clustered preconditioning it gives -- untouched, yet keeps an all-zero-diagonal
-# collisionless deck out of an exact-zero pivot.  Mirrored by
-# ``dkx.multigrid._DIAGONAL_FLOOR``.
+# collisionless deck out of an exact-zero pivot.
 _COARSE_DIAGONAL_FLOOR = 1e-8
 
 def _l0_pin_gamma(defect: jnp.ndarray, band: jnp.ndarray, c0: jnp.ndarray) -> jnp.ndarray:
