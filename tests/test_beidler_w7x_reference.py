@@ -5,12 +5,21 @@ Nucl. Fusion 51, 076001 (2011), Figs 17, 26 and 21 (rho = 0.5), digitized from t
 NEO-2 circles are the reference at v_E = 0; at v_E > 0 the reference is the cluster of DKES and
 Monte Carlo symbols, whose half extent is the scatter between the codes.
 
-Tolerances: D11* 10% (3% digitization, the rest the scatter of the ICNTS codes), D31* 0.01
-absolute, D33* 2.5%. DKX is on the repository's ``w7x_standardConfig.bc`` (iota 0.8719 against
-0.8700 in the paper), so the comparison is also a check on that equilibrium. Measured deviations
-at the test grids (laptop, 4 threads): D11* +1.6 to +3.0% (nu* 1.1e-3 to 1.1), D31* <= 0.007,
+Tolerances: D11* 10% (3% digitization, the rest the scatter of the ICNTS codes), D31* 20%
+relative (a sign error fails at every point; the digitization error, 0.003, is 22% of the smallest
+|D31*| compared except at nu* = 1.09, where it exceeds |D31*| and the measured agreement is 0.6%),
+D33* 2.5%. DKX is on the repository's ``w7x_standardConfig.bc`` (iota 0.8719 against 0.8700 in the
+paper), so the comparison is also a check on that equilibrium. Measured deviations at the test grids
+(Perlmutter CPU, JAX 0.12.1): D11* -0.4 to +3.0% (nu* 3.6e-4 to 1.1), D31* 0.6 to 12.4%,
 D33* <= 1.5%; at v_E = 3e-3, nu* = 6.2e-5 and 1.8e-4: -5% and +10% of the cluster centre. At a
 finer grid (29 x 65 x 128) D11* is +5.4% at nu* = 1.1e-3 and +7.7% at 3.6e-4.
+
+Slopes. In the 1/nu regime D11* ~ nu*^-1, approached from the plateau side; the NEO-2 points give a
+local exponent of -0.79 between nu* = 3.6e-4 and 1.1e-3 and -0.94 between 1.1e-4 and 3.6e-4
+(DKX: -0.76 and -0.90). With E_r the low-collisionality branch becomes D11* ~ nu*^(1/2); the
+cluster centres at v_E = 3e-3 give 0.45 between nu* = 6.2e-5 and 1.8e-4 (DKX 0.59 at 25 x 55 x 96,
+0.54 at 29 x 65 x 128). A missing or doubled electric-field term, or a 1/nu branch at finite E_r,
+moves these exponents by more than the tolerances.
 
 DKX's D31* follows Beidler's sign convention (positive in the banana limit for either iota
 orientation; this file stores iota < 0), so it is compared without any flip.
@@ -28,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # nu*/nuPrime and v_E/EStar of this surface (iota 0.87185, R0 = 5.788, eps_t = 0.04531); asserted below.
 NU_STAR_PER_NU_PRIME = 0.9589122762072304
 V_E_PER_E_STAR = 0.87185 * 0.04530634904875981
-TOL = {"D11": ("rel", 0.10), "D31": ("abs", 0.01), "D33": ("rel", 0.025)}
+TOL = {"D11": 0.10, "D31": 0.20, "D33": 0.025}
 DECK = """&general
   RHSMode = 3
 /
@@ -87,19 +96,43 @@ def _rows(v_e: float, nu_stars: list[float], coefficients=("D11", "D31", "D33"))
     return out
 
 
+def _check_against_neo2(got: dict, nu_star: float) -> None:
+    for (_, coef), (ref, _err) in _rows(0.0, [nu_star]).items():
+        assert abs(got[coef] - ref) < TOL[coef] * abs(ref), (nu_star, coef, got[coef], ref)
+
+
+def _slope(nu: tuple[float, float], d11: tuple[float, float]) -> float:
+    return float(np.log(d11[1] / d11[0]) / np.log(nu[1] / nu[0]))
+
+
 @pytest.mark.parametrize("nu_star", [1.09e-3, 1.09e-2, 1.09e-1, 1.09])
 def test_w7x_standard_matches_neo2_at_zero_electric_field(tmp_path: Path, nu_star: float) -> None:
-    got = _database(tmp_path, (21, 45, 64), nu_star, 0.0)
-    for (_, coef), (ref, _err) in _rows(0.0, [nu_star]).items():
-        kind, tol = TOL[coef]
-        dev = abs(got[coef] - ref) / (abs(ref) if kind == "rel" else 1.0)
-        assert dev < tol, (nu_star, coef, got[coef], ref)
+    _check_against_neo2(_database(tmp_path, (21, 45, 64), nu_star, 0.0), nu_star)
 
 
-@pytest.mark.parametrize(("v_e", "nu_star"), [(3e-3, 6.2e-5), (3e-3, 1.82e-4)])
-def test_w7x_standard_is_inside_the_code_scatter_at_finite_electric_field(
-    tmp_path: Path, v_e: float, nu_star: float
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("grid", "nu_stars", "exponent"), [((21, 45, 64), (3.64e-4, 1.09e-3), -0.79), ((25, 55, 96), (1.09e-4, 3.64e-4), -0.94)]
+)
+def test_w7x_standard_follows_neo2_into_the_one_over_nu_regime(
+    tmp_path: Path, grid: tuple[int, int, int], nu_stars: tuple[float, float], exponent: float
 ) -> None:
-    got = _database(tmp_path, (25, 55, 96), nu_star, v_e)
-    ref, half_extent = _rows(v_e, [nu_star], ("D11",))[(nu_star, "D11")]
-    assert abs(got["D11"] - ref) < half_extent, (got["D11"], ref, half_extent)
+    """D11* at the deeper NEO-2 points within 10%, and its local exponent within 0.1 of NEO-2's."""
+    got = [_database(tmp_path, grid, nu, 0.0) for nu in nu_stars]
+    for nu, point in zip(nu_stars, got):
+        _check_against_neo2(point, nu)
+    ref = [_rows(0.0, [nu], ("D11",))[(nu, "D11")][0] for nu in nu_stars]
+    assert _slope(nu_stars, ref) == pytest.approx(exponent, abs=0.01)
+    assert _slope(nu_stars, [g["D11"] for g in got]) == pytest.approx(exponent, abs=0.1)
+
+
+def test_w7x_standard_is_inside_the_code_scatter_at_finite_electric_field(tmp_path: Path) -> None:
+    """D11* at v_E = 3e-3 inside the DKES/MC cluster, and the sqrt(nu) exponent 1/2 within 0.15."""
+    nu_stars, v_e = (6.2e-5, 1.82e-4), 3e-3
+    d11 = []
+    for nu_star in nu_stars:
+        got = _database(tmp_path, (25, 55, 96), nu_star, v_e)["D11"]
+        ref, half_extent = _rows(v_e, [nu_star], ("D11",))[(nu_star, "D11")]
+        assert abs(got - ref) < half_extent, (nu_star, got, ref, half_extent)
+        d11.append(got)
+    assert _slope(nu_stars, d11) == pytest.approx(0.5, abs=0.15)
