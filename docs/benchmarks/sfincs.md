@@ -14,14 +14,17 @@ Every deck in the upstream `fortran/version3/examples` suite (vendored under
 on the HDF5 output.
 
 ```{figure} ../_static/figures/readme/canonical_parity.png
-:alt: Parity envelopes of DKX against SFINCS v3 for profile outputs, state vectors and transport matrices.
+:alt: Parity envelopes of DKX against SFINCS v3 golden data and recorded DKX references.
 :width: 85%
 
-Parity envelopes of the referee tests. RHSMode=1 output tables agree to a
-maximum scaled difference of 8e-14 (`tests/test_run_rhsmode1.py`); structured
-direct state vectors agree with recorded reference state vectors to 1e-11, and
-RHSMode=2/3 transport matrices with Fortran golden data to 6e-13 to 9e-9
-depending on conditioning (`tests/test_run_transport.py`). Regenerate with
+Recorded parity envelopes. RHSMode=1 output tables agree to a maximum scaled
+difference of 8e-14 with DKX's earlier Fortran-parity writer: a DKX-to-DKX
+comparison, not one with SFINCS. Structured direct state vectors agree with
+recorded reference state vectors to 1e-11, and RHSMode=2/3 transport matrices
+with Fortran golden data to 6e-13 to 9e-9 depending on conditioning. The tests
+assert looser bounds against SFINCS v3: the RHSMode=1 HDF5 output and state
+vector within 1e-8 (`tests/test_run_rhsmode1.py`), the transport matrices
+within a relative 2e-8 (`tests/test_run_transport.py`). Redraw with
 `python tools/benchmarks/readme_figures.py`.
 ```
 

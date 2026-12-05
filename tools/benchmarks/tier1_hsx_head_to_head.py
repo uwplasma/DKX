@@ -3,7 +3,7 @@
 
 Case: HSX PAS DKES RHSMode=1 (Ntheta=25, Nzeta=51, Nxi=100, Nx=5, two species;
 744,610 unknowns with the Fortran Nxi_for_x ramp).  The Fortran baseline
-(measured on the same MacBook) is 463.6 s / 3.98 GB peak RSS on 1 MPI rank and
+(recorded on the same Apple M4 machine; this script does not run SFINCS) is 463.6 s / 3.98 GB peak RSS on 1 MPI rank and
 229.5 s / 2.86 GB on 2 ranks.
 
 Route selection: for the PAS/DKES family the (species, x) axes are uncoupled
@@ -445,9 +445,9 @@ def main() -> None:
     ap.add_argument("--repeat", type=int, default=1, help="number of warm (post-compile) solves")
     ap.add_argument("--fortran-h5", type=Path, default=None, help="Fortran sfincsOutput.h5 to compare against")
     ap.add_argument("--fortran-solve-s", type=float, nargs=2, default=(463.6, 229.5),
-                    metavar=("N1", "N2"), help="Fortran solve wall (1 rank, 2 ranks)")
+                    metavar=("N1", "N2"), help="recorded Fortran solve wall (1 rank, 2 ranks); not measured here")
     ap.add_argument("--fortran-rss-gb", type=float, nargs=2, default=(3.98, 2.86),
-                    metavar=("N1", "N2"), help="Fortran peak RSS GB (1 rank, 2 ranks)")
+                    metavar=("N1", "N2"), help="recorded Fortran peak RSS GB (1 rank, 2 ranks); not measured here")
     ap.add_argument("--memory-budget-gb", type=float, default=8.0,
                     help="route to the truncated kernel above this full structured direct estimate")
     ap.add_argument("--validate-small", action="store_true",

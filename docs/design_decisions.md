@@ -24,9 +24,9 @@ glue as pure JAX functions, compiled with `jax.jit`, differentiated with
   primal, while central differences cost 3.1 s per parameter on the two-species
   upstream decks (`tools/benchmarks/derivative_cost.py`,
   `tools/paper_benchmarks/gradient_cost_scaling.py`; {doc}`numerics/differentiation`).
-- One source serves CPU and GPU. On the 744,610-unknown HSX case a development
-  MacBook CPU and an RTX A4000 warm-solve in 25.0 s and 26.2 s
-  ({doc}`benchmarks/performance`).
+- One source serves CPU and GPU. On the 744,610-unknown HSX case an Apple M4
+  CPU and an RTX A4000 warm-solve in 44.3 s (uniform $N_\xi$; 27.2 s with the
+  $N_\xi$-for-$x$ ramp) and 45.0 s ({doc}`benchmarks/performance`).
 - Compilation is a real cost. On tiny monoenergetic decks compilation takes 1.2
   to 1.4 s against a 0.05 to 0.06 s warm solve
   (`docs/_static/figures/transport_compile_runtime_cache_2x2.json`), so single
@@ -171,8 +171,8 @@ RHSMode 1, 2 and 3 drive and output moment lives.
   $N_\xi$ and $N_x$. On one RTX A4000 a 2,525,010-unknown solve peaks at 2.21 GB
   where the full-band charge is about 208 GB
   (`tools/benchmarks/gpu_anatomy_figure.py`).
-- On the 744,610-unknown HSX case DKX finishes end to end in 41.4 s on a
-  laptop CPU where SFINCS v3 with MUMPS had not finished after 2.6 h
+- On the 744,610-unknown HSX case DKX warm-solves in 27.2 s on an Apple M4 CPU
+  where SFINCS v3 with MUMPS takes 463.6 s on one rank and 229.5 s on two
   ({doc}`benchmarks/performance`).
 - The truncated tail is zero-filled: moments are exact, but the state is not a
   full-equation solution. Residual audits and restarts must request every block.
@@ -201,7 +201,7 @@ and DKES trajectories the chain is exactly block-tridiagonal and a direct
 sweep has no iteration count to lose. Finite-difference pitch converges
 algebraically where Legendre modes converge spectrally, and needs an
 iterative solver; it pays where multigrid works across all four
-dimensions. The matched benchmark (#319) shows both sides: DKX is 8× faster
+dimensions. The matched benchmark (#319) shows both sides: DKX is 14× faster
 warm than yancc on W7-X monoenergetic, yancc faster and leaner on full-FP
 NCSX. Route per run type:
 
