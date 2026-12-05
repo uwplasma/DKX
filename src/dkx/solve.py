@@ -445,8 +445,9 @@ def solve(
         tol: relative residual tolerance (on ``||rhs||``, per column). A
             column is converged when ``||r|| <= max(atol, tol ||b||, floor)``,
             where the rounding floor ``min(32 eps (||A|| ||x|| + ||b||),
-            32 max(tol, eps) ||b||)`` admits what a backward-stable solve
-            leaves (``dkx.solve_common._backward_error_floor``).
+            1e-6 ||b||)`` admits what a backward-stable solve leaves and is
+            reported when used (``dkx.solve_common._backward_error_floor``);
+            ``tol = 0`` asks for that floor.
         atol: absolute residual floor.
         x0: warm-start solution (recycled Krylov), same shape as ``rhs``.
         recycle: GCROT recycle pair from a previous :class:`SolveResult`

@@ -25,7 +25,11 @@ surface are kept (`primal_residual`, `primal_rhs_norm`) with
 whether the state was complete ({doc}`outputs`).
 
 Choose `relative_tolerance` well below the relative accuracy you need from the
-observables. The default is $10^{-10}$; the examples use $10^{-8}$.
+observables. The default is $10^{-10}$; the examples use $10^{-8}$. A
+tolerance below what rounding allows (`0` included) asks for the rounding floor:
+the state is accepted at
+$\min(32\,\epsilon_{64}(\lVert A\rVert\lVert x\rVert+\lVert b\rVert),\,10^{-6}\lVert b\rVert)$
+and the run prints the relative residual it reached next to the tolerance.
 
 ## Refining the $E_r$ search
 
