@@ -1455,8 +1455,9 @@ def test_adjoint_residual_is_recorded_on_the_solve_result() -> None:
     assert rec.label.startswith("adjoint")
     assert not rec.within_tolerance and not diag.converged
     # FD agreement does not override an unmet original-equation tolerance.
-    # The rounding floor (capped at 32 tol ||b||) sets the limit; the defect is above it.
-    assert rec.target < rec.floor == rec.limit < rec.residual_norm
+    assert rec.residual_norm > rec.target
+    assert rec.limit == rec.target
+    assert rec.floor > rec.limit
     assert diag.worst_relative_residual == rec.relative_residual
     assert 0.0 < rec.relative_residual < 1e-6
 
@@ -1466,22 +1467,20 @@ def test_adjoint_residual_is_recorded_on_the_solve_result() -> None:
 
 # ||A|| = 1, ||x|| = 1e6, tol = 1e-10: rounding scale 7.1e-9, cap 32 tol ||b|| = 3.2e-9.
 @pytest.mark.parametrize("residual,rhs,factor,accepted", [
-    (3e-9, 1., 1., True),  # Inside the rounding scale and the cap.
-    (5e-9, 1., 1., False),  # Inside the rounding scale, above the cap.
-    (5e-9, 1., 20., True),  # Explicit expert relaxation still works.
+    (1e-9, 1., 1., False),  # Below the diagnostic scale, above requested tol.
+    (1e-9, 1., 20., True),  # Explicit expert relaxation still works.
     (1e-200, 0., 1., False),  # A nonzero defect whose squared norm underflows.
     (0., 0., 1., True),
     (0., np.inf, 1., False),
 ])
-def test_adjoint_guard_caps_the_backward_error_at_32_tol(residual, rhs, factor, accepted):
+def test_adjoint_guard_does_not_promote_backward_error_to_acceptance(residual, rhs, factor, accepted):
     from dkx.solve_common import _admit
 
-    ok, _ = _admit(jnp.array([1e6]), jnp.array([residual]), jnp.array([rhs]), (1e-10, 0., factor), 1.)
+    ok, _ = _admit(jnp.array([1e6]), jnp.array([residual]), jnp.array([rhs]), (1e-10, 0., factor))
     assert bool(ok) == accepted
 
 
-@pytest.mark.parametrize("defect,rejected", [(5e-9, True), (2e-9, False)])
-def test_jitted_adjoint_rejects_a_defect_above_32_tol_below_the_rounding_scale(defect, rejected):
+def test_jitted_adjoint_rejects_a_defect_below_the_backward_error_scale():
     from dkx.solve_common import _guarded_solve, _implicit_solve
 
     diagonal = jnp.array([1., 1e-12])
@@ -1490,14 +1489,14 @@ def test_jitted_adjoint_rejects_a_defect_above_32_tol_below_the_rounding_scale(d
     def transpose(x):
         return diagonal*x
     def adjoint(rhs):
-        inaccurate = rhs/diagonal + jnp.array([defect, 0.])
+        inaccurate = rhs/diagonal + jnp.array([1e-9, 0.])
         return _guarded_solve("adjoint (transposed)", 0, transpose, rhs, inaccurate,
                               tol=1e-10, atol=0., factor=1., check=True,
                               diagnostics=None)
     def loss(rhs):
         x = _implicit_solve(apply, transpose, rhs, lambda b: b/diagonal, adjoint)
         return jnp.dot(jnp.array([1., 1e-6]), x)
-    assert np.isnan(jax.jit(jax.grad(loss))(jnp.ones(2))).any() == rejected
+    assert np.isnan(jax.jit(jax.grad(loss))(jnp.ones(2))).any()
 
 
 def test_singular_tier2_adjoint_returns_nan_instead_of_a_wrong_gradient() -> None:
@@ -2100,6 +2099,35 @@ def test_rounding_residual_is_accepted_at_every_rhs_scale_and_a_miss_is_not() ->
     assert not stalled.converged
     zero = solve(op, jnp.zeros_like(b), method="block_tridiagonal", tol=1e-10)
     assert zero.converged and not np.any(np.asarray(zero.x))
+    assert solve(op, rhs, method="block_tridiagonal", tol=0.0).converged  # tol = 0: the rounding floor
+
+
+def test_the_truncated_first_sweep_is_always_corrected() -> None:
+    """The rounding floor never stands in for the truncated route's defect correction.
+
+    With a Z = 6 impurity at nu_n = 0.1 the first sweep's retained blocks are
+    1e-6 off while its normwise backward error is a few eps, inside the floor;
+    one correction brings them to rounding. ``tol = 0`` asks for that floor.
+    """
+    import re
+
+    from dkx.solve_structured import _solve_tier1_truncated
+
+    text = _load_text("pas_1species_PAS_noEr_tiny_scheme1")
+    for key, value in dict(Zs="1 6", mHats="1.0d+0 6.0d+0", nHats="1.0d+0 0.01d+0", THats="0.5d+0 0.5d+0",
+                           dNHatdrHats="-6.0d+0 -6.0d-2", dTHatdrHats="-3.0d+0 -3.0d+0", nu_n="0.1",
+                           Ntheta="11", Nxi="60", Nx="4").items():
+        text = re.sub(rf"(?mi)^(\s*{key}\s*=).*$", rf"\g<1> {value}", text)
+    op = KineticOperator.from_namelist(parse_sfincs_input_text(text))
+    rhs = op.rhs()[:, None]
+    low = lambda x: np.asarray(x)[: op.f_size].reshape(*op.f_shape, -1)[:, :, :3]  # noqa: E731
+    ref = low(solve(op, rhs, method="block_tridiagonal", emit=None).x)
+    err = lambda x: np.linalg.norm(low(x) - ref) / np.linalg.norm(ref)  # noqa: E731
+    first = _solve_tier1_truncated(op, rhs, keep=3, tol=1e-10, atol=0.0)
+    assert not first.converged and err(first.x) > 1e-7
+    for tol in (1e-10, 0.0):
+        result = solve(op, rhs, method="block_tridiagonal_truncated", tol=tol, emit=None)
+        assert result.converged and err(result.x) < 1e-12
 
 
 def test_invalid_residual_or_rhs_norm_is_rejected() -> None:

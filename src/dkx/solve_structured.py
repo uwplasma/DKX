@@ -338,9 +338,9 @@ def _tier1_implicit(
         x = _tier1_refined_solve(op_const, t1_solver, b, transpose)
         apply = _pinned_matvecs(op_const)[1 if transpose else 0]
         residual = _column_apply(apply, x) - b
-        op_norm = _operator_norm_estimate(apply, b.shape[0])
-        ok, norms = _admit(x, residual, b, lim, op_norm)
+        ok, norms = _admit(x, residual, b, lim)
         if record:
+            op_norm = _operator_norm_estimate(apply, b.shape[0])
             label = "adjoint (transposed)" if transpose else "forward"
             for j in range(b.shape[1]):
                 jax.debug.callback(
@@ -942,7 +942,8 @@ def _solve_tier1_truncated(
         method="block_tridiagonal_truncated",
         iterations=None,
         residual_norms=res,
-        converged=_converged_flag(res, rhs2d, tol, atol, op, x2d),
+        # The first sweep is judged on tol ||b|| alone; solve() corrects a miss.
+        converged=_converged_flag(res, rhs2d, tol, atol),
         recycle=None,
         timings={"build": t1 - t0, "solve": t2 - t1},
     )

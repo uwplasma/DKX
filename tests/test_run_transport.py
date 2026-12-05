@@ -215,13 +215,8 @@ def test_rounding_floor_accepts_rounding_and_rejects_real_error(monkeypatch):
     assert not sc._converged_flag(np.array([1e-3]), rhs, 1e-18, 0.0, op, x)
 
 
-def test_rounding_floor_never_admits_more_than_32_times_tol(monkeypatch):
-    """A large ``||A|| ||x|| / ||b||`` must not turn ``tol=1e-10`` into ``1e-6``.
-
-    Badly scaled kinetic systems have tiny normwise backward error far above
-    ``tol``: a 2-species stellarator PAS sweep (nu_n = 0.1) left eta = 5.7e-15
-    but a relative residual of 1.5e-7, and its l <= 2 blocks were off by 4.8e-6.
-    """
+def test_rounding_floor_is_capped_at_1e_6_of_b(monkeypatch):
+    """A large ``||A|| ||x|| / ||b||`` raises the floor only up to ``1e-6 ||b||``."""
     import numpy as np
     from types import SimpleNamespace
 
@@ -230,8 +225,8 @@ def test_rounding_floor_never_admits_more_than_32_times_tol(monkeypatch):
     monkeypatch.setattr(sc, "_pinned_matvecs", lambda _op: (lambda v: 1e10 * v, None))
     op = SimpleNamespace(total_size=4)
     x, rhs = np.ones((4, 1)), np.ones((4, 1))  # ||A|| ||x|| / ||b|| = 1e10
-    assert not sc._converged_flag(np.array([3e-7]), rhs, 1e-10, 0.0, op, x)
-    assert sc._converged_flag(np.array([6e-9]), rhs, 1e-10, 0.0, op, x)
+    assert sc._converged_flag(np.array([3e-7]), rhs, 1e-10, 0.0, op, x, None)
+    assert not sc._converged_flag(np.array([3e-6]), rhs, 1e-10, 0.0, op, x, None)
 
 
 def test_a_profile_inside_its_rounding_floor_is_accepted_with_unchanged_moments() -> None:

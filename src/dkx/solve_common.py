@@ -112,8 +112,9 @@ class SolveResidualRecord:
         operator_norm: probe estimate of ``||A||`` (adjoint: ``||A^T||``),
             used for the rounding floor.
         target: the residual the caller asked for, ``max(atol, tol*||b||)``.
-        floor: rounding floor of :func:`_backward_error_floor`.
-        limit: the accepted residual, ``factor * max(target, floor)``.
+        floor: rounding floor of :func:`_backward_error_floor` (diagnostic;
+            the differentiable guards do not admit it).
+        limit: the accepted residual, ``factor * target``.
         within_tolerance: residual gate and finite norms, with entrywise zero
             defect required where the limit is zero.
     """
@@ -290,12 +291,12 @@ def _residual_norms(
     res = jax.vmap(matvec, in_axes=1, out_axes=1)(x2d) - rhs2d
     return jnp.linalg.norm(res, axis=0)
 
-def _backward_error_floor(a_norm, x_norm, b_norm, tol):
+def _backward_error_floor(a_norm, x_norm, b_norm):
     """Residual a returned state may keep beyond ``tol * ||b||``, per column.
 
     Acceptance in DKX, in one place: a column is accepted when
 
-        ||r|| <= max(atol, tol ||b||, min(32 eps (||A|| ||x|| + ||b||), 32 max(tol, eps) ||b||)),
+        ||r|| <= max(atol, tol ||b||, min(32 eps (||A|| ||x|| + ||b||), 1e-6 ||b||)),
 
     with ``||A||`` from :func:`_operator_norm_estimate`. :func:`dkx.solve.solve`
     (its ``converged`` flag through :func:`_converged_flag`, and the in-graph NaN
@@ -303,36 +304,40 @@ def _backward_error_floor(a_norm, x_norm, b_norm, tol):
     certify a deck's state (``run_profile``, ``run_transport_matrix``, E_r scans,
     ``batched_solve``) apply this one rule. Every term scales with ``b``, so a
     right-hand side scaled by ``c`` is judged as the original; ``b = 0`` admits
-    only ``||r|| <= atol``.
+    only ``||r|| <= atol``, and ``tol = 0`` asks for the rounding floor.
 
     A backward-stable solve leaves ``||r|| ~ eps (||A|| ||x|| + ||b||)``, the
     Rigal-Gaches normwise backward error (Higham, *Accuracy and Stability of
     Numerical Algorithms*, 2nd ed., Thm 7.1), so a ``tol`` below rounding, or a
-    drive with ``||A|| ||x|| >> ||b||``, is unreachable. That bound is no
-    certificate on badly scaled kinetic systems: a two-species stellarator PAS
-    sweep had backward error 5.7e-15 yet relative residual 1.5e-7 and retained
-    blocks 4.8e-6 off, while one defect correction reached 7e-12. The cap keeps
-    the forward-error bound ``cond * eta`` (Thm 7.2) within a factor 32 of what
-    ``tol`` asks.
+    drive with ``||A|| ||x|| >> ||b||``, is unreachable: an electron-only drive
+    has ``||A|| ||x|| / ||b||`` of 2e8 to 4e9. The bound is no certificate of the
+    answer (forward error ``<= cond * eta``, Thm 7.2): the first sweep of the
+    truncated structured solve on a two-species PAS deck had backward error
+    5.7e-15, relative residual 1.5e-7 and retained blocks 4.8e-6 off. That sweep
+    is therefore judged on ``tol ||b||`` alone and always defect-corrected on a
+    miss; the floor admits only final states, and :func:`_converged_flag` says
+    so when it does.
     """
     return jnp.minimum(
         _ADJOINT_FLOOR_SLACK * _EPS64 * (a_norm * x_norm + b_norm),
-        _ADJOINT_FLOOR_SLACK * jnp.maximum(tol, _EPS64) * b_norm,
+        _ADJOINT_FLOOR_MAX_RELATIVE * b_norm,
     )
 
 def _acceptance_limit(a_norm, x_norm, b_norm, tol, atol):
     """Largest accepted ``||r||`` per column, the rule of :func:`_backward_error_floor`."""
     return jnp.maximum(jnp.maximum(atol, tol * b_norm),
-                       _backward_error_floor(a_norm, x_norm, b_norm, tol))
+                       _backward_error_floor(a_norm, x_norm, b_norm))
 
 def _converged_flag(
     res_norms: jnp.ndarray, rhs2d: jnp.ndarray, tol: float, atol: float,
     op: KineticOperator | None = None, x2d: jnp.ndarray | None = None,
+    emit: Callable[[str], None] | None = print,
 ) -> bool:
     """Host form of the acceptance rule; the rounding term needs ``op`` and ``x2d``.
 
     ``||A||`` costs two operator applies, so it is estimated only when a column
-    misses ``max(atol, tol ||b||)``.
+    misses ``max(atol, tol ||b||)``. A state admitted by the rounding floor is
+    reported to ``emit``, relative residual next to ``tol``.
     """
     res_norms, rhs2d, x2d, op = _stop_gradient_tree((res_norms, rhs2d, x2d, op))
     if _is_traced(res_norms, rhs2d):
@@ -354,7 +359,13 @@ def _converged_flag(
     x_norms = np.linalg.norm(np.asarray(x2d, dtype=np.float64).reshape(rhs.shape), axis=0)
     a_norm = float(_operator_norm_estimate(_pinned_matvecs(op)[0], op.total_size))
     limit = np.asarray(_acceptance_limit(a_norm, x_norms, rhs_norms, tol, atol))
-    return bool(np.all(np.isfinite(x_norms)) and np.all(res <= limit))
+    ok = bool(np.all(np.isfinite(x_norms)) and np.all(res <= limit))
+    if ok:
+        rel = res / np.where(rhs_norms > 0, rhs_norms, 1.0)
+        eta = res / np.maximum(a_norm * x_norms + rhs_norms, np.finfo(float).tiny)
+        _say(emit, f"[dkx.solve] accepted at the rounding floor: ||r||/||b|| = {np.array2string(rel, precision=2)}"
+                   f" > tol {tol:.1e}; backward error {np.array2string(eta, precision=2)}")
+    return ok
 
 def _say(emit: Callable[[str], None] | None, line: str) -> None:
     """Route a status line to the caller's sink, or nowhere when silenced."""
@@ -406,8 +417,10 @@ def _pinned_matvecs(
 # ``adjoint_residual_factor``.
 DEFAULT_ADJOINT_RESIDUAL_FACTOR = 1.0
 
-# Slack of :func:`_backward_error_floor` over the rounding scale and over ``tol``.
+# Slack of :func:`_backward_error_floor` over the rounding scale, and its cap
+# relative to ``||b||``.
 _ADJOINT_FLOOR_SLACK = 32.0
+_ADJOINT_FLOOR_MAX_RELATIVE = 1e-6
 
 # Rademacher probes used to estimate ``||A||`` for that floor.  Each costs one
 # operator apply against the hundreds the Krylov solve itself runs.
@@ -432,17 +445,22 @@ def _operator_norm_estimate(
         est = jnp.maximum(est, jnp.linalg.norm(matvec(u)) / jnp.linalg.norm(u))
     return est
 
-def _admit(x, residual, b, lim, a_norm):
+def _admit(x, residual, b, lim, a_norm=None):
     """Traced acceptance test of a solve, per column: ``(ok, (||r||, ||b||, ||x||))``.
 
     A column passes when its norms are finite and ``||r|| <= factor *``
     :func:`_acceptance_limit`; a column whose limit is zero needs an exactly zero
     defect, so a squared norm that underflows admits nothing. ``lim = (tol, atol,
-    factor)`` is traced, so one executable serves every tolerance.
+    factor)`` is traced, so one executable serves every tolerance. Without
+    ``a_norm`` the rounding floor is left out: the differentiable guards hold
+    every solve, the adjoint included, to ``max(atol, tol ||b||)``, because a
+    singular Fokker-Planck adjoint stalls at a residual (7e-7) the floor's cap
+    would admit while its gradient is wrong.
     """
     tol, atol, factor = lim
     res, bn, xn = (jnp.linalg.norm(v, axis=0) for v in (residual, b, x))
-    limit = factor * _acceptance_limit(a_norm, xn, bn, tol, atol)
+    limit = factor * (jnp.maximum(atol, tol * bn) if a_norm is None
+                      else _acceptance_limit(a_norm, xn, bn, tol, atol))
     ok = (
         jnp.isfinite(res) & jnp.isfinite(xn) & jnp.isfinite(bn)
         & (res <= limit)
@@ -480,8 +498,8 @@ def _residual_guard(
                 solution_norm=x_norm,
                 operator_norm=a_norm,
                 target=target,
-                floor=float(_backward_error_floor(a_norm, x_norm, b_norm, tol)),
-                limit=factor * float(_acceptance_limit(a_norm, x_norm, b_norm, tol, atol)),
+                floor=float(_backward_error_floor(a_norm, x_norm, b_norm)),
+                limit=factor * target,
                 within_tolerance=bool(np.asarray(ok)),
             )
         )
@@ -502,12 +520,11 @@ def _guarded_solve(
     diagnostics: AdjointDiagnostics | None,
 ) -> jnp.ndarray:
     """Return ``x``, or NaN when ``check`` and its true residual misses the limit."""
-    a_norm = _operator_norm_estimate(matvec, rhs_col.shape[0])
-    ok, (res, bn, xn) = _admit(x, matvec(x) - rhs_col, rhs_col, (tol, atol, factor), a_norm)
+    ok, (res, bn, xn) = _admit(x, matvec(x) - rhs_col, rhs_col, (tol, atol, factor))
     if diagnostics is not None:
         jax.debug.callback(
             _residual_guard(label, rhs_index, tol=tol, atol=atol, factor=factor, diagnostics=diagnostics),
-            res, bn, xn, a_norm, ok,
+            res, bn, xn, _operator_norm_estimate(matvec, rhs_col.shape[0]), ok,
         )
     return jnp.where(ok, x, jnp.nan) if check else x
 

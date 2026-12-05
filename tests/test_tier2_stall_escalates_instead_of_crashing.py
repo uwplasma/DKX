@@ -110,6 +110,7 @@ def test_a_deck_too_large_for_tier3_reports_the_real_problem(monkeypatch) -> Non
     """
     op = _operator()
     monkeypatch.setattr(solve_modules, "_available_memory_bytes", lambda: 1.0e6)
+    monkeypatch.setattr("dkx.solve_common._ADJOINT_FLOOR_SLACK", 0.0)  # tol=1e-300 would mean the rounding floor
     with pytest.raises(RuntimeError) as excinfo:
         # Force every rung to fail by demanding a tolerance nothing can meet,
         # with sparse direct excluded exactly as it is at 66004 DOFs.
@@ -251,6 +252,7 @@ def test_the_old_misleading_advice_is_gone(monkeypatch) -> None:
     """`raise max_dense_size explicitly` at 66004 DOFs asks for 32.5 GB."""
     op = _operator()
     monkeypatch.setattr(solve_modules, "_available_memory_bytes", lambda: 1.0e6)
+    monkeypatch.setattr("dkx.solve_common._ADJOINT_FLOOR_SLACK", 0.0)  # tol=1e-300 would mean the rounding floor
     with pytest.raises(RuntimeError) as excinfo:
         _escalate(op, tol=1e-300, max_dense_size=1)
     assert "raise max_dense_size explicitly if you really want this" not in str(excinfo.value)

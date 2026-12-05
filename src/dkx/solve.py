@@ -843,7 +843,7 @@ def solve(
                         subsystem_batch=subsystem_batch).x
                     res = jnp.linalg.norm(low_residual(x), axis=0)
                     result = replace(result, x=x, residual_norms=res,
-                                     converged=_converged_flag(res, rhs2d, tol, atol, op, x))
+                                     converged=_converged_flag(res, rhs2d, tol, atol, op, x, emit))
         if method == "auto" and not result.converged and not differentiable:
             # Structured elimination has no pivoting across blocks: on
             # near-singular systems (e.g. a nu_n=0 collisionless deck, whose
