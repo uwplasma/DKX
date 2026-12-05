@@ -20,7 +20,7 @@ estimate.
 
 The benchmark case is `HSX_PASCollisions_DKESTrajectories` (RHSMode=1) at
 $N_\theta = 25$, $N_\zeta = 51$, $N_\xi = 100$, $N_x = 5$: 744,610 unknowns.
-Both codes ran on the same Apple M4 laptop (about 10 cores, 24 GB). The Fortran
+Both codes ran on the same Apple M4 machine (10 cores, 24 GB). The Fortran
 reference is SFINCS v3 with conda PETSc 3.23 and MUMPS 5.8.2; DKX uses the
 truncated structured direct Legendre elimination
 (`solvax` `block_thomas_truncated_fn`, `keep_lowest=3`, exact for every
@@ -30,9 +30,12 @@ RHSMode=1 output).
 :alt: Runtime and peak memory bars for DKX and SFINCS Fortran v3 on the 744k-unknown HSX PAS case.
 :width: 90%
 
-Warm solve time and peak process RSS. Measured with
-`python tools/benchmarks/tier1_hsx_head_to_head.py`; drawn by
-`python tools/benchmarks/readme_figures.py`.
+Warm solve time and peak process RSS. DKX measured with
+`python tools/benchmarks/tier1_hsx_head_to_head.py`, which does not run SFINCS:
+the SFINCS times and RSS are the recorded Fortran runs, carried as the defaults
+of its `--fortran-solve-s` and `--fortran-rss-gb` options. Drawn by
+`python tools/benchmarks/readme_figures.py` from values typed into it; no run
+output is committed.
 ```
 
 | Configuration | Warm solve [s] | Peak RSS [GB] |
@@ -63,12 +66,13 @@ solver route against SFINCS output are summarized here; the full parity record
 is on {doc}`sfincs`.
 
 ```{figure} ../_static/figures/readme/canonical_parity.png
-:alt: Parity envelopes of DKX against SFINCS v3 for profile outputs, state vectors and transport matrices.
+:alt: Parity envelopes of DKX against SFINCS v3 golden data and recorded DKX references.
 :width: 80%
 
-RHSMode=1 output tables to 8e-14, structured direct state vectors to 1e-11,
-RHSMode=2/3 transport matrices to 6e-13 to 9e-9
-(`python tools/benchmarks/readme_figures.py`).
+RHSMode=1 output tables to 8e-14 against DKX's earlier Fortran-parity writer
+(DKX against DKX, not SFINCS), structured direct state vectors to 1e-11 against
+recorded references, RHSMode=2/3 transport matrices to 6e-13 to 9e-9 against
+SFINCS v3 golden data (`python tools/benchmarks/readme_figures.py`).
 ```
 
 This is one case, chosen because the structured direct route applies to it.
@@ -462,7 +466,7 @@ holds every ladder and repeat. Add `measure --help` to re-measure.
 
 **Where DKX loses.** On the monoenergetic problem on this CPU, MONKES is still
 faster: 5× warm on W7-X and 4.5× on HSX, and 5–7× cold with DKX's cache on. It
-also uses 18–20× less memory. The causes:
+also uses 17–19× less memory. The causes:
 
 1. *Angular discretization (matched).* MONKES uses Fourier collocation in
    $\theta$ and $\zeta$. So does `monoenergetic_database`, unless the deck
@@ -503,9 +507,9 @@ also uses 18–20× less memory. The causes:
    JAX runtime and a further 0.1 GB the first compiled operator, before any
    solve. MONKES streams its blocks in Fortran and has neither.
 
-**Where DKX wins.** DKX's warm solve is 7× faster than YANCC's on W7-X (on HSX YANCC is 1.5× faster), and
-its cold start is 3.6–7× faster on every case. On the GPU, DKX's warm W7-X solve
-took 0.65 s, close to MONKES's CPU time. On the
+**Where DKX wins.** DKX's warm solve is 14× faster than YANCC's on W7-X and 1.5× faster on HSX, and
+its cold start is 7× and 3.6× faster there. On the GPU, DKX's warm W7-X solve
+took 0.65 s in the earlier run (not in the JSON), close to MONKES's CPU time. On the
 full-FP case, DKX reaches a lower error than YANCC at the same grid (5.1% vs
 8.6% against each code's finest rung). DKX has the faster cold start there,
 but YANCC is 1.2× faster warm and 2.9× faster on the GPU, with 1.5–5× less

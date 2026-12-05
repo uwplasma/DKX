@@ -10437,5 +10437,17 @@
    "cores": "8,12,13,16",
    "load": 13.140625
   }
- ]
+ ],
+ "provenance": {
+  "command": "python tools/benchmarks/cross_code_speed.py measure --monkes BIN --yancc-python PY",
+  "dkx_commit": null,
+  "last_changed_in": "f746fa5c1fa4a884c76498b138b8003ad1a286a3",
+  "last_changed_on": "2026-10-07",
+  "hardware": "Xeon W-2295 office host, four pinned cores; one RTX A4000 for the gpu stage",
+  "jax": null,
+  "solvax": null,
+  "yancc_commit": "6f399a2",
+  "monkes_commit": null,
+  "source": "hardware and YANCC commit from docs/benchmarks/performance.md; the harness records neither"
+ }
 }
