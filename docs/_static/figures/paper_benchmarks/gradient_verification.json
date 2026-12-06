@@ -44,5 +44,14 @@
    "fd_seconds": 1.478759765625,
    "row_seconds": 7.324249744415283
   }
- ]
+ ],
+ "provenance": {
+  "command": "python tools/paper_benchmarks/gradient_verification.py",
+  "dkx_commit": null,
+  "last_changed_in": "f569ed3dc4ebb17b5fa3337efac3bd8cb647ac27",
+  "last_changed_on": "2026-07-17",
+  "hardware": null,
+  "jax": null,
+  "solvax": null
+ }
 }

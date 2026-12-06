@@ -46,7 +46,7 @@ tangential drifts, Phi1 and transport matrices: `dkx input.namelist` writes `sfi
 | RHSMode 1 profiles; RHSMode 2/3 transport matrices | SFINCS deck, HDF5 and `export_f` I/O |
 | Pitch-angle scattering; linearized Fokker–Planck, multispecies | FP decks match SFINCS v3 to 1e-8 |
 | Analytic, VMEC, Boozer and `lasym` geometry | Tangential magnetic drifts, DKES and full trajectories |
-| Ambipolar `E_r` roots with branch evidence | Seeded search: 9.7× a solve on W7-X |
+| Ambipolar `E_r` roots with branch evidence | Roots classified: ion, electron or unstable |
 | Phi1 quasineutrality, impurities | Native `phi1 = "kinetic"`; matches SFINCS v3 to 2e-6 |
 | Direct routes: structured (PAS and Fokker–Planck), sparse, MUMPS | Sparse to a few 1e5 unknowns |
 | Recycled Krylov route, CPU and GPU | Coupled preconditioner, memory-aware restart |
@@ -195,7 +195,7 @@ median 4e-6, full Fokker–Planck decks 1e-8. The monoenergetic coefficients agr
 within 1.7 % and with MONKES within 1e-4
 ([cross-code benchmarks](docs/benchmarks/cross_code.md)).
 
-![Parity envelopes of DKX against SFINCS v3](docs/_static/figures/readme/canonical_parity.png)
+![Parity against SFINCS v3 and DKX references](docs/_static/figures/readme/canonical_parity.png)
 
 ## Where the reference falls short
 
@@ -243,7 +243,7 @@ right-hand sides drop from three factorizations to none, 0.96 s to 0.28 s; the s
 | --- | ---: | ---: |
 | DKX, `Nxi`-for-`x` ramp | **27.2 s** | **0.93 GB** |
 | DKX, uniform `Nxi` | 44.3 s | 1.16 GB |
-| DKX, RTX A4000 GPU | 45.0 s | — |
+| DKX, RTX A4000 GPU | 45.0 s | 1.88 GB |
 | SFINCS v3, 1 rank / 2 ranks | 463.6 s / 229.5 s | 3.98 / 2.86 GB |
 
 Cold and warm, M3 Max: 1.72 s and 0.12 s at 40,584 unknowns; 23.6 s and 20.0 s at 744,610.

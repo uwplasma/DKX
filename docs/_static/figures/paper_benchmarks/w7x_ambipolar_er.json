@@ -504,6 +504,13 @@
    0.5,
    0.6,
    0.7
-  ]
+  ],
+  "command": "python tools/paper_benchmarks/w7x_ambipolar_er.py",
+  "dkx_commit": null,
+  "last_changed_in": "840529b662fbccb1e36a7cf2f1e8cd88e4d7c69c",
+  "last_changed_on": "2026-08-01",
+  "hardware": null,
+  "jax": null,
+  "solvax": null
  }
 }

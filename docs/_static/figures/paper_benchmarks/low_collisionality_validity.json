@@ -367,5 +367,15 @@
   }
  ],
  "scan_seconds": 44.36184787750244,
- "finding": "The classifier's plateau -> 1/nu boundary (nu_star = eps_t^{3/2}, nuPrime ~ 0.01) coincides with where the measured |D31*| leaves the plateau and rises toward the Shaing-Callen asymptote.  The EStar = 3e-3 curve stays in the 1/nu band until the E x B parameter k_ExB enters its marginal band near nuPrime ~ 0.0003, matching the detachment the Shaing-Callen convergence benchmark documents below nuPrime ~ 1e-3; the k_ExB = 1 sqrt(nu) crossing sits at the low end of the scan.  The larger EStar = 1e-2 field drives the reference particle to the drift resonance (k_res ~ 1) and the classifier flags the superbanana-plateau at the lowest collisionality.  The finite-orbit-width flag stays PASS (reference rho*: delta_FOW = w_b/rHat ~ 0.034)."
+ "finding": "The classifier's plateau -> 1/nu boundary (nu_star = eps_t^{3/2}, nuPrime ~ 0.01) coincides with where the measured |D31*| leaves the plateau and rises toward the Shaing-Callen asymptote.  The EStar = 3e-3 curve stays in the 1/nu band until the E x B parameter k_ExB enters its marginal band near nuPrime ~ 0.0003, matching the detachment the Shaing-Callen convergence benchmark documents below nuPrime ~ 1e-3; the k_ExB = 1 sqrt(nu) crossing sits at the low end of the scan.  The larger EStar = 1e-2 field drives the reference particle to the drift resonance (k_res ~ 1) and the classifier flags the superbanana-plateau at the lowest collisionality.  The finite-orbit-width flag stays PASS (reference rho*: delta_FOW = w_b/rHat ~ 0.034).",
+ "provenance": {
+  "command": null,
+  "dkx_commit": null,
+  "last_changed_in": "2fc30dae9eb26cac4deecefaeb67998a3f3f8674",
+  "last_changed_on": "2026-10-24",
+  "hardware": null,
+  "jax": null,
+  "solvax": null,
+  "script_removed_in": "1bbd9657a7fd3bf2d9375d6c32f4556c90b8ca93"
+ }
 }
