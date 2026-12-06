@@ -508,7 +508,7 @@ def _solve_generated_full(
     residuals = _residual_norms(apply, x, rhs2d)
     jax.block_until_ready((x, residuals))
     return SolveResult(x=x, method="block_tridiagonal_truncated", iterations=None,
-                       residual_norms=residuals, converged=_converged_flag(residuals, rhs2d, tol, atol),
+                       residual_norms=residuals, converged=_converged_flag(residuals, rhs2d, tol, atol, op, x),
                        recycle=None, timings={"build_and_solve": time.perf_counter()-start},
                        adjoint=diagnostics)
 
@@ -641,7 +641,7 @@ def _solve_tier1(
             _stop_gradient_tree(op), jax.lax.stop_gradient(x2d), rhs2d_value,
             transpose=transpose,
         )
-    if reused and not _converged_flag(res, rhs2d_value, tol, atol):
+    if reused and not _converged_flag(res, rhs2d_value, tol, atol, op, x2d):
         # The stored elimination belongs to a neighbouring operator and the
         # refinement above did not make up the difference. The staleness test is
         # this residual; the recovery is one factorization, bounded, not an
@@ -664,7 +664,7 @@ def _solve_tier1(
         method="block_tridiagonal",
         iterations=None,
         residual_norms=res,
-        converged=_converged_flag(res, rhs2d_value, tol, atol),
+        converged=_converged_flag(res, rhs2d_value, tol, atol, op, x2d),
         recycle=None,
         adjoint=diagnostics,
         timings={"build": 0.0 if reused else t1 - t0, "solve": t2 - t1},
@@ -942,6 +942,7 @@ def _solve_tier1_truncated(
         method="block_tridiagonal_truncated",
         iterations=None,
         residual_norms=res,
+        # The first sweep is judged on tol ||b|| alone; solve() corrects a miss.
         converged=_converged_flag(res, rhs2d, tol, atol),
         recycle=None,
         timings={"build": t1 - t0, "solve": t2 - t1},
