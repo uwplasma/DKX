@@ -292,11 +292,25 @@ def _residual_norms(
     return jnp.linalg.norm(res, axis=0)
 
 def _backward_error_floor(a_norm, x_norm, b_norm):
-    """Residual a solve of ``A x = b`` cannot beat in floating point, per column.
+    """Residual a returned state may keep beyond ``tol * ||b||``, per column.
 
-    A backward-stable solve leaves ``||r|| ~ eps * (||A|| ||x|| + ||b||)``, so a
-    relative tolerance finer than that is unreachable and depends on the BLAS and
-    LAPACK rounding; capped at ``_ADJOINT_FLOOR_MAX_RELATIVE * ||b||``.
+    Acceptance in DKX, in one place. :func:`dkx.solve.solve` (its ``converged``
+    flag and the in-graph NaN guard of differentiable routes) accepts
+    ``||r|| <= max(atol, tol * ||b||)``; in particular the first sweep of the
+    truncated structured route is judged on that alone, so a miss always runs
+    its defect correction. Drivers that certify a deck's final state
+    (``run_profile``, ``run_transport_matrix``, E_r scans, ``batched_solve``)
+    also accept ``||r|| <= min(32 eps (||A|| ||x|| + ||b||), 1e-6 ||b||)`` and
+    say so, with the backward error, whenever they do.
+
+    A backward-stable solve leaves ``||r|| ~ eps (||A|| ||x|| + ||b||)``, the
+    Rigal-Gaches normwise backward error (Higham, *Accuracy and Stability of
+    Numerical Algorithms*, 2nd ed., Thm 7.1), so a ``tol`` below rounding is
+    unreachable. No residual test separates a good state from a bad one here:
+    a SuperLU transport-matrix solve at backward error 2.6e-17 and the first
+    truncated sweep of a two-species tokamak PAS deck at 5.4e-16 (its l <= 2
+    blocks 1.4e-6 off) both sit near 40 tol. The floor therefore never admits
+    a first truncated sweep, only final states.
     """
     return jnp.minimum(
         _ADJOINT_FLOOR_SLACK * _EPS64 * (a_norm * x_norm + b_norm),
@@ -371,9 +385,7 @@ def _pinned_matvecs(
 # ``adjoint_residual_factor``.
 DEFAULT_ADJOINT_RESIDUAL_FACTOR = 1.0
 
-# Backward-error scale of :func:`_backward_error_floor`.  Profile, scan, ambipolar
-# and transport-matrix solves accept a residual within it when the requested
-# tolerance is finer.
+# Slack of :func:`_backward_error_floor` over the rounding scale.
 _ADJOINT_FLOOR_SLACK = 32.0
 
 # Cap of that floor relative to ||b||, so it never admits more than 1e-6.
@@ -402,15 +414,23 @@ def _operator_norm_estimate(
         est = jnp.maximum(est, jnp.linalg.norm(matvec(u)) / jnp.linalg.norm(u))
     return est
 
-def _residual_at_floor(op, x, rhs, residuals) -> bool:
-    """True when every column's residual is within :func:`_backward_error_floor`."""
+def _residual_at_floor(op, x, rhs, residuals, *, tol) -> bool:
+    """True when every column's residual is within :func:`_backward_error_floor`.
+
+    Each column admitted above ``tol * ||b||`` is reported, relative residual
+    next to ``tol`` and with its backward error.
+    """
     n = op.total_size
     x2, b2 = (np.asarray(v, dtype=np.float64).reshape(n, -1) for v in (x, rhs))
-    floor = _backward_error_floor(
-        float(_operator_norm_estimate(_pinned_matvecs(op)[0], n)),
-        np.linalg.norm(x2, axis=0), np.linalg.norm(b2, axis=0),
-    )
-    return bool(np.all(np.asarray(residuals) <= np.asarray(floor)))
+    a_norm = float(_operator_norm_estimate(_pinned_matvecs(op)[0], n))
+    x_norm, b_norm = np.linalg.norm(x2, axis=0), np.linalg.norm(b2, axis=0)
+    res = np.broadcast_to(np.asarray(residuals, dtype=np.float64), b_norm.shape)
+    ok = bool(np.all(res <= np.asarray(_backward_error_floor(a_norm, x_norm, b_norm))))
+    for r, b, xn in zip(res, b_norm, x_norm):
+        if ok and r > tol * b:
+            print(f"[dkx] accepted at the rounding floor: ||r||/||b|| = {r / b:.1e} > tol "
+                  f"{tol:.0e}, backward error {r / (a_norm * xn + b):.1e}", flush=True)
+    return ok
 
 def _admit(x, residual, b, lim):
     """Traced residual test of a solve, per column: ``(ok, (||r||, ||b||, ||x||))``.

@@ -207,7 +207,7 @@ A100 60-64 GCROT iterations and a CPU 23 against 14, and left the electron flow
 pays for it in build time on that deck (101 s to 140 s).
 
 `method="auto"` takes `coupled` instead of `coarse` for Fokker–Planck and
-Sugama decks when `coupled_precond_peak_bytes` fits `krylov_memory_budget_gb`
+Sugama decks without magnetic drifts when `coupled_precond_peak_bytes` fits `krylov_memory_budget_gb`
 (or `DKX_KRYLOV_MEMORY_BUDGET_GB`), and otherwise half the physical memory,
 capped by the memory available at the call: physical memory makes the choice, so
 another process changes it only when the build would not fit beside it. The estimate (stored float32 factors, three float64 dense blocks, a
@@ -347,8 +347,12 @@ the best finite iterate reached so far:
    85,804 unknowns the exponent is an extrapolation.
 
 The first attempt is `coupled` for Fokker–Planck and Sugama decks when its
-factorization fits, with one exception: when the $E_r$ terms are active and
-nonzero it is `coarse_triangle` (if the dense bands fit). `coupled` factors the
+factorization fits, with two exceptions: when the $E_r$ terms are active and
+nonzero it is `coarse_triangle` (if the dense bands fit), and a deck with
+magnetic drifts keeps `coarse`, whose warm solve is faster (W7-X drifts, 1.52M
+unknowns: 6.7 s against 61 s on an A100) at the price of memory and, at mid
+size on a GPU, compile time (193k unknowns: CPU peak 2.4 -> 4.1 GB, A4000 cold
+41.5 -> 62 s). `coupled` factors the
 operator without those terms. On an HSX QHS full Fokker–Planck deck with
 66,004 unknowns (two species, one 8-core pinned run per point on a shared
 host), `coupled` stalled at $|E_r| = 15$ and $20$ and `coarse_triangle` did not:
