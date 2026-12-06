@@ -1,4 +1,4 @@
-"""Tracked text must not contain machine paths or AI-assistant mentions."""
+"""Check tracked text for machine paths, AI-assistant mentions, and banned wording."""
 
 import re
 import subprocess
@@ -8,7 +8,11 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PATTERNS = {
-    "machine path": r"/Users/|/home/(?!runner)[a-z]|/private/tmp|/data\d+/|C:\\Users",
+    "machine path": r"/Users/|/home/(?!runner)[a-z]|/private/tmp|/data\d+/|/global/|/pscratch/|C:\\Users",
+    "prose": (
+        r"(?i)\b(?:robust|flagship|first[- ]class|ecosystem|landscape|additionally|moreover|"
+        r"furthermore|not just|leverage|utilize|seamless|comprehensive|production[- ]ready|headline)\b"
+    ),
     "AI mention": r"Co-Authored-By|Generated with|Claude|Anthropic|ChatGPT|\bGPT\b|OpenAI|Gemini|Codex|Copilot",
 }
 THIRD_PARTY = ("third_party/", "vendor/", "external/")
@@ -38,6 +42,11 @@ def test_tracked_text_is_clean():
         except (UnicodeDecodeError, OSError):
             continue
         for name, pattern in PATTERNS.items():
+            if name == "prose" and not (
+                rel == "README.md" or rel.startswith(("docs/", "src/dkx/"))
+                or (rel.startswith("examples/") and Path(rel).suffix in {".py", ".md"})
+            ):
+                continue
             for m in re.finditer(pattern, text):
                 bad.append(f"{rel}: {name}: {m.group(0)}")
     assert not bad, "\n".join(bad[:20])

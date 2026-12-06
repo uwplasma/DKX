@@ -20,6 +20,7 @@ Runtime:          about 33 s on a loaded 36-core CPU node, compilation included.
 """
 
 # 1. Imports
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -48,7 +49,9 @@ CASE = {
 }
 
 # 3. Run
-result = dkx.run(dkx.Case.from_mapping(CASE))
+print("DKX profile: preparing the first solve (includes compilation)", flush=True)
+result = dkx.run(dkx.Case.from_mapping(CASE), emit=partial(print, flush=True))
+print("DKX profile: solve complete", flush=True)
 
 # 4. Plot, save and print
 OUT.mkdir(parents=True, exist_ok=True)

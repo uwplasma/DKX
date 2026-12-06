@@ -240,7 +240,7 @@ def configure(*, jax_x64: bool | None = None) -> None:
 
     # Explicit opt-in: force multiple host CPU devices (JAX SPMD / multi-device
     # tests).  Must be set before importing JAX.  This is never derived from
-    # DKX_CORES — forced host devices share one threadpool, so device forcing does
+    # DKX_CORES - forced host devices share one threadpool, so device forcing does
     # not speed up solves; thread control is the DKX_CORES/NPROC path above.
     _cpu_devices_env = os.environ.get("DKX_CPU_DEVICES", "").strip()
     if _cpu_devices_env:

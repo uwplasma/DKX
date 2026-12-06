@@ -27,6 +27,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import jax.numpy as jnp
+import jax
 import matplotlib
 
 matplotlib.use("Agg")
@@ -133,7 +134,9 @@ inp = replace(inp, rbc=rbc, zbs=zbs, delt=0.5, pmass_type="power_series", am=am,
               pcurr_type="power_series", ac=ac, curtor=0.0)
 
 # One seed solve calibrates the profile amplitude to the requested beta.
+print(f"VMEX seed: compiling and solving on {jax.devices()[0]}", flush=True)
 seed = opt.solve_equilibrium(inp)
+print("VMEX seed: solve complete", flush=True)
 profile_scale = TARGET_BETA / float(seed.wout.betatotal)
 n0 *= profile_scale ** (1 / 3)
 T0 *= profile_scale ** (2 / 3)
@@ -144,10 +147,12 @@ inp = replace(inp, pres_scale=inp.pres_scale * profile_scale)
 # boundary unchanged and updates the current profile (I'(s), CURTOR).
 profiles = KineticProfiles(n0 * np.array([1, 0, 0, 0, 0, -1]),
                            T0 * np.array([1, -1]), T0 * np.array([1, -1]))
+print(f"Redl seed: starting up to {PICARD_ITERATIONS} current-profile iterations", flush=True)
 picard = self_consistent_bootstrap(inp, profiles, 0, n_iter=PICARD_ITERATIONS,
                                    tol=PICARD_TOLERANCE, degree=N_CURRENT_SPLINE[0] - 1,
                                    s_eval=SURFACES, verbose=True)
 inp, equilibrium = picard.input, picard.equilibrium
+print("Redl seed: current-profile solve complete", flush=True)
 seed_equilibrium = equilibrium
 
 ### Set up the objective ######################################################
@@ -207,7 +212,7 @@ clock = time.perf_counter()
 report("self-consistent seed", equilibrium)
 costs = []
 for max_mode, max_nfev, n_spline in zip(MAX_MODES, MAX_NFEV, N_CURRENT_SPLINE):
-    print(f"\n===== QA bootstrap stage ({BOOTSTRAP_MODEL}), max_mode = {max_mode} =====")
+    print(f"\n===== QA bootstrap stage ({BOOTSTRAP_MODEL}), max_mode = {max_mode} =====", flush=True)
     mpol = max(max_mode + 2, MINIMUM_MPOL)
     inp = inp.change_resolution(mpol=mpol, ntor=mpol, ntheta=2 * mpol + 6,
                                 nzeta=2 * mpol + 4)
@@ -216,7 +221,8 @@ for max_mode, max_nfev, n_spline in zip(MAX_MODES, MAX_NFEV, N_CURRENT_SPLINE):
         inp, objective_function_terms, max_mode=max_mode,
         current_dofs=n_spline - 1, vary_major_radius=VARY_MAJOR_RADIUS,
         use_ess=True, restart_from=equilibrium, progress=True)
-    print(f"dof_names = {problem.dof_names}")
+    print(f"DOFs: {problem.dof_names}", flush=True)
+    print(f"Compiling and evaluating the {BOOTSTRAP_MODEL} objective and Jacobian", flush=True)
     monitor.problem = problem
     step = PARAMETER_STEP * problem.scales
     step[-n_spline:] = CURRENT_PARAMETER_STEP  # n-1 spline shapes plus CURTOR
@@ -225,6 +231,7 @@ for max_mode, max_nfev, n_spline in zip(MAX_MODES, MAX_NFEV, N_CURRENT_SPLINE):
         bounds=(problem.x0 - MAX_PARAMETER_CHANGE * step,
                 problem.x0 + MAX_PARAMETER_CHANGE * step),
         max_nfev=max_nfev, ftol=1e-6, xtol=1e-10, verbose=2, callback=monitor)
+    print(f"Mode {max_mode}: optimization stage complete", flush=True)
     costs += [0.5 * float(np.sum(problem.residual(problem.x0) ** 2)), float(result.cost)]
     inp = problem.input_from_x(result.x)
     equilibrium = problem.equilibrium_from_x(result.x)
@@ -237,8 +244,10 @@ optimize_seconds = time.perf_counter() - clock
 # on a finer radial grid to a tighter tolerance and quote that.
 final_input = replace(inp, ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
+print(f"VMEX verification: compiling and solving at {FINAL_NS} radial surfaces", flush=True)
 final_equilibrium = opt.solve_equilibrium(final_input, initial_state=equilibrium.solution,
     verbose=True, raise_on_max_iterations=True)
+print("VMEX verification: solve complete", flush=True)
 
 ### Print, plot and save ######################################################
 
@@ -256,6 +265,7 @@ figure, (left, right) = plt.subplots(1, 2, figsize=(10.5, 3.8), constrained_layo
 dkx_label = "DKX (PAS)" if COLLISION_OPERATOR == 1 else "DKX"
 for eq, style, label in ((seed_equilibrium, ":", "seed"), (final_equilibrium, "-", "final")):
     s, j_vmex, j_redl = (np.asarray(v) for v in bootstrap.current_profiles(eq))
+    print(f"DKX {label} profile: implicit solve with auto routing at surfaces {KINETIC_SURFACES}", flush=True)
     s_k, _, j_dkx = (np.asarray(v) for v in kinetic.current_profiles(eq.state, eq.runtime))
     j_vmex, j_redl, j_dkx = j_vmex / 1e6, j_redl / 1e6, j_dkx / 1e6
     left.plot(s, j_vmex, "k" + style, label=f"VMEX, {label}")

@@ -4,16 +4,16 @@ This module consolidates every grid/quadrature/differentiation primitive that a
 dkx solve needs, mirroring the grid-construction part of the Fortran v3
 code base:
 
-* ``createGrids.F90`` — overall grid assembly, ``Nxi_for_x`` ramps, and the
+* ``createGrids.F90`` - overall grid assembly, ``Nxi_for_x`` ramps, and the
   Rosenbluth-potential grid sizing.
-* ``uniformDiffMatrices.F90`` — uniform periodic grids and finite-difference /
+* ``uniformDiffMatrices.F90`` - uniform periodic grids and finite-difference /
   spectral-collocation differentiation matrices for theta and zeta.
-* ``xGrid.F90`` — Gaussian quadrature nodes/weights for the weight
+* ``xGrid.F90`` - Gaussian quadrature nodes/weights for the weight
   ``exp(-x^2) * x^k`` on ``[0, inf)`` (Stieltjes procedure + Golub-Welsch),
   i.e. the speed grid of Landreman & Ernst, J. Comput. Phys. 243, 130 (2013).
-* ``polynomialDiffMatrices.F90`` — collocation differentiation matrices on the
+* ``polynomialDiffMatrices.F90`` - collocation differentiation matrices on the
   (nonuniform) speed grid.
-* ``polynomialInterpolationMatrix.F90`` — barycentric interpolation between
+* ``polynomialInterpolationMatrix.F90`` - barycentric interpolation between
   species-specific speed grids.
 
 The pitch (xi) coordinate is discretized with a Legendre-polynomial modal

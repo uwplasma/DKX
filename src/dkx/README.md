@@ -28,7 +28,7 @@ one-level packages exist: `validation/` and `workflows/`.
 | `solve_common.py` | `SolveResult`, `AdjointDiagnostics`, residual guards and the restart budget shared by every route. |
 | `structured_direct.py` | The structured direct route's applicability tests and memory model, and the speed-coupled block elimination along the Legendre index for Fokker–Planck and Sugama decks; re-exported by `solve.py`. |
 | `assembly.py` | The bordered operator as a sparse matrix, recovered from products with it rather than one column at a time. The couplings are known (angular stencil and `|l' - l| <= 2` at one speed; every species and speed at one angular point), so one product carries a whole group of columns that share no row: 8,800 products for 633,600 unknowns. The truncated `Nxi_for_x` rows are pinned as the solver pins them, the dense border is probed separately, and the result is checked against the operator before it is returned. |
-| `coarse_precond.py` | The coarse preconditioner of the recycled Krylov route: the SFINCS-simplified operator, the three pins its chain is singular without (diagonal floor, `Nxi_for_x` identity rows, rank-one `l = 0` pin), and the routing between its three storage policies by measured size — dense bands, reusable Schur-LU-only factors, or one-shot checkpointed elimination. `sparse_precond.py` is a drop-in alternative to it and imports its pins. |
+| `coarse_precond.py` | The coarse preconditioner of the recycled Krylov route: the SFINCS-simplified operator, the three pins its chain is singular without (diagonal floor, `Nxi_for_x` identity rows, rank-one `l = 0` pin), and the routing between its three storage policies by measured size - dense bands, reusable Schur-LU-only factors, or one-shot checkpointed elimination. `sparse_precond.py` is a drop-in alternative to it and imports its pins. |
 | `sparse_precond.py` | The same SFINCS-simplified operator as `coarse_precond.py`, inverted *exactly* but in a fill-reducing elimination order rather than by eliminating the Legendre index first (which fills the angular blocks in). CSR assembly from the `legendre_blocks` coefficients, host SuperLU, `jax.pure_callback` application, and a Sherman-Morrison correction that keeps the dense `l = 0` null-space pin out of the sparsity pattern. Selected by `solve(preconditioner="sparse")`; refuses traced operator leaves. |
 | `moments.py` | Velocity-space moments, flux families, transport matrices, NTV, classical transport, keyed by sfincsOutput.h5 names. |
 | `inputs.py`, `console.py` | Typed namelist with Fortran-cited defaults/validation; byte-parity Fortran stdout blocks. |
@@ -63,7 +63,7 @@ errors raised by `inputs.load_sfincs_input`. There is no legacy fallback.
 | `_version.py` | Single source of truth for the package and release version. |
 | `ambipolar.py` | Scanplot-compatible ambipolar post-processing (`solve_ambipolar_from_scan_dir`, `radial_current_from_output`) over precomputed scan directories; in-process ambipolar solves live in `er.py`. |
 | `auto_grid.py` | Automatic `[resolution]` for `auto = true`: reads the Boozer spectrum of `\|B\|` (dominant helicity, connection length, mode content) and the collisionality of every species, and returns the rung of a ladder of joint grids that the measured references ask for (`field_shapes`, `choose_grid`). |
-| `batch.py` | First-class batched-solve API over the two canonical batch axes — an `E_r` scan on one geometry (`batched_er_scan`) and a batch of flux surfaces sharing discretization (`batched_surface_scan`) — via `jax.vmap` over the varying `KineticOperator` leaves (`batched_solve`). Reuses `solve.py`/the operator read-only, stays differentiable and jit-safe, and auto-chunks with `jax.lax.map` to a memory-budgeted batch size from the structured direct footprint model (`solve.tier1_peak_memory_bytes`) and the device/host memory. |
+| `batch.py` | Batched-solve API for two axes, an `E_r` scan on one geometry (`batched_er_scan`) and a batch of flux surfaces sharing discretization (`batched_surface_scan`), via `jax.vmap` over the varying `KineticOperator` leaves (`batched_solve`). Reuses `solve.py`/the operator read-only, stays differentiable and jit-safe, and auto-chunks with `jax.lax.map` to a memory-budgeted batch size from the structured direct footprint model (`solve.tier1_peak_memory_bytes`) and the device/host memory. |
 | `sensitivity.py` | JVP/VJP, adjoint, and implicit differentiation helpers. |
 | `plotting.py` | Output plotting used by the CLI and examples. |
 | `representative.py` | The `dkx wout_*.nc` representative run and the `dkx --plot` publication panels, for DKX and Fortran SFINCS output alike; the figure panels are in `representative_plots.py`. |
@@ -97,7 +97,7 @@ routes and the flat root modules own the entire supported surface.
   remaining domain packages hold validation and workflow orchestration only.
 - Keep package depth shallow: one folder below `dkx/`, no nested
   packages.
-- Stable file names describe physics or numerics — no version suffixes or
+- Stable file names describe physics or numerics - no version suffixes or
   experiment names.
 - No env-var-only solver routes in stable code; opt-in switches are namelist
   or API arguments with documented semantics.

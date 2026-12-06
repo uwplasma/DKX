@@ -223,7 +223,7 @@ def solve_phi1(
         gmres_max_restarts: inner outer-cycle cap.
         warm_start: thread the GCROT recycle pair across Newton iterations.
         line_search: on a Newton step that does not reduce the residual, back
-            off the step (halving) until it does -- robustness for the strongly
+            off the step (halving) until it does. This helps with strongly
             nonlinear early iterations.
         solve_method: :func:`dkx.solve.solve` method for the inner solve
             (``"gmres"``).

@@ -18,6 +18,7 @@ Runtime:          about 68 s on a loaded 36-core CPU node, compilation included.
 
 # 1. Imports
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -52,9 +53,13 @@ inp = vj.VmecInput.from_file(INPUT)
 rbc, zbs = inp.rbc.copy(), inp.zbs.copy()  # VmecInput is frozen: copy before shaping the boundary
 rbc[inp.ntor - 1, 1], zbs[inp.ntor - 1, 1] = -PERTURBATION, PERTURBATION  # the (m, n) = (1, -1) harmonic
 inp = replace(inp, rbc=rbc, zbs=zbs, ns_array=np.array([NS]), ftol_array=np.array([FTOL]))
+print("VMEX equilibrium: compiling and solving", flush=True)
 equilibrium = vj.solve_multigrid(inp, verbose=False)
+print("VMEX equilibrium: solve complete", flush=True)
 wout = vj.write_wout(OUT / "wout_vmex.nc", vj.wout_from_result(inp, equilibrium))
-result = dkx.run(dkx.Case.from_mapping(CASE))
+print("DKX VMEX geometry: preparing the first solve (includes compilation)", flush=True)
+result = dkx.run(dkx.Case.from_mapping(CASE), emit=partial(print, flush=True))
+print("DKX VMEX geometry: solve complete", flush=True)
 
 # 4. Plot, save and print
 print(f"\nsaved {wout}\nsaved {result.save(OUT / 'result.nc')}\nsaved {result.plot(OUT / 'result.png')}")

@@ -818,9 +818,9 @@ def tier1_available(op: KineticOperator) -> tuple[bool, str]:
     (``constraintScheme`` 0 or 2 without ``point_at_x0``).  Non-uniform
     ``Nxi_for_x`` (the production speed-dependent Legendre ramp) is accepted:
     every (species, x) subsystem is closed, so the truncated structured direct
-    kernel solves it with its own ``n_blocks = Nxi_for_x[ix]`` — exactly the
-    packed Fortran system.  Only the full-band factorization
-    (:func:`build_tier1_solver`) additionally requires uniform ``Nxi_for_x``;
+    kernel solves it with its own ``n_blocks = Nxi_for_x[ix]``, as in the
+    packed Fortran system. The full-band factorization
+    (:func:`build_tier1_solver`) requires uniform ``Nxi_for_x`` across speeds, so
     ramped decks always route through the truncated kernel.
     """
     try:
@@ -900,7 +900,7 @@ def tier1_peak_memory_bytes(op: KineticOperator) -> float:
     ``BlockTridiagFactors`` store the per-block LU factors plus the two
     off-diagonal bands (~2x the band storage), and the vmapped sweep holds a
     few block temporaries live, so the peak is estimated at ``2.5x`` the band
-    storage — the multiplier used by the validated HSX benchmark.
+    storage - the multiplier used by the validated HSX benchmark.
     """
     return 2.5 * tier1_full_band_bytes(op)
 
@@ -921,20 +921,20 @@ def tier1_truncated_peak_memory_bytes(
 
     * the compact coefficient set (:func:`_truncated_coefficients`): the two
       angular derivative matrices, the ExB matrix, the kron assembly
-      temporaries, and the per-species streaming matrices —
-      ``(5 + n_species) * m^2`` entries;
+      temporaries, and the per-species streaming matrices
+      (``(5 + n_species) * m^2`` entries);
     * the per-subsystem broadcast of the streaming matrix
-      (``jnp.repeat`` to the ``B`` axis) — ``B * m^2`` entries;
+      (``jnp.repeat`` to the ``B`` axis) - ``B * m^2`` entries;
     * ``w`` concurrent ``solvax.direct.block_thomas_truncated_fn`` sweeps
       (the batched ``jax.lax.map(..., batch_size=w)`` elimination in
       :func:`_solve_tier1_truncated`): per subsystem the LU carry, the
       assembled ``(L, D, U)`` block triple, elimination temporaries, and the
-      stacked ``keep`` head factors — ``w * (2 * keep + 8) * m^2`` entries
+      stacked ``keep`` head factors - ``w * (2 * keep + 8) * m^2`` entries
       (``jax.lax.map`` with ``batch_size=w`` scans over vmapped chunks, so one
       chunk of ``w`` sweeps is live at a time; ``w = 1`` is the fully serial
       sweep);
     * the state buffers (zero-padded full-shape solution, its RHS reshape,
-      and the assembly/concat copies) — ``4 * total_size`` entries.
+      and the assembly/concat copies) - ``4 * total_size`` entries.
 
     ``subsystem_batch="auto"`` models the width the solve itself resolves
     (:func:`_resolve_subsystem_batch`: width 1 on the CPU backend, the
@@ -972,7 +972,7 @@ def tier1_truncated_subsystem_width(
     The memory-aware chooser behind ``subsystem_batch="auto"`` on accelerator
     backends: the widest ``w in [1, B]`` (``B = n_species * n_x``) such that
     :func:`tier1_truncated_peak_memory_bytes` with ``subsystem_batch=w`` stays
-    within :func:`dkx.batch.resolve_memory_budget_bytes` — an explicit
+    within :func:`dkx.batch.resolve_memory_budget_bytes` - an explicit
     ``memory_budget_gb``, else a fraction of the device/host memory.  Width 1
     reproduces the fully serial per-subsystem elimination, so a tight budget
     degrades gracefully to the minimum-memory behavior.
@@ -997,15 +997,15 @@ def _resolve_subsystem_batch(
 
     ``"auto"`` is backend-aware:
 
-    * CPU backend — width 1, the fully serial sweep.  Measured on the
+    * CPU backend - width 1, the fully serial sweep.  Measured on the
       10-core M4 profiling host (336,610-DOF hsx_pas_dkes_mid warm solves,
       8 threads): every width > 1 is neutral-to-slower than width 1 (ramped
       deck 10.3 s at width 1 vs 11.4 s grouped width 2; uniform-Nxi variant
       16.6 s at width 1 vs 20.5 s at width 10), because XLA:CPU executes the
       batch axis of the LAPACK factor/solve custom calls serially per
-      element with extra cache pressure — the batched sweep adds memory,
+      element with extra cache pressure - the batched sweep adds memory,
       not CPU parallelism.
-    * accelerator backends — the widest width whose modeled footprint fits
+    * accelerator backends - the widest width whose modeled footprint fits
       the memory budget (:func:`tier1_truncated_subsystem_width`); batched
       scans raise device occupancy there, and the budget clamp bounds the
       working set.
@@ -1062,7 +1062,7 @@ def _rhs_confined_to_lowest_blocks(
     jit/grad); callers then fall back to the structural ``rhs_mode`` guarantee.
     The truncated kernel computes exactly the lowest ``keep`` Legendre blocks
     and zero-pads the rest, so it is exact iff both the drive and the requested
-    output moments live on ``l < keep`` — true for the RHSMode 1/2/3 transport
+    output moments live on ``l < keep`` - true for the RHSMode 1/2/3 transport
     drives (``l <= 2``) and their output moments (``l <= 3``).
     """
     if _is_traced(rhs2d):

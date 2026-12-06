@@ -48,7 +48,7 @@ from dkx.structured_direct import (  # noqa: E402
 )
 
 # =============================================================================
-# Sparse direct — host fallback and independent cross-check
+# Sparse direct - host fallback and independent cross-check
 # =============================================================================
 
 

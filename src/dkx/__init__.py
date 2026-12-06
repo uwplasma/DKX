@@ -55,7 +55,7 @@ from .config import (  # noqa: E402
 )
 from .result import RESULT_SCHEMA_VERSION, Result  # noqa: E402
 
-# Heavy flagship entry points (they import the JAX solve stack) are exported
+# Entry points that import the JAX solver are exported
 # lazily via PEP 562 module __getattr__ so `import dkx` stays cheap.
 _LAZY_EXPORTS = {
     "plot": ("dkx.plotting", "plot"),

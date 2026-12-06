@@ -12,20 +12,20 @@ inline electric-drift vE/vE0 flux block of the Phi1 path), and
 
 Fortran correspondence (paths relative to ``sfincs/fortran/version3``):
 
-- ``diagnostics.F90`` — all f1 velocity moments: density/pressure
+- ``diagnostics.F90`` - all f1 velocity moments: density/pressure
   perturbations, parallel flows, FSABFlow, particle/heat/momentum fluxes for
   the vm (magnetic-drift) and vE (ExB) families, NTV, sources, and the
   ``transportMatrix`` assembly for RHSMode 2/3.  See also the SFINCS technical
   documentation, "Moments of the distribution function" and "Transport
   matrix" sections.
-- ``classicalTransport.F90:calculateClassicalFlux`` — classical fluxes.
-- ``geometry.F90:computeBIntegrals`` — VPrimeHat, FSABHat2, B0OverBBar and
+- ``classicalTransport.F90:calculateClassicalFlux`` - classical fluxes.
+- ``geometry.F90:computeBIntegrals`` - VPrimeHat, FSABHat2, B0OverBBar and
   the NTV kernel ingredients (uHat).
-- ``radialCoordinates.F90`` — the psiHat/psiN/rHat/rN flux variants (via
+- ``radialCoordinates.F90`` - the psiHat/psiN/rHat/rN flux variants (via
   :class:`dkx.constants.RadialCoordinates`).
 
 Units and normalizations (plan section 2.5): every quantity is the
-dimensionless v3 "Hat" quantity — fluxes are normalized to
+dimensionless v3 "Hat" quantity - fluxes are normalized to
 ``nBar*vBar*RBar^2`` projected on the ``psiHat`` gradient, flows to
 ``nBar*vBar``, ``Delta = mBar*vBar/(e*BBar*RBar)`` and ``alpha = e*phiBar/TBar``
 enter exactly as in ``diagnostics.F90``.  All functions here are pure,
@@ -488,7 +488,7 @@ def legendre_tail_relative_l2_upper_bound_batch(
     ratio = jnp.where(known_total > 0.0, jnp.sqrt(numerator / known_total), 0.0)
     return jnp.transpose(ratio, (0, 2, 1))
 
-# ---- vm (magnetic-drift) flux moments — the RHSMode=2/3 diagnostics subset ----
+# ---- vm (magnetic-drift) flux moments - the RHSMode=2/3 diagnostics subset ----
 
 class VmFluxMoments(NamedTuple):
     """Magnetic-drift flux moments of one solved state (diagnostics.F90 subset).
@@ -741,7 +741,7 @@ def rhsmode1_moments(
     variants (OverB0, OverRootFSAB2), bootstrap current FSABjHat family, and
     the vm/vm0 particle/heat/momentum flux families in the psiHat coordinate.
     Keys use the ``sfincsOutput.h5`` variable names (the io/ name-map contract);
-    vE and NTV fields are zero placeholders here — see
+    vE and NTV fields are zero placeholders here - see
     :func:`electric_drift_flux_moments` and :func:`ntv_moments` for the Phi1
     and NTV families.
 
@@ -939,7 +939,7 @@ def rhsmode1_moments(
     out["NTV"] = jnp.zeros((layout.n_species,), dtype=jnp.float64)
     return out
 
-# ---- vE (ExB-drift) flux moments — Phi1 runs (diagnostics.F90 vE family) ----
+# ---- vE (ExB-drift) flux moments - Phi1 runs (diagnostics.F90 vE family) ----
 
 class ElectricDriftFluxMoments(NamedTuple):
     """vE/vE0 flux moments of one Phi1 iterate (diagnostics.F90 ExB family)."""
@@ -1079,7 +1079,7 @@ def ntv_moments(
 
     Returns ``(NTVBeforeSurfaceIntegral (S,T,Z), NTV (S,))``.  Pass the kernel
     from :func:`ntv_kernel`; for geometries without uHat (VMEC scheme 5) v3
-    writes NTV = 0 — do so by passing a zero kernel or skipping the call.
+    writes NTV = 0 - do so by passing a zero kernel or skipping the call.
     """
     weights_2d = surface.theta_weights[:, None] * surface.zeta_weights[None, :]
     vp = jnp.sum(weights_2d / surface.d_hat)

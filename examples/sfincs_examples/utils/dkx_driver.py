@@ -4,26 +4,26 @@
 
 This module is the shared execution backend for the utils scripts. It defaults
 to reading ``input.namelist`` in the current directory and writing a local
-``sfincsOutput.h5``. Use ``--input`` and ``--out`` to target other paths, or
+``sfincsOutput.h5``. Edit the settings below to target other paths, or
 import ``run_dkx`` from Python to embed it in custom workflows.
 """
 
 from __future__ import annotations
 
-import argparse
-import sys
+from functools import partial
 import time
 from pathlib import Path
 from typing import Optional
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+from dkx.api import write_output
+from dkx.io import localize_equilibrium_file_in_place, _resolve_equilibrium_file_from_namelist
+from dkx.input_compat import effective_equilibrium_file
+from dkx.namelist import read_sfincs_input
 
-from dkx.api import write_output  # noqa: E402
-from dkx.io import localize_equilibrium_file_in_place, _resolve_equilibrium_file_from_namelist  # noqa: E402
-from dkx.input_compat import effective_equilibrium_file  # noqa: E402
-from dkx.namelist import read_sfincs_input  # noqa: E402
+INPUT = Path("input.namelist")
+OUTPUT = Path("sfincsOutput.h5")
+OVERWRITE = True
+VERBOSE = True
 
 
 def output_is_complete(path: Path) -> bool:
@@ -155,7 +155,7 @@ def run_dkx(
         input_namelist,
         output_path,
         overwrite=overwrite,
-        emit=print if verbose else None,
+        emit=partial(print, flush=True) if verbose else None,
     )
     if not output_is_complete(Path(out)):
         raise RuntimeError(f"Incomplete or unsuccessful scan output: {out}")
@@ -173,62 +173,5 @@ def run_dkx(
     return out
 
 
-def _parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        prog="dkx_driver",
-        description="Run dkx to write a SFINCS-style sfincsOutput.h5.",
-    )
-    parser.add_argument("--input", default="input.namelist", help="Path to input.namelist.")
-    parser.add_argument("--out", default="sfincsOutput.h5", help="Output sfincsOutput.h5 path.")
-    parser.add_argument(
-        "--transport",
-        action="store_true",
-        help="Force transport-matrix solve (RHSMode=2/3).",
-    )
-    parser.add_argument(
-        "--solution",
-        action="store_true",
-        help="Force RHSMode=1 solve and diagnostics.",
-    )
-    parser.add_argument(
-        "--no-overwrite",
-        action="store_true",
-        help="Do not overwrite existing output file.",
-    )
-    parser.add_argument(
-        "--quiet",
-        action="store_true",
-        help="Suppress verbose sfincs-style logging.",
-    )
-    parser.add_argument(
-        "--differentiable",
-        action="store_true",
-        help=(
-            "Use the implicit/differentiable linear-solve path. The default utility "
-            "path is explicit and performance-oriented for scans and parity runs."
-        ),
-    )
-    return parser.parse_args()
-
-
-def main() -> None:
-    args = _parse_args()
-    input_path = Path(args.input)
-    output_path = Path(args.out)
-
-    compute_transport = True if args.transport else None
-    compute_solution = True if args.solution else None
-
-    run_dkx(
-        input_namelist=input_path,
-        output_path=output_path,
-        compute_transport_matrix=compute_transport,
-        compute_solution=compute_solution,
-        overwrite=not args.no_overwrite,
-        verbose=not args.quiet,
-        differentiable=bool(args.differentiable),
-    )
-
-
 if __name__ == "__main__":
-    main()
+    run_dkx(input_namelist=INPUT, output_path=OUTPUT, overwrite=OVERWRITE, verbose=VERBOSE)

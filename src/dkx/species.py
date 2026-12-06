@@ -9,14 +9,14 @@ at the v2 purge.
 
 Fortran correspondence (paths relative to ``sfincs/fortran/version3``):
 
-- ``globalVariables.F90`` lines 89-98 — ``Zs``, ``mHats``, ``nHats``, ``THats``,
+- ``globalVariables.F90`` lines 89-98 - ``Zs``, ``mHats``, ``nHats``, ``THats``,
   the gradient arrays in all four radial coordinates, and the adiabatic-species
   parameters ``adiabaticZ/MHat/NHat/THat`` + ``withAdiabatic``.
-- ``readInput.F90`` lines 124-135 — single-species defaults
+- ``readInput.F90`` lines 124-135 - single-species defaults
   ``Zs(1)=mHats(1)=nHats(1)=THats(1)=1`` and zero gradients.
-- ``radialCoordinates.F90`` lines 167-238 — selection of the input gradient
+- ``radialCoordinates.F90`` lines 167-238 - selection of the input gradient
   coordinate and conversion of ``dnHatd*``/``dTHatd*`` to/from ``d/dpsiHat``.
-- ``populateMatrix.F90`` (collisionOperator=1, no-Phi1 branch) — the deflection
+- ``populateMatrix.F90`` (collisionOperator=1, no-Phi1 branch) - the deflection
   frequency ``nuDHat`` reproduced by :meth:`SpeciesSet.nu_d_hat`.
 
 Normalization: ``THat = T/TBar``, ``nHat = n/nBar``, ``mHat = m/mBar``, ``Z`` in
@@ -118,7 +118,7 @@ class SpeciesSet:
         xb = x[None, None, :] * species_factor[:, :, None]  # (S,S,X)
         psi = _chandrasekhar(xb)
         term = erf(xb) - psi  # (S,S,X)
-        x3 = x * x * x  # (X,) — Fortran divides by the base grid x^3, not xb^3.
+        x3 = x * x * x  # (X,) - Fortran divides by the base grid x^3, not xb^3.
         x3 = jnp.where(x3 == 0, jnp.asarray(jnp.inf, dtype=jnp.float64), x3)
         term = term / x3[None, None, :]
         prefac = (3.0 * jnp.asarray(SQRT_PI_V3, dtype=jnp.float64) / 4.0) / t32m  # (S,)

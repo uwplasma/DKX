@@ -57,7 +57,7 @@ _MAGNETIC_DRIFT_SCHEME_MAP = {
 #: offset set that
 #:
 #: * lies in a window of width ``N + 1`` containing 0 (two grid cells wider than
-#:   the compact ``N``-point stencil — the "widening"),
+#:   the compact ``N``-point stencil - the "widening"),
 #: * is dissipative for a positive wind, i.e. the Fourier symbol
 #:   ``chat(k) = sum_j c_j exp(i k o_j)`` satisfies ``Re chat(k) >= 0`` for all
 #:   ``k`` in ``[-pi, pi]`` with strict positivity away from ``k = 0``, and

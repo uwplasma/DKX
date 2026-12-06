@@ -23,7 +23,7 @@ vanish at the global maximum of ``B``,
 and ``< . >`` is the flux-surface average.  Everything is expressed in
 SFINCS "Hat" units with the flux label ``psiHat`` (so no ``dr/dpsi``
 factors), and the magnetic differential equations are solved spectrally on a
-Fourier-upsampled ``(theta, zeta)`` grid — only geometry arrays are needed.
+Fourier-upsampled ``(theta, zeta)`` grid - only geometry arrays are needed.
 
 For an axisymmetric field the expression collapses analytically to
 

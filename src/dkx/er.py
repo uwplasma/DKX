@@ -17,17 +17,17 @@ Numerical-Recipes ``zbrent`` update using ``Er_search_tolerance_f``.
 
 Public entry points:
 
-- :func:`radial_current` — one canonical solve at a given ``E_r`` returning
+- :func:`radial_current` - one canonical solve at a given ``E_r`` returning
   ``(J_r, per-species Gamma, ErSolveState)``.  ``x0``/``recycle`` thread warm
   starts and GCROT recycling across ``E_r`` evaluations (recycled Krylov).  When
   called on a base :class:`~dkx.drift_kinetic.KineticOperator` (or an
   :class:`ErProblem`) it is a differentiable function of ``E_r`` and of the
   operator's parameters.
-- :func:`find_ambipolar_er` — the Fortran-parity Brent root solve with bracket
+- :func:`find_ambipolar_er` - the Fortran-parity Brent root solve with bracket
   expansion, per-species fluxes, an iteration history,
   ion / electron / unstable classification from the outward-current slope, and
   a structured result instead of an exception when a field cannot be solved.
-- :func:`ambipolar_er` — the *differentiable* ambipolar ``E_r``: the root
+- :func:`ambipolar_er` - the *differentiable* ambipolar ``E_r``: the root
   condition is wrapped with :func:`solvax.implicit.root_solve` so ``jax.grad``
   flows through ``E_r`` via the implicit function theorem
   ``dEr/dp = -(dJr/dEr)^{-1} dJr/dp``, with both Jacobians taken from autodiff
@@ -172,7 +172,7 @@ class ErSolveState:
     """Warm-start payload threaded across ``E_r`` evaluations.
 
     Attributes:
-        x: the solved state, shape ``(total_size, 1)`` — a recycled Krylov warm
+        x: the solved state, shape ``(total_size, 1)`` - a recycled Krylov warm
             start (``x0``) for the next nearby ``E_r``.
         recycle: the GCROT recycle pair from the previous Krylov solve, or
             ``None`` (structured direct solves do not recycle).
@@ -284,8 +284,8 @@ def operator_at_er(op_base: KineticOperator, er, *, dphi_per_er) -> KineticOpera
 
     Overrides both the RHS-drive value ``dphi_hat_dpsi_hat`` and the kinetic
     ExB/Er value ``dphi_hat_dpsi_hat_kinetic`` to ``dphi_per_er * E_r`` (the
-    ``ambipolarSolver.F90`` ``updateEr`` relation) while keeping every other
-    leaf — geometry, collisions, speed grid — and the static term flags fixed.
+    ``ambipolarSolver.F90`` ``updateEr`` relation) while keeping geometry,
+    collisions, the speed grid, and the static term flags fixed.
     Because the ExB, Er-xiDot and Er-xDot terms are *linear* in
     ``dphi_hat_dpsi_hat_kinetic``, this reproduces a fresh
     ``kinetic_operator_from_namelist`` build at ``E_r`` exactly (the base must
@@ -317,7 +317,7 @@ def prepare(
     Er term flags are active; the ``E_r`` -> ``dPhiHatdpsiHat`` factor is read
     back from that operator (``dphi_hat_dpsi_hat_kinetic`` at the reference).
     Requires a deck whose electric field is the ``inputRadialCoordinate=4``
-    (Er) knob — the only mode ``ambipolarSolver.F90`` drives.
+    (Er) knob - the only mode ``ambipolarSolver.F90`` drives.
     """
     typed = _as_input(inp)
     if typed.general.rhs_mode != 1:
@@ -413,7 +413,7 @@ def radial_current(
     """Radial current ``J_r`` and per-species fluxes at one ``E_r``.
 
     Builds the canonical operator at ``E_r`` (overriding ``dPhiHatdpsiHat`` from
-    ``E_r`` through the ``ambipolarSolver.F90`` ``updateEr`` conversion — the
+    ``E_r`` through the ``ambipolarSolver.F90`` ``updateEr`` conversion - the
     same value :func:`dkx.run.run_profile` sets), solves the single-RHS
     system with :func:`dkx.solve.solve`, and forms
 
@@ -434,7 +434,7 @@ def radial_current(
             ``jax.grad`` flows through ``J_r`` (used by :func:`ambipolar_er`).
 
     Returns:
-        ``(J_r, per_species_flux, ErSolveState)`` — ``J_r`` a scalar JAX array,
+        ``(J_r, per_species_flux, ErSolveState)`` - ``J_r`` a scalar JAX array,
         ``per_species_flux`` shape ``(n_species,)``, and the warm-start state to
         thread into the next call. Both paths retain the complete Legendre
         state, including when a memory-bounded structured route is selected.
@@ -914,7 +914,7 @@ def ambipolar_er(
 
         dEr/dp = -(dJr/dEr)^{-1} dJr/dp,
 
-    with ``dJr/dEr`` and ``dJr/dp`` from autodiff of :func:`radial_current` — no
+    with ``dJr/dEr`` and ``dJr/dp`` from autodiff of :func:`radial_current` - no
     finite differences. When several roots exist this
     differentiates the one selected by ``er0`` (seed it near the desired root,
     e.g. with :func:`find_ambipolar_er`).

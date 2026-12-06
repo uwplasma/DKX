@@ -29,7 +29,7 @@
    "second_push_result": "QI/device-QI material is preserved outside the stable core; stable release claims no longer depend on hard-seed artifacts that are not shipped.",
    "status": "deferred",
    "target_percent": 100,
-   "title": "Production-resolution QI CPU/GPU robustness"
+   "title": "QI checks at production resolution on CPU and GPU"
   },
   {
    "before_percent": 53,
@@ -168,20 +168,20 @@
    "current_percent": 89,
    "evidence": [
     {
-     "claim": "Performance documentation records keep/reject gates for optional JAX-ecosystem solver candidates.",
+     "claim": "The performance documentation gives criteria for evaluating optional JAX solvers.",
      "path": "docs/benchmarks/performance.md"
     },
     {
-     "claim": "Solver path policy is isolated enough to host future library experiments behind measured residual, runtime, and memory gates.",
+     "claim": "Solver routing can test candidate libraries against measured residual, runtime, and memory limits.",
      "path": "src/dkx/solve.py"
     },
     {
-     "claim": "Research-lane documentation keeps optional solver-library evaluations outside stable dependencies until admitted.",
+     "claim": "The validation matrix lists experimental solvers that need review before becoming dependencies.",
      "path": "docs/benchmarks/validation_matrix.md"
     }
    ],
    "gates": [
-    "No new JAX ecosystem dependency is promoted unless it reduces runtime or memory on a documented case.",
+    "A new JAX solver dependency must reduce runtime or memory on a documented case.",
     "Any replacement solver must preserve autodiff semantics or explicitly remain in the non-differentiable CLI lane.",
     "Hard-coded branch thresholds should move to measured policy gates when evidence exists."
    ],
@@ -191,10 +191,10 @@
     "Resolve real-SFINCS residual/status blockers before any solver promotion."
    ],
    "second_push_delta_percent": 39,
-   "second_push_result": "Optional JAX ecosystem solver evaluations remain claim-scoped and are not stable runtime dependencies.",
+   "second_push_result": "The optional JAX solvers remain experimental.",
    "status": "evidence_ready",
    "target_percent": 89,
-   "title": "JAX ecosystem solver/preconditioner evaluation"
+   "title": "JAX solver and preconditioner evaluation"
   },
   {
    "before_percent": 78,
@@ -235,5 +235,5 @@
  "purpose": "Compact research/performance lane tracker for the stable core. Percentages are engineering readiness estimates backed by checked-in evidence, not physics claims by themselves.",
  "requested_second_push_delta_percent": 15,
  "schema_version": 1,
- "second_push_assessment": "Stable evidence is now compact and branch-scoped: QI/device-QI campaign artifacts are preserved outside the stable core, PAS/parallel/refactor/VMEC/JAX-ecosystem/benchmark lanes keep small checked evidence, and all future promotion claims must pass strict release gates before returning to README/docs."
+ "second_push_assessment": "QI and device-QI campaign artifacts remain on research branches. The release records checks for PAS, parallel runs, refactoring, VMEC, JAX solvers, and benchmarks. Future claims must pass the release criteria before they enter the README or documentation."
 }

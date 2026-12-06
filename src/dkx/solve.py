@@ -5,18 +5,16 @@ right-hand sides, select a supported route and verify its original equations.
 
 The three routes are named as a case file's ``[solver] method`` names them:
 ``structured_direct``, ``recycled_krylov``, ``sparse_direct_referee``.  Code
-identifiers in this module still spell them with the retired tier numbering —
-``tier1`` names belong to the structured direct route, ``tier2`` to recycled
-Krylov, ``tier3`` to sparse direct — while the prose uses the route names.
+identifiers in this module retain the former numbering. ``tier1`` refers to
+structured direct, ``tier2`` to recycled Krylov, and ``tier3`` to sparse direct.
 
 Structured direct (``solvax.direct`` block Thomas over Legendre modes)
     Available when :meth:`KineticOperator.to_block_tridiagonal` succeeds (the
     DKES-trajectory / pitch-angle-scattering family: streaming+mirror couple
     L±1, ExB and PAS are diagonal in L, no Er xDot/xiDot L±2 terms, no
     Fokker-Planck (species,x) coupling).  For that family the (species, x)
-    axes are mutually uncoupled in the f-block and — for ``constraintScheme=2``
-    — the bordered source/constraint machinery is diagonal over (species, x)
-    too, so the full system splits into ``n_species * n_x`` independent
+    axes are independent in the f-block. With ``constraintScheme=2``, the
+    bordered source and constraint rows are diagonal over (species, x), so the full system splits into ``n_species * n_x`` independent
     block-tridiagonal systems of ``n_xi`` dense (Ntheta*Nzeta) blocks with a
     rank-one border each.  The border is absorbed exactly with the rank-one
     trick ``A~ = A + gamma B C`` (algebraically exact for any ``gamma != 0``,
@@ -29,7 +27,7 @@ Structured direct (``solvax.direct`` block Thomas over Legendre modes)
     (species, x) pair, taken by ``auto`` when it fits the memory budget and
     its flop cap.
 
-Recycled Krylov — preconditioned, with subspace recycling (``solvax.krylov.gcrot``)
+Recycled Krylov - preconditioned, with subspace recycling (``solvax.krylov.gcrot``)
     Matrix-free FGMRES+recycling on :meth:`KineticOperator.apply`,
     right-preconditioned by an exact structured direct solve of the
     SFINCS-simplified coarse operator (the Fortran ``preconditionerOptions``
@@ -44,7 +42,7 @@ Recycled Krylov — preconditioned, with subspace recycling (``solvax.krylov.gcr
     preconditioner itself, its pins and the routing between its three storage
     policies live in :mod:`dkx.coarse_precond`.
 
-Sparse direct — host fallback and cross-check (``solvax.native.SpluFactorization``)
+Sparse direct - host fallback and cross-check (``solvax.native.SpluFactorization``)
     Assembles the operator into CSR and factors it on the host; small operators
     may instead use column sampling, limited by ``max_dense_size``. SuperLU remains
     the default; the optional MUMPS adapter is an explicit experimental choice.
@@ -192,8 +190,8 @@ def _auto_route_structural(
     The RHS-free twin of :func:`_auto_route`, for callers that must predict the
     route without a right-hand side (the memory model behind
     :func:`auto_solve_peak_memory_bytes` and the batched-scan chunk sizing in
-    :mod:`dkx.batch`).  The one RHS-dependent check —
-    :func:`_rhs_confined_to_lowest_blocks` — is replaced by the structural
+    :mod:`dkx.batch`).  The one RHS-dependent check -
+    :func:`_rhs_confined_to_lowest_blocks` - is replaced by the structural
     RHSMode 1/2/3 guarantee (drives on ``l <= 2``, moments on ``l <= 3``), exactly
     the fallback :func:`_auto_route` itself uses when the RHS is traced.  Any
     change to the routing conditions must be applied to both functions.
@@ -223,7 +221,7 @@ def auto_solve_peak_memory_bytes(
     Follows the auto-router's own decision (:func:`_auto_route_structural`) so
     the estimate models the kernel that actually executes: a solve that routes
     to the truncated block-Thomas kernel is charged its truncated working set
-    (:func:`tier1_truncated_peak_memory_bytes`) — the full Legendre bands are
+    (:func:`tier1_truncated_peak_memory_bytes`) - the full Legendre bands are
     never allocated on that route, and charging their factorization peak
     overstates a ramped or budget-forced production solve by ~46x.  The
     full-band route keeps the factorization peak
@@ -429,20 +427,20 @@ def solve(
     Policy (``method="auto"``):
 
     1. **structured direct** (``"block_tridiagonal"``) when
-       :func:`tier1_available` — PAS/DKES family, exact direct solve,
+       :func:`tier1_available` - PAS/DKES family, exact direct solve,
        multi-RHS in one elimination;
-    2. **recycled Krylov** (``"gmres"``) otherwise — GCROT-recycled FGMRES on
+    2. **recycled Krylov** (``"gmres"``) otherwise - GCROT-recycled FGMRES on
        the matrix-free operator, right-preconditioned by an exact structured
        direct solve of the Fortran-style simplified coarse operator;
     3. **sparse direct** (``"direct"``) on explicit request, or automatically
-       when recycled Krylov breaches its iteration cap — host factorization of
+       when recycled Krylov breaches its iteration cap - host factorization of
        the materialized matrix, non-differentiable, loud. SuperLU is the
        default; MUMPS is an explicit experimental option.
 
     Args:
         op: the kinetic operator (:class:`dkx.drift_kinetic.KineticOperator`).
         rhs: right-hand side(s), ``(total_size,)`` or ``(total_size, n_rhs)``
-            — e.g. columns of :meth:`KineticOperator.rhs` for RHSMode 2/3.
+            - e.g. columns of :meth:`KineticOperator.rhs` for RHSMode 2/3.
         method: ``"auto"`` | ``"block_tridiagonal"`` | ``"gmres"`` |
             ``"direct"``.  Explicit route requests raise if unsupported.
         tol: relative residual tolerance (on ``||rhs||``, per column).
@@ -481,7 +479,7 @@ def solve(
     Operators with a truncated Legendre resolution (non-uniform ``Nxi_for_x``)
     are structurally singular in the rectangular state layout: the truncated
     DOFs are exact zero rows of :meth:`KineticOperator.apply` (Fortran v3
-    never carries them — packed indexing in ``indices.F90``).  The recycled
+    never carries them - packed indexing in ``indices.F90``).  The recycled
     Krylov and sparse direct routes therefore solve the *pinned* system
     ``(A M + I - M) x = rhs`` with ``M`` the active-DOF projector
     (:meth:`KineticOperator.active_dof_mask`): it is nonsingular, agrees with
@@ -496,7 +494,7 @@ def solve(
     ``Nxi_for_x``.
         use_preconditioner: recycled-Krylov preconditioner on/off (legacy
             boolean; a non-``None`` ``preconditioner`` overrides it).
-        preconditioner: which recycled-Krylov preconditioner to build —
+        preconditioner: recycled-Krylov preconditioner. Options follow.
 
             ``"coarse"``
                 the classical one (:func:`build_coarse_preconditioner`): an
@@ -510,7 +508,7 @@ def solve(
                 (:mod:`dkx.sparse_precond`): the angular blocks carry the 3- or
                 5-point ``createGrids.F90`` stencils, and eliminating ``L``
                 first is what fills them in, so ``dkx`` assembles the operator
-                in CSR and factors it with host SuperLU — which is what the
+                in CSR and factors it with host SuperLU - which is what the
                 Fortran reference does with MUMPS.  Same map as ``"coarse"`` to
                 factorization round-off; it cannot run with traced operator
                 leaves, since the assembly reads values on the host.
@@ -530,8 +528,8 @@ def solve(
 
             ``None`` (the default) keeps the historical behaviour selected by
             ``use_preconditioner``, so nothing changes silently.  A
-            preconditioner cannot change the answer — only the iteration
-            count and the wall time.
+            preconditioner changes the iteration count and runtime while
+            leaving the equation unchanged.
         drop_l_coupling_in_precond: sever the L±1 coupling in the coarse
             operator.  Not Fortran's ``preconditioner_xi``, which drops L±2,
             and expensive; see :func:`dkx.coarse_precond.build_coarse_preconditioner`.
@@ -585,17 +583,17 @@ def solve(
             eliminates concurrently.  ``"auto"`` (default) is backend-aware: width 1 on
             the CPU backend (XLA:CPU runs batched LAPACK factor/solve calls
             serially per batch element, so wider sweeps measure
-            neutral-to-slower — see :func:`_resolve_subsystem_batch`), and on
+            neutral-to-slower - see :func:`_resolve_subsystem_batch`), and on
             accelerators the widest width whose modeled footprint
             (:func:`tier1_truncated_peak_memory_bytes`) fits the memory
             budget (:func:`tier1_truncated_subsystem_width`).  An integer
             fixes the width (clamped to ``[1, B]``; 1 is the fully serial
             minimum-memory sweep).  Any width computes identical
-            per-subsystem arithmetic — the knob trades memory for batched
+            per-subsystem arithmetic - the knob trades memory for batched
             parallel work.  Ignored by the non-truncated routes.
         tier1_adjoint_window: opt-in bounded reverse mode for the truncated
             structured direct kernel.  ``None`` (default)
-            keeps the taped gradient — bit-identical behavior to previous
+            keeps the taped gradient - bit-identical behavior to previous
             releases.  An integer ``w`` selects solvax's structure-preserving
             custom VJP: ``jax.grad`` through the truncated solve then runs at
             ``O((keep + w) m^2)`` memory per (species, x) subsystem instead of

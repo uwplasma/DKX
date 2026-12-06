@@ -153,7 +153,6 @@ HSX QHS (one ion root per surface): 0.68%. Data: `validation/w7x_ambipolar_rung_
 
 Phi1 adds the in-surface potential and its quasineutrality equation, with an adjoint.
 
-<!-- FLAGSHIP-OPTIMIZATION -->
 ## Stellarator optimization with a kinetic bootstrap current
 
 ![QA optimization with a DKX bootstrap row](docs/_static/figures/readme/QA_optimization_bootstrap_dkx.png)
@@ -166,7 +165,6 @@ from 1.78 to 0.0061 and the DKX mismatch from 1.2e-3 to 1.2e-4
 `KineticBootstrapMismatch(ambipolar=True)` evaluates the row at the ambipolar `E_r`, differentiated
 through the root ([`ambipolar_bootstrap_dkx.py`](examples/advanced/ambipolar_bootstrap_dkx.py)).
 Pitch-angle scattering does not conserve momentum: its current is 1.5–1.6× Redl's.
-<!-- /FLAGSHIP-OPTIMIZATION -->
 
 ## Checked against analytic limits
 

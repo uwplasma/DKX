@@ -267,7 +267,7 @@ def main_solve_done_line(*, seconds: float) -> str:
 # Per-species results table (diagnostics.F90:895-943)
 # --------------------------------------------------------------------------
 
-# (label as it appears in diagnostics.F90, result key) — order matters.
+# (label as it appears in diagnostics.F90, result key) - order matters.
 _SPECIES_RESULT_FIELDS: Tuple[Tuple[str, str], ...] = (
     ("   FSADensityPerturbation:  ", "FSADensityPerturbation"),
     ("   FSABFlow:                ", "FSABFlow"),

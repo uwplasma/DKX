@@ -19,6 +19,7 @@ Runtime:          about 141 s on a loaded 36-core CPU node, compilation included
 
 # 1. Imports
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -33,7 +34,9 @@ OUT = Path(__file__).resolve().parents[1] / "output" / Path(__file__).stem
 # 3. Run
 case = dkx.Case.from_file(CASE_FILE)
 case = replace(case, resolution=replace(case.resolution, **RESOLUTION))
-result = dkx.run(case)
+print("DKX Boozer geometry: preparing the first solve (includes compilation)", flush=True)
+result = dkx.run(case, emit=partial(print, flush=True))
+print("DKX Boozer geometry: solve complete", flush=True)
 
 # 4. Plot, save and print
 OUT.mkdir(parents=True, exist_ok=True)

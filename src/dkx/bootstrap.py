@@ -73,10 +73,9 @@ DEFAULT_ER_BRACKET: tuple[float, ...] = (-8.0, -4.0, -2.0, -1.0, -0.4, 0.4, 1.0,
 #: the momentum-corrected PAS route (``dkx.momentum_correction``) 0.89x and 0.93x.
 DEFAULT_COLLISION_OPERATOR: int = 0
 
-#: Residual scale in A T/m^2: one MA T/m^2, so a residual row *is* the surface's
-#: ``<j.B>`` in the units VMEX plots it in.  Fixed rather than derived from the
-#: equilibrium, so the objective landscape does not move under the optimizer;
-#: the tuple weight carries the rest of the scaling.
+#: A fixed scale of 1 MA T/m^2 keeps each residual in VMEX plotting units
+#: and keeps its normalization independent of the equilibrium. The tuple
+#: weight provides the remaining scaling.
 DEFAULT_REFERENCE_CURRENT: float = 1.0e6
 
 _TEMPLATE = """&general
