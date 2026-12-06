@@ -219,13 +219,13 @@ every mode): an 11-point $E_\rho$ scan from $-1000$ to $4000$ V, then
 logarithm of 17. With YANCC's per-pair default instead, the roots move by at most
 28 V at $9 \times 25 \times 49 \times 6$.
 
-| code | grid | ion root [V] | unstable [V] | electron root [V] | $\Gamma$ at the ion / electron root [m$^{-3}$s$^{-1}$] | one A100 | GPU peak |
+| code | grid | ion root [V] | unstable [V] | electron root [V] | $\Gamma$ at the ion / electron root [$10^{19}$ m$^{-3}$s$^{-1}$] | one A100 | GPU peak |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| DKX | $9 \times 25 \times 24 \times 6$ | $-201.0$ | $+254.9$ | $+2921.7$ | $3.61$ / $1.88\times10^{19}$ | 117 s, 31 solves | 0.8 GB |
-| DKX | $19 \times 49 \times 50 \times 6$ | $-170.5$ | $+212.2$ | $+3026.0$ | $4.24$ / $1.88\times10^{19}$ | 580 s, 34 solves | 23.5 GB |
-| YANCC | $19 \times 49 \times 91 \times 6$ | $-191.4$ | $+243.9$ | $+2985.1$ | $3.79$ / $1.85\times10^{19}$ | 381 s | 4.2 GB |
-| YANCC | $25 \times 73 \times 135 \times 6$ | $-174.0$ | $+217.9$ | $+3016.3$ | $4.16$ / $1.87\times10^{19}$ | 788 s | 11.9 GB |
-| YANCC paper | $31 \times 97 \times 181 \times 6$ | $-162.9$ | $+202.8$ | $+3027.3$ | $4.40$ / $1.88\times10^{19}$ | 2573 s | |
+| DKX | $9 \times 25 \times 24 \times 6$ | $-201.0$ | $+254.9$ | $+2921.7$ | $3.61$ / $1.88$ | 117 s, 31 solves | 0.8 GB |
+| DKX | $19 \times 49 \times 50 \times 6$ | $-170.5$ | $+212.2$ | $+3026.0$ | $4.24$ / $1.88$ | 580 s, 34 solves | 23.5 GB |
+| YANCC | $19 \times 49 \times 91 \times 6$ | $-191.4$ | $+243.9$ | $+2985.1$ | $3.79$ / $1.85$ | 381 s | 4.2 GB |
+| YANCC | $25 \times 73 \times 135 \times 6$ | $-174.0$ | $+217.9$ | $+3016.3$ | $4.16$ / $1.87$ | 788 s | 11.9 GB |
+| YANCC paper | $31 \times 97 \times 181 \times 6$ | $-162.9$ | $+202.8$ | $+3027.3$ | $4.40$ / $1.88$ | 2573 s | |
 
 The paper row is the pickle in YANCC's repository, computed with YANCC's per-pair Coulomb
 logarithm. At the two finest rungs, DKX and YANCC put the roots 3.5, 5.7 and 9.7 V
