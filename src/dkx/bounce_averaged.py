@@ -290,7 +290,7 @@ def _deep_well(b_hat, g_hat, i_hat, iota, n_periods, reflect_fraction,
     zq = z1 + (z2 - z1) * u
     bq, dtq, dzq = bfield(zq)
     root = jnp.sqrt(jnp.clip(1.0 - bq / b_reflect, 0.0, None))
-    meas = g_plus / (bq * bq)
+    meas = jnp.abs(g_plus) / (bq * bq)
     jac = (z2 - z1) * dudx
     d_psi = -(g_hat * dtq - i_hat * dzq) / g_plus
     j_inv = jnp.sum(wq * jac * root * meas)
@@ -307,6 +307,9 @@ def _gamma_c_line(b_hat, g_hat, i_hat, iota, n_periods, b0, alpha0,
     """Reduced 1/nu functional ``Gamma_c`` on one ergodic field line at ``alpha0``."""
     c_j, m_j, nph_j, w_j = _line_spectrum(b_hat, n_periods, iota, alpha0, m_keep, n_keep)
     g_plus = g_hat + iota * i_hat
+    # dl/|B| = |G + iota I|/B^2 dzeta: (G, I) -> (-G, -I) is the same field in the other
+    # toroidal-angle convention (booz_xform files often store G < 0).
+    g_abs = jnp.abs(g_plus)
 
     def bfield(z):
         return _eval_line(c_j, m_j, nph_j, w_j, z)
@@ -322,7 +325,7 @@ def _gamma_c_line(b_hat, g_hat, i_hat, iota, n_periods, b0, alpha0,
     ridx = (jnp.arange(k) + shift) % k
     bg = bg[ridx]
     zg = zg[ridx]
-    meas_g = g_plus / (bg * bg)
+    meas_g = g_abs / (bg * bg)
     l_norm = jnp.sum(meas_g) * dz  # int dl/B (permutation-invariant)
 
     b_min = jnp.min(bg)
@@ -360,7 +363,11 @@ def _gamma_c_line(b_hat, g_hat, i_hat, iota, n_periods, b0, alpha0,
         ent0 = jax.ops.segment_sum(jnp.where(enter, z_enter0, 0.0), e_slot, num_segments=w_max + 1)[:w_max]
         ext0 = jax.ops.segment_sum(jnp.where(exit_, z_exit0, 0.0), x_slot, num_segments=w_max + 1)[:w_max]
         n_pair = jnp.minimum(jnp.sum(enter), jnp.sum(exit_))
-        vpre = jnp.arange(w_max) < n_pair
+        # The roll joins the line's end (zeta_max) to its start (0); a well running across
+        # that joint is cut by the line ends, not by |B|: drop it.
+        cut = jax.ops.segment_sum(jnp.where(exit_ & (ridx == k - 1), 1, 0), x_slot, num_segments=w_max + 1)
+        cut = cut + jax.ops.segment_sum(jnp.where(enter & (ridx == 0), 1, 0), e_slot, num_segments=w_max + 1)
+        vpre = (jnp.arange(w_max) < n_pair) & (cut[:w_max] == 0)
 
         def newton(z0):
             z = z0
@@ -384,7 +391,7 @@ def _gamma_c_line(b_hat, g_hat, i_hat, iota, n_periods, b0, alpha0,
         arg = jnp.where(valid[:, None], 1.0 - bq / xref, 1.0)
         safe = jnp.where(arg > 0.0, arg, 1.0)
         rootq = jnp.where(arg > 0.0, jnp.sqrt(safe), 0.0)
-        measq = g_plus / (bq * bq)
+        measq = g_abs / (bq * bq)
         d_psi = -(g_hat * dtq - i_hat * dzq) / g_plus
         jac = width * dudx[None, :]
         wgt = wq[None, :] * jac
@@ -394,7 +401,8 @@ def _gamma_c_line(b_hat, g_hat, i_hat, iota, n_periods, b0, alpha0,
         ratio = h_w * h_w / jnp.where(good, i_w, 1.0)
         return jnp.sum(jnp.where(good, ratio, 0.0))
 
-    integ = jax.vmap(per_rho)(rho)
+    # pitch nodes in batches: vmap over all of them held n_pitch x max_wells x n_quad x modes at once
+    integ = jax.lax.map(per_rho, rho, batch_size=16)
     return jnp.trapezoid(integ, rho) / l_norm, b_min, b_max
 
 @functools.partial(jax.jit, static_argnums=(4, 6, 7, 8, 9, 10, 11, 12, 13))
@@ -421,7 +429,7 @@ def bounce_averaged_transport(
     n_field_periods: int = 160,
     points_per_period: int = 48,
     n_pitch: int = 128,
-    n_quad: int = 14,
+    n_quad: int = 40,
     max_wells: int = 224,
     n_field_lines: int = 1,
     m_keep: int | None = None,
@@ -446,7 +454,10 @@ def bounce_averaged_transport(
         n_field_periods, points_per_period: ergodic field-line length / pre-scan
             resolution (more periods -> better flux-surface coverage).
         n_pitch: pitch (reflecting-field) quadrature nodes.
-        n_quad: sine-substitution Gauss-Legendre nodes per well.
+        n_quad: sine-substitution Gauss-Legendre nodes per well. 40 is within 1.2% of
+            96 on W7-X EIM (s = 0.2, 0.5, 0.7) and QA (s = 0.25, 0.52), one line;
+            14 was 1-88% high, 32 5% low on QA s = 0.25. Memory grows as
+            16 x max_wells x n_quad x modes (pitch nodes are evaluated 16 at a time).
         max_wells: static upper bound on trapping wells per field line (must
             exceed the number of ripple wells over ``n_field_periods``).
         n_field_lines: number of field lines averaged; ``> 1`` reduces the
@@ -466,7 +477,7 @@ def bounce_averaged_transport(
         int(n_pitch), int(n_quad), int(max_wells), int(n_field_lines),
     )  # fmt: skip
 
-    r_major = g_hat / b0
+    r_major = jnp.abs(g_hat) / b0
     gpsi = _resolve_grad_psi_avg(geometry, grad_psi_avg, r_eff, b0)
     if gpsi is None:
         eps32 = jnp.asarray(jnp.nan)
