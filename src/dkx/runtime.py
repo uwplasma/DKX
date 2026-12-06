@@ -40,6 +40,9 @@ import tempfile
 #: Set once ``configure()`` has run to completion. The call is idempotent; this
 #: is what makes calling it from every solve entry point free.
 _configured = False
+#: The environment as ``configure()`` first found it; ``dkx doctor`` compares
+#: against it to tell the user's variables from the ones DKX set.
+_ENV_AT_START: dict[str, str] | None = None
 _distributed_runtime_initialized = False
 
 
@@ -175,10 +178,11 @@ def configure(*, jax_x64: bool | None = None) -> None:
     ``jax_x64`` overrides the ``DKX_NO_X64_SETUP`` environment variable: pass
     ``False`` to leave JAX precision alone entirely.
     """
-    global _configured
+    global _configured, _ENV_AT_START
     if _configured:
         return
     _configured = True
+    _ENV_AT_START = dict(os.environ)
 
     _check_numpy()
 
