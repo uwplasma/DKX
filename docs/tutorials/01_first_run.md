@@ -29,8 +29,9 @@ pip install dkx
 dkx doctor
 ```
 
-`dkx doctor` prints one row per check (Python, DKX, SOLVAX, JAX, `float64`,
-devices) and exits non-zero if a blocking check fails. For an NVIDIA GPU add
+`dkx doctor` reports the install, the machine and its devices, runs a small
+solve with its gradient on each device, and exits non-zero if a blocking
+check fails. For an NVIDIA GPU add
 `pip install -U "jax[cuda12]"`. From a clone: `pip install -e .`
 ({doc}`../getting_started/installation`).
 

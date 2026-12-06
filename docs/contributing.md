@@ -57,7 +57,10 @@ a warning-free Sphinx build.
 
 A draft pull request skips every job. A ready pull request that touches code runs
 `pr-fast`: the contract tests plus the test files the change touches or names,
-and `wheel-install` when the change touches packaging. The coverage shards,
+and `wheel-install` when the change touches packaging. Every code change, and
+every push to main, also runs `python-floor`: Python 3.10 with jax 0.6.2, the
+oldest stack the package declares, on a short set of solve, autodiff, CLI and
+TOML tests after collecting the whole suite. The coverage shards,
 `coverage-report`, `examples-smoke` and `external-data-smoke` run on pushes to
 main, nightly and on manual dispatch, so the coverage gate is enforced there.
 
