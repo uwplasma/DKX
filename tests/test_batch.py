@@ -673,6 +673,31 @@ def test_devices_degrade_and_validation(tmp_path: Path) -> None:
         _assert_batched_results_identical(base, degraded)
 
 
+def test_dkx_devices_limits_what_auto_selects(monkeypatch) -> None:
+    """``DKX_DEVICES=N`` (``--devices N``) is the shared-machine opt-out of using every GPU."""
+    import jax
+
+    from dkx import batch as batch_mod
+    from dkx import cli
+
+    fake = ["gpu0", "gpu1", "gpu2", "gpu3"]
+    monkeypatch.setattr(jax, "local_devices", lambda: fake)
+    monkeypatch.delenv("DKX_DEVICES", raising=False)
+    assert batch_mod._resolve_devices("auto", 8) == fake
+    monkeypatch.setenv("DKX_DEVICES", "2")
+    assert batch_mod._resolve_devices("auto", 8) == fake[:2]
+    assert batch_mod._resolve_devices(fake[1:], 8) == fake[1:]  # an explicit list is not limited
+    monkeypatch.setenv("DKX_DEVICES", "1")
+    assert batch_mod._resolve_devices("auto", 8) is None
+    for bad in ("0", "all", "-1"):
+        monkeypatch.setenv("DKX_DEVICES", bad)
+        with pytest.raises(ValueError, match="DKX_DEVICES"):
+            batch_mod._resolve_devices("auto", 8)
+    monkeypatch.delenv("DKX_DEVICES")
+    assert cli.main(["--devices", "1", "template"]) == 0
+    assert os.environ.pop("DKX_DEVICES") == "1"
+
+
 @pytest.mark.parametrize("scale", [1., 1e-200])
 def test_batch_status_rejects_bad_states_and_handles_zero_drive(tmp_path, monkeypatch, scale):
     from types import SimpleNamespace

@@ -1,23 +1,42 @@
-"""Full Fokker-Planck ``<j.B>`` against the Redl fit in a quasi-symmetric field.
+"""Full Fokker-Planck ``<j.B>`` against the Redl fit in a circular tokamak, over epsilon and nu_e*.
 
-Redl et al., Phys. Plasmas 28, 022502 (2021) is a fit to tokamak solutions, so a
-large-aspect-ratio circular tokamak is the one field where it is an exact
-reference.  Saxena et al. (arXiv:2507.05166) find it within 1-2% of SFINCS for
-quasi-symmetric fields; this pins DKX to 3%.  Pitch-angle scattering lacks
-momentum restoration and overestimates the current by about 15%, so only
-Fokker-Planck is a kinetic reference.
+Redl et al., Phys. Plasmas 28, 022502 (2021) is a fit to NEO solutions in tokamaks, so a
+large-aspect-ratio circular tokamak is the one field where it is a direct reference.  Saxena
+et al. (arXiv:2507.05166) find it within 1-2% of SFINCS and XGCa at ``nu_e* = 0.92`` and
+describe ``nu_e* < 1`` as the range where these fits are expected to hold; the cases here stay
+below it.  Pitch-angle scattering lacks momentum restoration and overestimates the current by
+about 15%, so only Fokker-Planck is a kinetic reference.
 
-Field: ``geometryScheme = 1``, ``B = B0 (1 + 0.1 cos(theta))``, ``iota = 0.4``,
-``G = 3.7 T m``, ``I = 0``, ``psi_a = 0.06845 T m^2`` (surface ``rN = 1``,
-``a = 0.37 m``), Zeff = 1, ``Te = Ti = 2 keV`` and ``n = 1e19`` or ``1e20 m^-3`` at
-the surface, with ``dn/dpsiN = -n/2`` and ``dT/dpsiN = -1 keV``.  The Redl values
-are ``vmex.core.bootstrap.j_dot_B_redl`` with ``epsilon = 0.1``,
-``f_t = 0.4280`` and ``R = G <1/B> = 3.7186 m`` from that ``B(theta)``,
-helicity 0, ``psi_edge = psi_a``.
+Field: ``geometryScheme = 1``, ``B = B0 (1 + eps cos(theta))`` with ``eps = 0.1, 0.2``,
+``iota = 0.4``, ``G = 3.7 T m``, ``I = 0``, ``psi_a = 0.06845 T m^2`` (surface ``rN = 1``),
+Zeff = 1, ``Te = Ti = 2 keV`` and ``n`` at the surface as listed, ``dn/dpsiN = -n/2`` and
+``dT/dpsiN = -1 keV``.
 
-Ratio to Redl on the shared office host (JAX 0.12.0, 4 pinned cores, load 20-30):
-1.021 at this grid and 1.015 at ``Ntheta = 41`` for ``n = 1e19``; 1.018 at
-``Ntheta = 41`` for ``n = 1e20``.
+Reference.  ``vmex.core.bootstrap.j_dot_B_redl`` (Redl eqs. 10-21), helicity 0,
+``psi_edge = psi_a``, with two inputs matched to the DKX deck:
+
+- ``f_t``, ``<1/B>`` and ``R = G <1/B>`` are flux-surface averages in Boozer angles, weight
+  ``1/B^2`` (DKX's ``DHat = B^2/(G + iota I)``): ``f_t = 0.4492`` and ``0.6129``.  A uniform
+  weight gives ``f_t = 0.4280`` at ``eps = 0.1`` and a reference 5% low.
+- The Coulomb logarithm is 17 for both species, the value ``nu_n = 8.330e-3`` encodes
+  (:mod:`dkx.units`); Redl's own ``ln Lambda`` formulas give 15.3-17.0 for the electrons and
+  17.8-19.5 for the ions here and would compare two different plasmas (up to 4%).
+
+Measured ratio DKX / Redl at the test grid (25 x 48 x 7) and at 61 x 128 x 10 (Perlmutter CPU,
+JAX 0.12.1):
+
+=====  ========  ======  ===========  ===========
+eps    n [m^-3]  nu_e*   test grid    61x128x10
+=====  ========  ======  ===========  ===========
+0.1    1e19      0.087   0.973        0.985
+0.1    1e20      0.87    0.995        0.995
+0.2    1e19      0.032   1.000        1.016
+0.2    1e20      0.32    0.981        0.981
+0.2    3e20      0.97    1.023        1.024
+=====  ========  ======  ===========  ===========
+
+Outside this table: at ``eps = 0.05, n = 1e19`` (``nu_e* = 0.24``) DKX is 4.1% below Redl at
+the fine grid, and above ``nu_e* = 2`` DKX exceeds Redl by 7-28%.
 """
 
 import numpy as np
@@ -26,17 +45,21 @@ import pytest
 import dkx
 from dkx.units import PARALLEL_CURRENT
 
-#: (surface density in m^-3, Redl <j.B> in A T m^-2)
-CASES = [(1.0e19, 3.02253e5), (1.0e20, 2.33186e6)]
+#: (epsilon, surface density in m^-3, Redl <j.B> in A T m^-2)
+CASES = [
+    (0.1, 1.0e19, 3.171054e5),
+    (0.1, 1.0e20, 2.388637e6),
+    (0.2, 1.0e19, 4.503347e5),
+    (0.2, 1.0e20, 4.074179e6),
+    (0.2, 3.0e20, 9.790378e6),
+]
 
 
-@pytest.mark.parametrize(("density", "redl"), CASES)
-def test_full_fokker_planck_matches_redl_in_a_tokamak(
-    density: float, redl: float
-) -> None:
+@pytest.mark.parametrize(("epsilon", "density", "redl"), CASES)
+def test_full_fokker_planck_matches_redl_in_a_tokamak(epsilon: float, density: float, redl: float) -> None:
     n_hat = density / 1e20
     run = dkx.run(
-        geometryScheme=1, epsilon_t=0.1, epsilon_h=0.0, epsilon_antisymm=0.0, iota=0.4, GHat=3.7,
+        geometryScheme=1, epsilon_t=epsilon, epsilon_h=0.0, epsilon_antisymm=0.0, iota=0.4, GHat=3.7,
         IHat=0.0, B0OverBBar=1.0, psiAHat=0.06845, aHat=0.37, inputRadialCoordinate=3, rN_wish=1.0,
         inputRadialCoordinateForGradients=1, Zs=[1.0, -1.0], mHats=[1.0, 5.446170214e-4],
         nHats=[n_hat, n_hat], THats=[2.0, 2.0], dNHatdpsiNs=[-n_hat / 2] * 2, dTHatdpsiNs=[-1.0] * 2,
