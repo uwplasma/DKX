@@ -144,7 +144,7 @@ TRANSPORT_DECK = """\
   epsilon_t = -0.07d+0
   epsilon_h = {epsilon_h}d+0
   iota = 0.4542d+0
-  GHat = 3.7481d+0
+  GHat = {g_hat}d+0
   IHat = 0d+0
   helicity_l = 2
   helicity_n = 10
@@ -160,11 +160,11 @@ TRANSPORT_DECK = """\
   Delta = 4.5694d-3
   alpha = 1.0d+0
   nu_n = 0.1d+0
-  Er = 0.0d+0
+  Er = {er}d+0
   collisionOperator = {collision_operator}
-  includeXDotTerm = .false.
-  includeElectricFieldTermInXiDot = .false.
-  useDKESExBDrift = .true.
+  includeXDotTerm = {full}
+  includeElectricFieldTermInXiDot = {full}
+  useDKESExBDrift = {dkes}
   includePhi1 = .false.
 /
 &resolutionParameters
@@ -193,18 +193,32 @@ ONSAGER_CASES = [
     ("fokker-planck-tokamak", 0, 0.0, (9, 1, 12, 6), (13, 1, 20, 8)),
 ]
 
+#: SFINCS's E_r normalization: ``Er`` is ``-dPhiHat/drHat``.  ``Er = 10`` changes ``L_13`` of
+#: the stellarator deck threefold, so the E_r terms are not a perturbation there.
+STRONG_ER = 10.0
+
 
 def _transport_matrix(
-    tmp_path: Path, collision_operator: int, epsilon_h: float, rung: tuple[int, int, int, int]
+    tmp_path: Path,
+    collision_operator: int,
+    epsilon_h: float,
+    rung: tuple[int, int, int, int],
+    er: float = 0.0,
+    g_hat: float = 3.7481,
+    full_trajectories: bool = False,
 ) -> np.ndarray:
     from dkx.run import run_transport_matrix
 
     n_theta, n_zeta, n_xi, n_x = rung
-    deck = tmp_path / f"onsager_{collision_operator}_{n_theta}_{n_zeta}_{n_xi}_{n_x}.namelist"
+    deck = tmp_path / f"onsager_{collision_operator}_{n_theta}_{n_zeta}_{n_xi}_{n_x}_{er}_{g_hat}_{full_trajectories}.namelist"
     deck.write_text(
         TRANSPORT_DECK.format(
             collision_operator=collision_operator,
             epsilon_h=epsilon_h,
+            er=er,
+            g_hat=g_hat,
+            full=".true." if full_trajectories else ".false.",
+            dkes=".false." if full_trajectories else ".true.",
             n_theta=n_theta,
             n_zeta=n_zeta,
             n_xi=n_xi,
@@ -216,6 +230,13 @@ def _transport_matrix(
 
 def _asymmetry(matrix: np.ndarray, i: int, j: int) -> float:
     return abs(matrix[i, j] - matrix[j, i]) / max(abs(matrix[i, j]), abs(matrix[j, i]))
+
+
+def _onsager_gap(matrix: np.ndarray) -> float:
+    """``max |L_ij - L_ji| / sqrt(|L_ii L_jj|)``: the Cauchy-Schwarz scale, finite where an off-diagonal crosses zero."""
+    return max(
+        abs(matrix[i, j] - matrix[j, i]) / np.sqrt(abs(matrix[i, i] * matrix[j, j])) for i, j in ((0, 1), (0, 2), (1, 2))
+    )
 
 
 @pytest.mark.parametrize(
@@ -247,6 +268,52 @@ def test_thermal_transport_matrix_becomes_onsager_symmetric_under_refinement(
     if collision_operator == 1:
         assert _asymmetry(low, 0, 1) < 1e-10, label
         assert _asymmetry(high, 0, 1) < 1e-10, label
+
+
+def test_fokker_planck_stellarator_matrix_is_onsager_symmetric_at_finite_er(tmp_path: Path) -> None:
+    """DKES trajectories keep ``L`` symmetric at any ``E_r`` (Landreman et al. 2014, section VI).
+
+    Full Fokker-Planck collisions, ``epsilon_h = 0.05``, ``Er = 10``.  Because ``L_13`` changes
+    sign between rungs, the gap is measured on the Cauchy-Schwarz scale ``sqrt(|L_ii L_jj|)``.
+    Measured: 2.1e-2, 4.9e-3, 1.7e-3, 7.7e-4 at ``(5,11,6,4)``, ``(7,11,10,5)``, ``(9,15,12,6)``,
+    ``(11,15,16,7)``.  Asserted on the last two of these rungs: a reduction of at least 3x, and
+    below 2e-3.
+    """
+    low = _transport_matrix(tmp_path, 0, 0.05, (7, 11, 10, 5), er=STRONG_ER)
+    high = _transport_matrix(tmp_path, 0, 0.05, (11, 15, 16, 7), er=STRONG_ER)
+    assert _onsager_gap(high) < min(_onsager_gap(low) / 3.0, 2e-3), (_onsager_gap(low), _onsager_gap(high))
+
+
+def test_er_and_field_orientation_symmetries_of_the_full_trajectory_matrix(tmp_path: Path) -> None:
+    """Two exact symmetries hold for every trajectory model; Onsager symmetry does not (full trajectories).
+
+    1. ``L(E_r) = L(-E_r)`` in a stellarator-symmetric field (Landreman et al. 2014, section VI:
+       reversing theta, zeta, v_par and dPhi/dpsi maps the kinetic equation onto itself).
+    2. ``L(-G) = -D L D`` with ``D = diag(1, 1, -1)``.  In Boozer form ``b.grad`` carries
+       ``1/(G + iota I)`` while the radial drift and the E x B drift carry ``G/(G + iota I)``,
+       so ``G -> -G`` (``I = 0``) reverses the parallel streaming and nothing else.  Conjugating
+       with the pitch parity ``xi -> -xi`` undoes that: the radial drives and outputs are even
+       in ``xi``, the inductive drive and the flow odd, and the normalization of row and column
+       3 carries ``sign(G)``.  Read with ``psi -> -psi``, ``G -> -G`` is the field reversal
+       ``B -> -B`` at fixed ``E_r`` reversed, so the Onsager-Casimir relation
+       ``L_ij(E_r, B) = +-L_ji(E_r, -B)`` reduces, with 1. and 2., to the symmetry of ``L``
+       itself.  Reversing ``iota`` alone is not a field reversal here: it moves the helical
+       resonance and changes ``L_13`` by a factor of three.
+
+    With the full trajectories (the E_r terms in xi-dot and x-dot) ``L`` is not symmetric at
+    finite ``E_r`` (same section): the gap is 0.90 at this rung and 0.57 at ``(7,11,10,5)``,
+    asserted above 0.1 so the E_r terms are seen to act.  Measured for 1. and 2.: 1e-14 and
+    5e-17 relative to the diagonal scale; asserted below 1e-10.
+    """
+    rung, kw = (5, 11, 6, 4), {"full_trajectories": True}
+    base = _transport_matrix(tmp_path, 0, 0.05, rung, er=STRONG_ER, **kw)
+    scale = np.sqrt(np.abs(np.outer(np.diag(base), np.diag(base))))
+    reversed_er = _transport_matrix(tmp_path, 0, 0.05, rung, er=-STRONG_ER, **kw)
+    reversed_g = _transport_matrix(tmp_path, 0, 0.05, rung, er=STRONG_ER, g_hat=-3.7481, **kw)
+    parity = np.diag([1.0, 1.0, -1.0])
+    assert np.max(np.abs(reversed_er - base) / scale) < 1e-10
+    assert np.max(np.abs(reversed_g + parity @ base @ parity) / scale) < 1e-10
+    assert _onsager_gap(base) > 0.1
 
 
 def test_like_particle_fokker_planck_collisions_give_no_tokamak_particle_flux(
@@ -304,3 +371,70 @@ def test_monoenergetic_d11_in_psi_units_matches_ntx_and_d11_star_follows_the_flu
     scaled_star, scaled_psi = _w7x_d11_psi(tmp_path, 1.2)
     assert scaled_psi == pytest.approx(d11_psi, rel=1e-9)
     assert scaled_star == pytest.approx(d11_star / 1.2, rel=1e-9)
+
+
+# ---------------------------------------------------------------------------
+# Monoenergetic D11*: the tokamak plateau
+# ---------------------------------------------------------------------------
+
+PLATEAU_DECK = """\
+&general
+  RHSMode = 3
+/
+&geometryParameters
+  geometryScheme = 1
+  epsilon_t = -1d-3
+  epsilon_h = 0d+0
+  iota = 0.4d+0
+  GHat = 3.7d+0
+  IHat = 0d+0
+  B0OverBBar = 1d+0
+  psiAHat = 6.845d-6
+  aHat = 3.7d-3
+  inputRadialCoordinate = 3
+  rN_wish = 1.0
+/
+&speciesParameters
+/
+&physicsParameters
+  collisionOperator = 1
+  includeXDotTerm = .false.
+  includeElectricFieldTermInXiDot = .false.
+  useDKESExBDrift = .true.
+  includePhi1 = .false.
+/
+&resolutionParameters
+  Ntheta = 7
+  Nzeta = 1
+  Nxi = 80
+  Nx = 1
+  solverTolerance = 1d-10
+/
+"""
+
+
+def test_tokamak_plateau_d11_is_the_resonant_particle_closed_form(tmp_path: Path) -> None:
+    """``D11* = 1`` in the plateau regime of a large-aspect-ratio tokamak.
+
+    With ``B = B0 (1 - eps cos theta)`` the radial drift is ``v_r = v_d (1 + xi^2) sin theta``,
+    ``v_d = m v^2 / (2 Z e R0 B0)``.  In the plateau regime, ``eps^(3/2) << nu* << 1``, only
+    particles with ``xi`` near zero respond, through the resonance ``pi delta(k v xi)`` with
+    ``k = iota / R0``:
+
+        D11 = < int dxi/2  v_r^2  pi delta(iota v xi / R0) > = (pi / 4) v_d^2 R0 / (iota v),
+
+    independent of ``eps`` and of the collision operator.  That is the normalization ``D11^p``
+    of :mod:`dkx.monoenergetic`, so the closed form is ``D11* = 1``.  The deck sets
+    ``eps = 1e-3`` (``eps^(3/2) = 3.2e-5``) at ``nu* = 2.1e-3``; ``psiAHat = B0 a^2 / 2`` with
+    ``a = eps R0`` keeps DKX's ``eps_t = r / R0`` equal to the field's ``eps``.
+
+    Measured: ``D11* = 1.0024`` at ``(Ntheta, Nxi) = (7, 80)``, unchanged to 1e-6 from ``(7, 32)`` to
+    ``(17, 160)``; 1.010, 1.035, 1.107 at ``nu* = 6.3e-3, 2.1e-2, 6.3e-2`` (the rise toward
+    Pfirsch-Schlueter).  Asserted within 1%.
+    """
+    from dkx.monoenergetic import monoenergetic_database
+
+    (tmp_path / "input.namelist").write_text(PLATEAU_DECK)
+    db = monoenergetic_database(tmp_path / "input.namelist", [1e-3], [0.0], tol=1e-10)
+    assert float(np.ravel(db.nu_star)[0]) == pytest.approx(2.09e-3, rel=1e-3)
+    assert float(np.ravel(db.d11_star)[0]) == pytest.approx(1.0, abs=0.01)
