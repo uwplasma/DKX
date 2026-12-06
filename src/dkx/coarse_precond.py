@@ -839,6 +839,12 @@ def _factor_coarse_active_chains(pinned, *, rows: tuple):
 _INVERSE_COND_LIMIT = 1e7
 
 
+#: Products with float32 factors.  XLA's default precision on an Ampere or newer GPU
+#: rounds float32 operands to TF32 (10-bit mantissa): on an A100 that moved the
+#: Phi1 test deck's coarse map by 0.33 against 3e-4 in float32.
+_mm = functools.partial(jnp.matmul, precision=jax.lax.Precision.HIGHEST)
+
+
 def _row_solve(solver: tuple, v, *, transpose: bool):
     """``Delta^-1 v`` (or ``Delta^-T v``) for every active chain of one row.
 
@@ -846,7 +852,7 @@ def _row_solve(solver: tuple, v, *, transpose: bool):
     applied as triangular solves.
     """
     if len(solver) == 1:
-        return jax.vmap(lambda b, x: x @ b if transpose else b @ x)(solver[0], v)
+        return jax.vmap(lambda b, x: _mm(x, b) if transpose else _mm(b, x))(solver[0], v)
     return jax.vmap(lambda a, q, b: lu_solve((a, q), b, trans=1 if transpose else 0))(*solver, v)
 
 
@@ -994,7 +1000,7 @@ def _apply_dense_coarse_factors(factors, floor, rhs, *, transpose, rows):
         # ``v @ block`` is ``block^T v`` without a transposed operand, whose fusion
         # with the product XLA reorders differently inside and outside a jit.  A float32
         # band is applied in float32: promoting it would copy the band in float64.
-        return jax.vmap(lambda b, x: x @ b if transpose else b @ x)(block, v.astype(block.dtype)).astype(work)
+        return jax.vmap(lambda b, x: _mm(x, b) if transpose else _mm(b, x))(block, v.astype(block.dtype)).astype(work)
 
     rows_b = np.concatenate([np.asarray(order[:c]) for c in counts])
     rows_l = np.concatenate([np.full(c, ell) for ell, c in enumerate(counts)])
@@ -1669,7 +1675,7 @@ def _bordered_precond(
         a_rhs = a_inv(r[:f_size])
         top = jnp.concatenate([a_rhs.astype(jnp.float64), jnp.zeros((p,), jnp.float64)])
         y = jax.scipy.linalg.lu_solve(schur_lu, apply_fn(top)[f_size:] - r[f_size:])
-        return jnp.concatenate([a_rhs - y.astype(ainv_rows.dtype) @ ainv_rows, y])
+        return jnp.concatenate([a_rhs - _mm(y.astype(ainv_rows.dtype), ainv_rows), y])
 
     return precond
 
