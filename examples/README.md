@@ -11,6 +11,21 @@ shows and roughly how long it takes. Outputs go to `examples/output/<script>/`
 python examples/tutorials/01_first_run.py
 ```
 
+## Command line and Python
+
+A case is either a deck read by the command line or a flat script that sets its
+parameters at the top and calls the Python API. Both give the same output:
+
+```console
+dkx run examples/tutorials/02_cli_case.toml --out result.nc
+dkx run examples/tutorials/03_sfincs_namelist.namelist
+python examples/tutorials/01_first_run.py
+```
+
+Tutorials 02 and 03 start from a deck (`.toml`, `.namelist`) and run it through
+the command line; the other tutorials set the same inputs as variables in Python.
+Every script prints its progress as it runs.
+
 ## Tutorials
 
 Fast: each runs in seconds to a minute on a CPU with default solver settings.
