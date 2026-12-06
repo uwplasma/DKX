@@ -162,6 +162,28 @@ def _devices() -> list[dict]:
     return rows
 
 
+_CUDA_PLUGINS = ("jax-cuda12-plugin", "jax-cuda12-pjrt", "jax-cuda13-plugin", "jax-cuda13-pjrt")
+
+
+def _gpu_stack() -> dict:
+    """The NVIDIA driver version (``None`` when neither ``nvidia-smi`` nor the kernel module answers) and the
+    installed JAX CUDA plugin distributions."""
+    driver = _run(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"]).split("\n")[0].strip()
+    if not re.fullmatch(r"\d+(\.\d+)+", driver):
+        found = re.search(r"Kernel Module\s+(\d+(?:\.\d+)+)", _read("/proc/driver/nvidia/version"))
+        driver = found.group(1) if found else None
+    plugins = {}
+    for name in _CUDA_PLUGINS:
+        try:
+            plugins[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            pass
+    flags = os.environ.get("XLA_FLAGS", "")
+    # Fresh GPU compiles autotune their kernels, so repeated runs can differ at the solve tolerance.
+    repeatable = any(f in flags for f in ("--xla_gpu_deterministic_ops=true", "--xla_gpu_autotune_level=0"))
+    return {"driver": driver, "cuda_plugins": plugins, "gpu_repeatable": repeatable}
+
+
 def _compile_cache() -> dict:
     import jax  # noqa: PLC0415
 
@@ -180,10 +202,17 @@ def _compile_cache() -> dict:
 
 
 def _environment() -> dict:
-    names = sorted(k for k in os.environ if k.startswith(("DKX_", "XLA_", "JAX_", "TF_CPP_")))
+    """The relevant variables, and which were set at startup: added or changed since ``configure()`` first
+    read the environment (by DKX, or by JAX on import), or a DKX marker a re-exec carries over (``_DKX_*``,
+    ``DKX_CLI_BOOTSTRAPPED``)."""
+    from .runtime import _ENV_AT_START  # noqa: PLC0415
+
+    names = sorted(k for k in os.environ if k.startswith(("DKX_", "_DKX_", "XLA_", "JAX_", "TF_CPP_")))
     env = {k: os.environ[k] for k in (*names, *_ENV_NAMES) if k in os.environ}
+    start = os.environ if _ENV_AT_START is None else _ENV_AT_START
+    ours = [k for k in env if start.get(k) != env[k] or k.startswith("_DKX_") or k == "DKX_CLI_BOOTSTRAPPED"]
     slurm = {k: os.environ[k] for k in _SLURM_NAMES if k in os.environ}
-    return {"variables": env, "slurm": slurm}
+    return {"variables": env, "set_at_startup": ours, "slurm": slurm}
 
 
 def _auto(machine: dict, devices: list[dict], deck: str | None) -> dict:
@@ -194,7 +223,11 @@ def _auto(machine: dict, devices: list[dict], deck: str | None) -> dict:
     from .structured_direct import _tier1_budget_bytes  # noqa: PLC0415
 
     local = jax.local_devices()
-    scan = _resolve_devices("auto", len(local))
+    limit = os.environ.get("DKX_DEVICES", "").strip()
+    try:
+        scan, refused = _resolve_devices("auto", len(local)), None
+    except ValueError as exc:  # a DKX_DEVICES the resolver refuses
+        scan, refused = None, str(exc)
     nproc = os.environ.get("NPROC")
     if os.environ.get("DKX_CORES", "").strip():
         why = f"DKX_CORES={os.environ['DKX_CORES']}"
@@ -204,8 +237,9 @@ def _auto(machine: dict, devices: list[dict], deck: str | None) -> dict:
         why = "NPROC set in the environment" if nproc else "XLA sizes its own pool"
     out = {
         "scan_devices": [str(d) for d in scan] if scan else [str(local[0])],
-        "scan_devices_why": (f"all {len(scan)} local {local[0].platform} devices" if scan
-                             else "one local device"),
+        "scan_devices_why": f"{len(scan) if scan else 1} of {len(local)} local {local[0].platform} device(s)"
+                            + (f", DKX_DEVICES={limit}" if limit else ""),
+        "scan_devices_refused": refused,
         "xla_threads": int(nproc) if nproc and nproc.isdigit() else None, "xla_threads_why": why,
         "blas_threads": os.environ.get("OMP_NUM_THREADS"),
         "batch_budget_bytes": resolve_memory_budget_bytes(),
@@ -215,7 +249,18 @@ def _auto(machine: dict, devices: list[dict], deck: str | None) -> dict:
     }
     if deck:
         out["deck"] = _deck_route(deck, auto_chunk_size)
+        out["deck"]["runs_on"], out["deck"]["free_bytes"] = _free_memory(local[0].platform, machine, devices)
     return out
+
+
+def _free_memory(platform: str, machine: dict, devices: list[dict]) -> tuple[str, float | None]:
+    """Where a deck would run and the memory free there: available host RAM for the CPU, the first
+    device's limit minus its use for an accelerator; ``None`` when the backend does not say."""
+    if platform == "cpu":
+        return "the host", machine["ram_available_bytes"]
+    first = devices[0]
+    free = None if first["bytes_limit"] is None else first["bytes_limit"] - (first["bytes_in_use"] or 0)
+    return first["id"], free
 
 
 def _deck_route(path: str, auto_chunk_size) -> dict:
@@ -306,12 +351,19 @@ def _warnings(report: dict) -> list[str]:
     m, auto, env = report["machine"], report["auto"], report["environment"]["variables"]
     slurm = report["environment"]["slurm"]
     backend = report["backend"]
-    if backend == "cpu" and (os.path.exists("/dev/nvidia0") or os.path.exists("/dev/nvidiactl")):
+    stack = report["gpu_stack"]
+    nvidia = stack["driver"] or any(map(os.path.exists, ("/dev/nvidia0", "/dev/nvidiactl", "/proc/driver/nvidia")))
+    if backend == "cpu" and nvidia:
+        gpu = f"An NVIDIA GPU is present (driver {stack['driver'] or 'version unknown'}) but JAX runs on the CPU"
         hidden = [f"{k}={os.environ[k]!r}" for k in ("CUDA_VISIBLE_DEVICES", "JAX_PLATFORMS") if k in os.environ]
+        plugins = ", ".join(f"{k} {v}" for k, v in stack["cuda_plugins"].items())
         if hidden:  # the user chose the CPU; say how, do not advise a reinstall
-            out.append(f"An NVIDIA GPU is present but JAX runs on the CPU because of {', '.join(hidden)}.")
+            out.append(f"{gpu} because of {', '.join(hidden)}.")
+        elif plugins:
+            out.append(f"{gpu} although {plugins} is installed: check that it matches jaxlib "
+                       f"{report['packages'].get('jaxlib', '?')} and the driver.")
         else:
-            out.append("An NVIDIA GPU is present but JAX runs on the CPU: install the CUDA build "
+            out.append(f"{gpu}: this is a CPU-only jaxlib with no CUDA plugin; install the CUDA build "
                        "(pip install -U \"jax[cuda12]\") in this environment.")
     gpus = sum(1 for d in report["devices"] if d["id"].split(":")[0] in ("cuda", "gpu", "rocm"))
     on_node = slurm.get("SLURM_GPUS_ON_NODE", "")
@@ -323,6 +375,13 @@ def _warnings(report: dict) -> list[str]:
             out.append(f"This process sees {gpus} of the node's {on_node} GPUs and is the only task on "
                        "the node: a batched scan would use all of them without the binding "
                        "(--gpu-bind=none, or no CUDA_VISIBLE_DEVICES).")
+    if auto["scan_devices_refused"]:
+        out.append(f"Batched scans refuse to start: {auto['scan_devices_refused']}")
+    deck = auto.get("deck", {})
+    if deck.get("free_bytes") is not None and deck.get("peak_estimate_bytes", 0) > deck["free_bytes"]:
+        out.append(f"The deck's peak memory estimate of {_gib(deck['peak_estimate_bytes'])} exceeds the "
+                   f"{_gib(deck['free_bytes'])} free on {deck['runs_on']}: the solve will swap or run out of "
+                   "memory; free memory, use a larger machine or lower the resolution.")
     threads = auto["xla_threads"] or 0
     granted = m["cgroup_cpus"] or m["cores_granted"]
     if threads > granted:
@@ -336,8 +395,8 @@ def _warnings(report: dict) -> list[str]:
     except ValueError:
         pass
     if gpus and env.get("XLA_PYTHON_CLIENT_PREALLOCATE", "true").lower() not in ("false", "0"):
-        out.append("JAX preallocates 75% of each GPU at start: on a shared card set "
-                   "XLA_PYTHON_CLIENT_PREALLOCATE=false (the dkx command does).")
+        out.append("JAX preallocates 75% of each GPU at start, so a second process on the same GPU runs out "
+                   "of memory: set XLA_PYTHON_CLIENT_PREALLOCATE=false (the dkx command does unless it is set).")
     cache = report["compile_cache"]
     if cache["path"] and not cache["writable"]:
         out.append("The compilation cache is not writable: every run compiles from scratch. "
@@ -369,7 +428,7 @@ def _collect(deck: str | None) -> dict:
         "packages": {name: detail.split(" (")[0] for _, name, detail in rows
                      if name not in ("python", "float64", "devices")},
         "machine": _machine(), "backend": jax.default_backend(), "devices": _devices(),
-        "compile_cache": _compile_cache(), "environment": _environment(),
+        "gpu_stack": _gpu_stack(), "compile_cache": _compile_cache(), "environment": _environment(),
     }
     report["auto"] = _auto(report["machine"], report["devices"], deck)
     report["self_test"] = _self_test()
@@ -409,16 +468,26 @@ def format_report(r: dict) -> str:
                f"  limit {_gib(d['bytes_limit'])}, in use {_gib(d['bytes_in_use'])}"
                + (f", pool {_gib(d['pool_bytes'])}" if d["pool_bytes"] else ""))
         lines.append(f"  - {d['id']} ({d['kind']}){mem}")
+    g = r["gpu_stack"]
+    lines.append(f"GPU stack:   NVIDIA driver {g['driver'] or 'unknown'}; JAX CUDA plugin "
+                 + (", ".join(f"{k} {v}" for k, v in g["cuda_plugins"].items()) or "not installed")
+                 + ("" if not g["cuda_plugins"] else "; kernels deterministic (XLA_FLAGS)"
+                    if g.get("gpu_repeatable") else
+                    "; kernels autotuned (XLA_FLAGS=--xla_gpu_deterministic_ops=true for repeatable runs)"))
     lines.append("Compile cache: " + (
         f"{_gib(c['bytes'])} in {c['files']} files, {'writable' if c['writable'] else 'NOT writable'}, {c['path']}"
         if c["path"] else "off"))
     env, slurm = r["environment"]["variables"], r["environment"]["slurm"]
-    lines += ["", "Environment:"] + ([f"  {k}={v}" for k, v in env.items()] or ["  (none of the relevant variables set)"])
+    ours = set(r["environment"]["set_at_startup"])
+    for title, group in (("Environment set by you:", [k for k in env if k not in ours]),
+                         ("Environment set by DKX and JAX at startup:", [k for k in env if k in ours])):
+        lines += ["", title] + ([f"  {k}={env[k]}" for k in group] or ["  (none)"])
     if slurm:
         lines.append("  Slurm: " + " ".join(f"{k.removeprefix('SLURM_').lower()}={v}" for k, v in slurm.items()))
     lines += [
         "", "What auto chooses here:",
-        f"  batched scans: {', '.join(a['scan_devices'])} ({a['scan_devices_why']}; devices= to change)",
+        (f"  batched scans: {', '.join(a['scan_devices'])} ({a['scan_devices_why']}; devices= or DKX_DEVICES=N "
+         "to change)"),
         f"  CPU threads:   XLA {a['xla_threads'] or 'all'} ({a['xla_threads_why']}), "
         f"BLAS {a['blas_threads'] or 'library default'} (DKX_CORES or --cores to change)",
         f"  memory:        batch budget {_gib(a['batch_budget_bytes'])} (memory_budget_gb= to change), "
@@ -431,8 +500,9 @@ def format_report(r: dict) -> str:
         lines.append("  deck:          " + (d["error"] if "error" in d else
                      f"{d['unknowns']:,} unknowns {tuple(d['shape'])}, route {d['route']}"
                      + (f" with the {d['preconditioner']} preconditioner" if d["preconditioner"] else "")
-                     + f", peak estimate {_gib(d['peak_estimate_bytes'])}, "
-                     f"{d['chunk_for_32_points']} solves per chunk in a 32-point scan"))
+                     + f", peak estimate {_gib(d['peak_estimate_bytes'])} with "
+                     + (f"{_gib(d['free_bytes'])}" if d["free_bytes"] is not None else "an unknown amount")
+                     + f" free on {d['runs_on']}, {d['chunk_for_32_points']} solves per chunk in a 32-point scan"))
     lines += ["", "Self-test (2-point E_r scan and its gradient):"]
     for t in r["self_test"]:
         lines.append(f"  - {t['device']}: " + (
