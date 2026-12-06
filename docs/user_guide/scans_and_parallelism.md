@@ -133,6 +133,37 @@ uneven batches, JIT and gradients on two forced CPU devices; forced CPU devices
 share one thread pool and demonstrate correctness, not speedup. A single solve
 always runs whole on one device.
 
+### Using a cluster node, and several nodes
+
+A DKX solve runs whole in one process, so the unit of parallel work is the
+solve. Within a node, one process uses its cores through XLA's thread pool,
+a batched scan spreads its solves over the node's GPUs, and `--jobs` runs the
+points of a file-based $E_r$ scan in threads. Across nodes, launch one `dkx`
+process per node, each on its own deck or share of the scan (a Slurm job
+array, or one `srun -N 1 -n 1` per deck inside an allocation). Launching one
+deck as a step of several tasks runs that many copies of the same solve.
+
+```python
+# one node, four GPUs: a quarter of the points on each
+scan = dkx.batched_er_scan(problem, er_values, devices="auto")
+```
+
+```bash
+# two nodes, two decks, one process each
+srun -N 1 -n 1 --gpus=4 dkx run a.toml --out a.nc &
+srun -N 1 -n 1 --gpus=4 dkx run b.toml --out b.nc &
+wait
+```
+
+| Setting | Default | Use |
+| --- | --- | --- |
+| `devices="auto"` (in `batched_er_scan`, `batched_surface_scan`, `batched_solve`) | `None` (single device) | Shards batched scans across all visible GPUs/devices via `jax.shard_map` (pass a device sequence to restrict) |
+| `memory_budget_gb=`, `max_batch=` | auto from device memory | Bounds per-chunk working set and caps chunk size in batched scans |
+| `DKX_CORES` / `--cores` | XLA `min(8, cores)`, BLAS `min(4, cores)` | Pins XLA threads (`NPROC`) and sets single-thread BLAS to avoid oversubscription; `0` lets XLA size the pool |
+| `DKX_CPU_DEVICES` | unset | Exposes logical host CPU devices before JAX import (for sharding tests; use `DKX_CORES` for CPU speed) |
+| `jobs=` in `run_er_scan`, `dkx scan --jobs N` | `1` | $E_r$ points solved in N threads of one process; results keep the order of the values. The memory guard admits each solve by itself, so keep N times one solve within the node's memory |
+| `DKX_DISTRIBUTED=1` with `DKX_COORDINATOR_ADDRESS`, `DKX_COORDINATOR_PORT`, `DKX_PROCESS_ID`, `DKX_PROCESS_COUNT` | off | Starts `jax.distributed` for user code that builds its own multi-process mesh; no DKX solve needs it |
+
 ### Measured gain
 
 Because `vmap` amortizes per-solve dispatch, batching beats a Python loop even
@@ -272,7 +303,7 @@ dkx scan input.namelist --profiles profile_HH --out-dir scan
 
 | control | effect |
 |---|---|
-| `dkx scan --jobs N` | parallel processes over $E_r$ points (`!ss` scanType 1 and 3 decks run their points one after another) |
+| `dkx scan --jobs N` | parallel threads over $E_r$ points (`!ss` scanType 1 and 3 decks run their points one after another) |
 | `--distributed` with `--process-id`, `--process-count`, `--coordinator-address`, `--coordinator-port` | JAX multi-host initialization |
 
 ## Relation to SFINCS
