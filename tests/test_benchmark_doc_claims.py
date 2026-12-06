@@ -19,8 +19,7 @@ BENCHMARK_STEM = "dkx_fortran_suite_benchmark_summary"
 DOCS_ROOT = REPO_ROOT / "docs"
 SFINCS_PAGE = DOCS_ROOT / "benchmarks" / "sfincs.md"
 PERFORMANCE_PAGE = DOCS_ROOT / "benchmarks" / "performance.md"
-# Every narrative page is public and standalone; the changelog is the one
-# page whose job is to record history.
+# Every narrative page is public and standalone.
 PUBLIC_STANDALONE_DOCS = [
     path
     for path in [
@@ -30,7 +29,7 @@ PUBLIC_STANDALONE_DOCS = [
         *sorted(DOCS_ROOT.rglob("*.md")),
         *sorted(DOCS_ROOT.rglob("*.rst")),
     ]
-    if path.exists() and path.name != "changelog.md" and "_build" not in path.parts
+    if path.exists() and "_build" not in path.parts
 ]
 PUBLIC_STALE_FRAGMENTS = (
     "On the current",
@@ -246,7 +245,6 @@ def test_rejected_benchmark_history_fragments_are_not_in_public_docs_tree() -> N
         path
         for path in (REPO_ROOT / "docs").rglob("*")
         if path.suffix in {".md", ".rst"}
-        and path.name != "changelog.md"
         and "_build" not in path.parts
         and "upstream" not in path.parts
     )

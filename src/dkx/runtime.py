@@ -70,7 +70,7 @@ def _check_numpy() -> None:
             "    pip install -U 'numpy>=2.1' jax\n"
             "or, better, install into a clean environment rather than the "
             "Anaconda base one:\n"
-            "    conda create -n dkx python=3.11 -y && conda activate dkx\n"
+            "    conda create -n dkx python=3.12 -y && conda activate dkx\n"
             "    pip install dkx"
         )
 

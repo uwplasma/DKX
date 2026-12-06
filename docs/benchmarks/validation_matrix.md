@@ -103,7 +103,7 @@ response, which the published operator does not have ({doc}`../physics/collision
 shape was built per species pair, electron-ion Lorentz scattering entered the
 electron-electron response and the deficit was 22.6% to 5.4%. The $\Phi_1$ cells
 peak at 5 to 11 GB in DKX against about 1 GB in SFINCS (recorded with the earlier
-preconditioner; see the changelog for the current figure), and 13x45x48x5 exceeded 14 GB in DKX (SFINCS: 5.9 GB), so
+preconditioner), and 13x45x48x5 exceeded 14 GB in DKX (SFINCS: 5.9 GB), so
 the $\Phi_1$ ladder stops at 9x35x32x4; the $\Phi_1$ rms moves 4% across it.
 SFINCS RHSMode 3 on W7-X returns NaN at 11x21x30 and flips the sign of $L_{12}$
 at Nzeta 85 with KSP converged; DKX moves by 2e-3 across the same grids. The
