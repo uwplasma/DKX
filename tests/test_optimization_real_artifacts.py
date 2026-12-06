@@ -178,7 +178,7 @@ def test_qa_bootstrap_current_comparison_artifact_is_vmec_backed_and_finite_iota
     payload = _load("qa_nfp2_bootstrap_current_comparison.json")
 
     assert payload["workflow"] == "dkx_vmex_qa_optimization_current_diagnostic"
-    assert "vmex QA_optimization.py outputs" in payload["claim_boundary"]
+    assert "uses output from QA_optimization.py" in payload["claim_boundary"]
     assert "It reports VMEC jdotb/sqrt(bdotb)." in payload["claim_boundary"]
     assert payload["targets"] == {"aspect_ratio": 5.0, "iota": 0.41}
     assert payload["comparison"]["status"] == "baseline_only"
