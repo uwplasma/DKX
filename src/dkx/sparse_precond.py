@@ -473,23 +473,14 @@ def build_sparse_preconditioner(
             "JAX_PLATFORMS=cuda,cpu. Use preconditioner='coarse' to stay on the "
             "accelerator."
         ) from exc
-    from dkx.coarse_precond import (  # noqa: PLC0415
-        _materialize_borders,
-        _materialize_full_border,
-        schur_projected_precond,
-    )
+    from dkx.coarse_precond import _materialize_full_border, schur_projected_precond  # noqa: PLC0415
 
     a_inv, a_inv_t, _ = build_sparse_f_inverse(op, drop_l_coupling=drop_l_coupling, retain_speed_triangle=retain_speed_triangle)
-    if op.include_phi1:
-        b_cols, c_rows, d_block = _materialize_full_border(op)
-        return (
-            schur_projected_precond(a_inv, b_cols, c_rows, d_block=d_block),
-            schur_projected_precond(a_inv_t, c_rows.T, b_cols.T, d_block=d_block.T),
-        )
-    if op.extra_size == 0:
+    if op.total_size == op.f_size:
         return a_inv, a_inv_t
-    b_cols, c_rows = _materialize_borders(op)
+    # ``D`` is the Phi1 block, and with a speed node at x = 0 that source's own constraint row.
+    b_cols, c_rows, d_block = _materialize_full_border(op)
     return (
-        schur_projected_precond(a_inv, b_cols, c_rows),
-        schur_projected_precond(a_inv_t, c_rows.T, b_cols.T),
+        schur_projected_precond(a_inv, b_cols, c_rows, d_block=d_block),
+        schur_projected_precond(a_inv_t, c_rows.T, b_cols.T, d_block=d_block.T),
     )

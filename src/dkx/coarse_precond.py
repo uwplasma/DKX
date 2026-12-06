@@ -1618,10 +1618,12 @@ def build_coarse_preconditioner(
         return precond, precond_t
     if op.extra_size == 0:
         return a_inv, a_inv_t
-    b_cols, c_rows = _materialize_borders(op)
-    precond = schur_projected_precond(a_inv, b_cols, c_rows)
+    # ``D`` is not zero with a speed node at x = 0: that constraint row reads its own source.
+    b_cols, c_rows, d = _materialize_full_border(op)
+    precond = schur_projected_precond(a_inv, b_cols, c_rows, d_block=d)
     precond_t = _lazy_projected_precond(
-        op, lambda: schur_projected_precond(a_inv_t, c_rows.T, b_cols.T), a_inv_t, c_rows, b_cols
+        op, lambda: schur_projected_precond(a_inv_t, c_rows.T, b_cols.T, d_block=d.T),
+        a_inv_t, c_rows, b_cols, d,
     )
     return precond, precond_t
 

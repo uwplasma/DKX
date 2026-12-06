@@ -181,6 +181,22 @@ def test_sparse_preconditioner_does_not_change_the_answer(case: str) -> None:
         assert float(jnp.max(jnp.abs(sparse.x - reference.x))) / span < 1e-6
 
 
+@pytest.mark.parametrize("kind", ["coarse", "sparse"])
+def test_preconditioner_keeps_the_x0_source_row(kind: str) -> None:
+    """With a speed node at ``x = 0`` and ``constraintScheme = 2`` the ``x = 0``
+    constraint row reads its own source (``KineticOperator.apply``), so the border
+    block ``D`` is not zero.  Without it ``C A^-1 B`` has a zero row and column
+    and the preconditioner returns ``nan`` on the first iteration.  The
+    reference is the assembled sparse direct solve, which dropped ``D`` as well.
+    """
+    op = _load_op("pas_1species_PAS_Er_tiny_xgrid2")
+    rhs = op.rhs()
+    exact = solve(op, rhs, method="direct", max_dense_size=0, emit=None).x
+    result = solve(op, rhs, method="gmres", tol=1e-10, preconditioner=kind, emit=None)
+    assert result.converged
+    np.testing.assert_allclose(result.x, exact, rtol=0.0, atol=1e-8 * float(jnp.max(jnp.abs(exact))))
+
+
 def test_assembly_keeps_the_angular_stencils_sparse() -> None:
     """The point of the module, and not implied by the agreement tests above.
 
