@@ -82,12 +82,13 @@ a DKX error. PAS sits closer to Redl only because it overestimates the current
 0.57 (29x29 angles, $N_\xi=48$, $N_x=6$) and 0.55-0.58 across the grids tried,
 so the converged gap on this surface is about 40%, a field effect.
 
-Where Redl is exact, DKX Fokker-Planck agrees with it. For a large-aspect-ratio
+In a tokamak Redl is a fit to NEO, not an exact result. For a large-aspect-ratio
 circular tokamak ($\epsilon=0.1$, $\iota=0.4$, $Z_\mathrm{eff}=1$, $T_e=T_i=2$
-keV) the ratio is 1.015 at $n=10^{19}$ and 1.018 at $10^{20}$ m$^{-3}$ on
-41 poloidal points, the 1-2% reported for SFINCS against Redl in
-quasi-symmetric fields (Saxena et al., arXiv:2507.05166); PAS gives 1.15.
-`tests/test_bootstrap_redl_tokamak.py` pins this at 3%. On the precise-QA
+keV) DKX Fokker-Planck is 0.984 of Redl at $n=10^{19}$ and 0.995 at
+$10^{20}$ m$^{-3}$, where NEO is 0.978 and 1.012 of the fit; above
+$\nu_e^*\approx 2$ NEO and DKX both exceed the fit by 7-20%
+({doc}`../benchmarks/cross_code`). `tests/test_bootstrap_redl_tokamak.py` pins the
+ratio at 3% for $\nu_e^* < 1$. On the precise-QA
 $\beta=2.5\%$ equilibrium ($s=0.5$) DKX and SFINCS agree to 5e-4 or better on
 four grids, and DKX is 0.98 of Redl at $25\times37$ angles, $N_\xi=64$, $N_x=7$
 (0.89 at $N_\xi=32$, $N_x=5$). Two angular grids ($19\times29$, $21\times31$)
