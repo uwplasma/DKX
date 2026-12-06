@@ -53,8 +53,8 @@ class SolverOptions:
             recycled Krylov routes).
         use_preconditioner: recycled-Krylov coarse-operator preconditioner on/off.
         preconditioner: which recycled-Krylov preconditioner to build —
-            ``"coarse"`` (dense block-Thomas over ``L``), ``"multigrid"``
-            (:mod:`dkx.multigrid`), ``"sparse"`` (:mod:`dkx.sparse_precond`,
+            ``"coarse"`` (dense block-Thomas over ``L``), ``"sparse"``
+            (:mod:`dkx.sparse_precond`,
             the same operator inverted exactly in a fill-reducing order), or
             ``"none"``.  ``None`` keeps whatever ``use_preconditioner``
             selects, so existing callers are unaffected.  A preconditioner

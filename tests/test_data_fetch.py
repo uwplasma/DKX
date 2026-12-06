@@ -390,7 +390,44 @@ def test_download_archive_accepts_matching_checksum_and_replaces_temp_file(tmp_p
     data_fetch._download_archive(manifest, destination)
 
     assert destination.read_bytes() == archive.read_bytes()
-    assert not destination.with_suffix(destination.suffix + ".tmp").exists()
+    assert sorted(p.name for p in destination.parent.iterdir()) == [destination.name]
+
+
+def test_concurrent_downloads_of_one_archive_do_not_collide(tmp_path: Path) -> None:
+    """Tasks of one Slurm step fetch the archive together; a shared ``.tmp`` name made
+    some of them fail with FileNotFoundError (2026-12-04, Perlmutter, 3 of 4 tasks)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    release_dir = tmp_path / "release"
+    release_dir.mkdir()
+    archive = release_dir / "payload.tar.gz"
+    archive.write_bytes(b"x" * (8 << 20))  # several read chunks, so the writers interleave
+    destination = tmp_path / "cache" / "payload.tar.gz"
+    manifest = {"release_url": release_dir.as_uri() + "/", "asset": archive.name,
+                "archive_sha256": data_fetch._sha256(archive)}
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda _: data_fetch._download_archive(manifest, destination), range(16)))
+    assert destination.read_bytes() == archive.read_bytes()
+    assert sorted(p.name for p in destination.parent.iterdir()) == [destination.name]
+
+
+def test_interrupted_download_leaves_no_temporary_file(tmp_path: Path, monkeypatch) -> None:
+    class Broken:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self, size):
+            raise ConnectionResetError("connection dropped")
+
+    monkeypatch.setattr(data_fetch, "urlopen", lambda url, timeout: Broken())
+    destination = tmp_path / "cache" / "payload.tar.gz"
+    manifest = {"release_url": "https://example.invalid/", "asset": "payload.tar.gz", "archive_sha256": "0"}
+    with pytest.raises(ConnectionResetError):
+        data_fetch._download_archive(manifest, destination)
+    assert list(destination.parent.iterdir()) == []
 
 
 def test_external_equilibrium_offline_missing_cache_raises(tmp_path: Path, monkeypatch) -> None:

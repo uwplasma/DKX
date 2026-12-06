@@ -300,6 +300,7 @@ def _merge_global_cli_args(argv: list[str], args: argparse.Namespace) -> argpars
         "verbose",
         "quiet",
         "cores",
+        "devices",
         "fortran_stdout",
         "distributed",
         "process_id",
