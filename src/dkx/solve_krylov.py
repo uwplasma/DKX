@@ -329,7 +329,7 @@ def _auto_preconditioner(op: KineticOperator, budget_gb: float | None) -> str:
     if (
         (op.with_er_xidot or op.with_er_xdot)
         and float(jnp.abs(op.dphi_hat_dpsi_hat_kinetic)) != 0.0
-        and _coarse_bands_fit(op)
+        and _coarse_bands_fit(op, indexed_in_loop=True)
     ):
         return "coarse_triangle"
     if op.with_magnetic_drifts:

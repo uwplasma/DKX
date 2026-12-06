@@ -283,7 +283,23 @@ def _coarse_generated_peak_bytes(op: KineticOperator) -> float:
     cs = math.isqrt(n_xi - 1) + 1 if n_xi > 1 else 1
     return (-(-n_xi // cs) + 3 * cs) * (n_t * n_z) ** 2 * 8.0
 
-def _coarse_bands_fit(op: KineticOperator, itemsize: int = 8) -> bool:
+#: Copies of the stored factors a Krylov program holds besides the factors, on an
+#: accelerator, for the routes that index them inside a loop (the reusable route's
+#: substitution scans, the speed triangle's per-speed scan).  XLA gives those loops
+#: the factors in another layout and copies them once into the program's temporaries:
+#: on an RTX A4000 the GCROT temporary exceeds the unpreconditioned one by 0.94-1.06
+#: times the stored bytes at 2,804 and 64,484 unknowns (4.59 GiB next to 4.2 GiB of
+#: factors at 759k; on an A100 the 672k W7-X FP speed triangle asked 10.16 GiB next to
+#: 9.9 GiB).  XLA:CPU makes no copy, and the dense route reads its rows unstacked and
+#: needs none on either backend.
+_ACCELERATOR_LOOP_COPIES = 1.0
+
+
+def _loop_copies() -> float:
+    return 0.0 if _device_memory_stats() is None else _ACCELERATOR_LOOP_COPIES
+
+
+def _coarse_bands_fit(op: KineticOperator, itemsize: int = 8, *, indexed_in_loop: bool = False) -> bool:
     """Whether the coarse preconditioner's dense bands fit this machine.
 
     Measured on the 2026-08-01 upstream campaign: five decks were killed by the OS
@@ -295,13 +311,16 @@ def _coarse_bands_fit(op: KineticOperator, itemsize: int = 8) -> bool:
 
     The budget is *available* memory, not physical RAM: see
     :func:`_available_memory_bytes` for the six-hour thrash that measuring
-    against physical RAM admits.
+    against physical RAM admits.  ``indexed_in_loop`` (the speed triangle) also
+    counts the copy an accelerator's Krylov program makes (:data:`_ACCELERATOR_LOOP_COPIES`).
     """
     budget = _coarse_memory_budget()
-    return budget is None or (
-        coarse_preconditioner_band_bytes(op) * itemsize / 8 * _COARSE_BAND_RESIDENT_OVERHEAD
-        <= _TIER2_GUARD_FRACTION * budget
-    )
+    need = coarse_preconditioner_band_bytes(op) * _COARSE_BAND_RESIDENT_OVERHEAD
+    if indexed_in_loop:  # the loop copies the rows the route stores, not the upper bound
+        _, counts = _coarse_row_layout(op)
+        n_t, n_z = op.f_shape[3:]
+        need += _loop_copies() * 3.0 * sum(counts) * (n_t * n_z) ** 2 * 8.0
+    return budget is None or need * itemsize / 8 <= _TIER2_GUARD_FRACTION * budget
 
 def _coarse_factors_fit(op: KineticOperator) -> bool:
     """Whether the reusable Schur-LU-only factors fit where the bands did not.
@@ -315,12 +334,13 @@ def _coarse_factors_fit(op: KineticOperator) -> bool:
     Against *available* memory and with the measured resident overhead, because
     this is the branch where getting it wrong hurts most: the factors are held
     for the life of the preconditioner, so a set that does not fit does not get
-    killed, it thrashes (:func:`_available_memory_bytes`).
+    killed, it thrashes (:func:`_available_memory_bytes`).  On an accelerator the
+    Krylov program's copy of the factors counts too (:data:`_ACCELERATOR_LOOP_COPIES`).
     """
     budget = _coarse_memory_budget()
     return budget is None or (
         coarse_preconditioner_factor_bytes(op)
-        * _COARSE_RESIDENT_OVERHEAD
+        * (_COARSE_RESIDENT_OVERHEAD + _loop_copies())
         <= _TIER2_GUARD_FRACTION * budget
     )
 
