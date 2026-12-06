@@ -70,23 +70,11 @@ from dkx.structured_direct import (  # noqa: E402
 # ``"coarse"`` is the historical default (block-Thomas over L with dense
 # ``Ntheta*Nzeta`` blocks); ``"sparse"`` eliminates in a fill-reducing order on
 # the host (:mod:`dkx.sparse_precond`), which is what the Fortran reference does.
-# Legendre blocks the "coupled" preconditioner factors with full speed coupling.
+# Legendre blocks the "coupled" preconditioner factors with full speed coupling, in
+# float64: their Schur complements reach cond 2e12 (NCSX H + e, E_r = 0), where float32
+# took 60-64 GCROT iterations on an A100 and 23 on a CPU against 14, and left the
+# electron flow 2.2e-5 off at tol 1e-7 (float64: 1e-13; CPU 101 -> 140 s).
 _COUPLED_PRECOND_KEEP = 2
-
-def _coupled_f32() -> bool:
-    """Whether the coupled preconditioner stores its dense ``L < keep`` factors in float32.
-
-    On a CPU only, where float32 shortens the dense build (#325: HSX FP 508 against
-    642 s, 17 iterations either way).  These Schur complements can be nearly singular:
-    on the NCSX H + e deck at E_r = 0 (665,270 unknowns) their 1-norm condition numbers
-    are 1.8e12 and 2.5e12, so a float32 LU is a different map in the near-null
-    directions.  On an A100 that took GCROT 60-64 iterations against 14 in float64,
-    with an answer that moved with the autotuned kernels, while the float64 build took
-    as long (21.7 against 22.1 s) for 1 GB more device memory.  On a CPU the deck still
-    finishes first in float32 (101 against 140 s; 23 against 14 iterations).  The tail
-    stays float32 on both.
-    """
-    return jax.default_backend() == "cpu"
 
 _TIER2_PRECONDITIONERS = ("coarse", "coarse_triangle", "coupled", "sparse", "sparse_triangle", "none")
 
@@ -354,7 +342,7 @@ def _auto_preconditioner(op: KineticOperator, budget_gb: float | None) -> str:
         available = _resident_memory_bytes(_available_memory_bytes, 1)
         budget = 0.5 * physical if physical is not None else 0.0
         budget = budget if available is None else min(budget, available)
-    peak = coupled_precond_peak_bytes(op, _COUPLED_PRECOND_KEEP, f32=_coupled_f32())
+    peak = coupled_precond_peak_bytes(op, _COUPLED_PRECOND_KEEP)
     return "coupled" if peak <= budget else "coarse"
 
 def _resolve_preconditioner(
@@ -403,7 +391,7 @@ def build_tier2_preconditioner(
     if kind == "coupled":
         from dkx.structured_direct import coupled_preconditioner  # noqa: PLC0415
 
-        return coupled_preconditioner(op, _COUPLED_PRECOND_KEEP, _coupled_f32())
+        return coupled_preconditioner(op, _COUPLED_PRECOND_KEEP)
     from dkx.sparse_precond import build_sparse_preconditioner  # noqa: PLC0415
 
     return build_sparse_preconditioner(

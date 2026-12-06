@@ -481,9 +481,7 @@ def _tail_lu(d: jnp.ndarray) -> tuple:
     return lu_factor(d.astype(jnp.float32))
 
 
-def _factor(
-    op: KineticOperator, keep: int | None = None, drifts: Any = None, f32: bool = False
-) -> CoupledSolver:
+def _factor(op: KineticOperator, keep: int | None = None, drifts: Any = None) -> CoupledSolver:
     n_s, n_x, n_xi, n_t, n_z = op.f_shape
     tz = n_t * n_z
     layout = _layout(op)
@@ -501,8 +499,8 @@ def _factor(
 
     keep = len(layout) if keep is None else max(2, min(int(keep), len(layout)))
 
-    def dense_lu(d: jnp.ndarray) -> tuple:  # float32 only when preconditioning
-        return lu_factor(d.astype(jnp.float32)) if f32 else lu_factor(d)
+    def dense_lu(d: jnp.ndarray) -> tuple:
+        return lu_factor(d)
 
     def pair_diag(l: int, act: np.ndarray) -> jnp.ndarray:
         """Per-pair angular diagonal blocks, plus the L-diagonal magnetic drifts
@@ -719,7 +717,7 @@ def _factor(
     return replace(solver, bc=bc)
 
 
-_factor_compiled = jax.jit(_factor, static_argnames=("keep", "f32"))
+_factor_compiled = jax.jit(_factor, static_argnames=("keep",))
 
 
 def _drift_parts(op: KineticOperator) -> Any:
@@ -727,7 +725,7 @@ def _drift_parts(op: KineticOperator) -> Any:
 
 
 def build_coupled_solver(
-    op: KineticOperator, keep: int | None = None, drifts: Any = None, f32: bool = False
+    op: KineticOperator, keep: int | None = None, drifts: Any = None
 ) -> CoupledSolver:
     """Factor the speed-coupled structured direct solver for ``op``.
 
@@ -738,26 +736,27 @@ def build_coupled_solver(
     ok, reason = coupled_available(op)
     if not ok:
         raise NotImplementedError(f"speed-coupled structured direct route unavailable: {reason}")
-    return _factor_compiled(op, keep=keep, drifts=drifts, f32=f32)
+    return _factor_compiled(op, keep=keep, drifts=drifts)
 
 
-def coupled_precond_peak_bytes(op: KineticOperator, keep: int, f32: bool = True) -> float:
+def coupled_precond_peak_bytes(op: KineticOperator, keep: int) -> float:
     """Peak RSS estimate of the coupled preconditioner build.
 
-    Stored factors (float32 tail per pair, dense ``l < keep`` in float32 with ``f32``), three float64
+    Stored factors (float32 tail per pair, float64 dense ``l < keep``), three float64
     dense blocks of elimination temporaries and a 2.5 GB floor (JAX, operator,
-    Krylov basis). Calibrated on office, 2026-10-07: 17.0 vs 16.6 GB measured on
-    HSX_FPCollisions_DKESTrajectories, 17.4 vs 17.0 GB on W7-X drifts noEr.
+    Krylov basis). Calibrated on office, 2026-10-07, with the dense factors then in
+    float32: 17.0 vs 16.6 GB measured on HSX_FPCollisions_DKESTrajectories, 17.4 vs
+    17.0 GB on W7-X drifts noEr.
     """
     tz = op.n_theta * op.n_zeta
     pairs = np.array([len(a) for a in _layout(op)], dtype=float)
     k = min(max(int(keep), 2), len(pairs))
     tail = pairs[k:].sum() * tz * tz * 4.0
-    dense = np.sum((pairs[:k] * tz) ** 2) * (4.0 if f32 else 8.0)
+    dense = np.sum((pairs[:k] * tz) ** 2) * 8.0
     return float(tail + dense + 3.0 * (pairs[0] * tz) ** 2 * 8.0 + 2.5 * 2.0**30)
 
 
-def coupled_preconditioner(op: KineticOperator, keep: int, f32: bool = False) -> tuple:
+def coupled_preconditioner(op: KineticOperator, keep: int) -> tuple:
     """``(precond, precond_t)`` from the truncated coupled factorization.
 
     The bootstrap- and flux-carrying low ``l`` keep the full speed coupling; the
@@ -766,7 +765,7 @@ def coupled_preconditioner(op: KineticOperator, keep: int, f32: bool = False) ->
     operator, so those decks precondition with their DKES part.
     """
     base = replace(op, with_er_xidot=False, with_er_xdot=False, with_magnetic_drifts=False)
-    solver = build_coupled_solver(base, keep, _drift_parts(op), f32)
+    solver = build_coupled_solver(base, keep, _drift_parts(op))
     return (lambda r: _solve_jit(solver, r, False)), (lambda r: _solve_jit(solver, r, True))
 
 
