@@ -75,11 +75,9 @@ What the script does:
      boundary coefficient -> implicit fixed-boundary equilibrium -> traceable
      Boozer transform -> flux-surface kinetic operator -> implicitly
      differentiated Krylov solve -> <J.B>, at the converged state, w.r.t. one
-     boundary Fourier coefficient (RBC(n=0, m=1)).  This demonstrates that
-     the converged loop composes with gradient-based shape optimization (the
-     flagship example's chain); the AD-vs-FD accuracy of each chain segment
-     is documented separately in gradient_verification.py and the flagship's
-     CI test, so here the value and sign are recorded, not re-verified;
+     boundary Fourier coefficient (RBC(n=0, m=1)). This records the value
+     and sign of the derivative. The gradient_verification.py benchmark
+     compares automatic differentiation with finite differences;
   5. writes the JSON record and renders the two-panel figure: <J.B>(s) per
      Picard iteration with the Redl proxy dashed for contrast, and the
      convergence history delta per iteration.
@@ -883,17 +881,13 @@ record = {
         "surface placement or per-surface resolution control."
     ),
     "claim_boundary": (
-        "The kinetic-vs-Redl discrepancy profile compares the full-Fokker-"
-        "Planck two-species drift-kinetic solve at Er = 0 and fixed reference "
-        "Coulomb logarithm (nu_n) with the Redl fit's own Sauter per-surface "
-        "collisionality model on the same equilibrium, geometry, and "
-        "profiles.  The split angular/velocity refined re-solves bound the "
-        "kinetic numerical error below the recorded discrepancy.  The gradient "
-        "hook records one finite end-to-end derivative through the "
-        "differentiable equilibrium -> Boozer -> kinetic chain at reduced "
-        "resolution; its AD-vs-FD accuracy is documented in "
-        "gradient_verification.py and the flagship optimization example, not "
-        "re-verified here."
+        "The comparison uses the same equilibrium, geometry, and profiles for both models. The "
+        "two-species full-Fokker-Planck solve uses Er = 0 and a fixed reference Coulomb logarithm "
+        "(nu_n). The Redl fit uses Sauter collisionality on each surface. Separate angular and "
+        "velocity refinements bound the kinetic numerical error below the reported discrepancy. At "
+        "reduced resolution, this benchmark records one finite derivative through the equilibrium "
+        "solve, Boozer transform, and kinetic solve. The gradient_verification.py benchmark "
+        "compares automatic differentiation with finite differences."
     ),
     "finding": (
         "The Picard iteration with the actual drift-kinetic solve in the "

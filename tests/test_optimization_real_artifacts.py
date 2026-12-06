@@ -179,7 +179,7 @@ def test_qa_bootstrap_current_comparison_artifact_is_vmec_backed_and_finite_iota
 
     assert payload["workflow"] == "dkx_vmex_qa_optimization_current_diagnostic"
     assert "vmex QA_optimization.py outputs" in payload["claim_boundary"]
-    assert "not a completed high-fidelity dkx kinetic bootstrap-current claim" in payload["claim_boundary"]
+    assert "It reports VMEC jdotb/sqrt(bdotb)." in payload["claim_boundary"]
     assert payload["targets"] == {"aspect_ratio": 5.0, "iota": 0.41}
     assert payload["comparison"]["status"] == "baseline_only"
     qa = payload["qa_optimization"]
@@ -187,5 +187,5 @@ def test_qa_bootstrap_current_comparison_artifact_is_vmec_backed_and_finite_iota
     assert abs(qa["metrics"]["aspect_ratio"] - 5.0) < 5.0e-3
     assert abs(qa["metrics"]["mean_iota"] - 0.41) < 2.0e-2
     assert qa["metrics"]["jdotb_over_root_bdotb_rms"] > 0.0
-    assert "preserve finite target iota" in " ".join(payload["promotion_plan"]["required_gates"])
+    assert "verify finite target iota and target aspect in the VMEC wout" in payload["promotion_plan"]["required_gates"]
     assert "FSABjHatOverRootFSAB2" in " ".join(payload["promotion_plan"]["required_gates"])

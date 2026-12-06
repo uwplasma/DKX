@@ -1,7 +1,7 @@
 """Differentiable ambipolar-Er / electron-root optimization workflow.
 
 Productizes ``d(ambipolar Er)/d(shape or profile)`` through the implicit
-ambipolar root, with robust multi-root
+ambipolar root, with multi-root
 resolution, ion / electron branch classification, and graceful handling of the
 branch transition (near-degenerate roots) at the electron-root onset.
 
@@ -52,7 +52,7 @@ What the script produces
    optimization that drives the ambipolar ``E_r`` toward a target by tuning a
    profile parameter, reporting the objective decreasing.  The differentiable
    root uses an exact dense solve, feasible only at reduced resolution, so it is
-   evaluated on a small deck and differentiates the robust ion root.
+   evaluated on a small deck and differentiates the ion root.
 
 Outputs: ``docs/_static/figures/paper_benchmarks/electron_root_optimization.png``
 (three panels: S-curve, Te/Ti bifurcation, optimization) and the companion
@@ -279,7 +279,7 @@ def select_root(roots: list[dict], *, prefer: str) -> dict | None:
     Pick the requested stable branch: the electron root is the most positive
     stable (``dJr/dEr > 0``) root; the ion root is the most negative stable
     root.  Near-degenerate (fold) roots (``|dJr/dEr|`` tiny) are skipped -- a
-    fold root is not a robust operating point.  Falls back to the other stable
+    fold root has too small a slope. Falls back to the other stable
     branch, then to any root.
     """
     stable = [r for r in roots if r["slope"] > 1e-14]
@@ -637,25 +637,20 @@ def build_record(scurve: dict, bif: dict, diff: dict) -> dict:
         },
         "differentiable": diff,
         "root_selection_rule": (
-            "Classify by dJr/dEr sign (stable iff dJr/dEr > 0; the field relaxes "
-            "as dEr/dt ~ -J_r) and by E_r sign (ion root E_r<0, electron root "
-            "E_r>0). Select the requested stable branch (most positive stable = "
-            "electron; most negative stable = ion); skip near-degenerate fold "
-            "roots (|dJr/dEr| tiny) as non-robust operating points."
+            "Classify by dJr/dEr sign (stable iff dJr/dEr > 0; the field relaxes as dEr/dt ~ -J_r) "
+            "and by E_r sign (ion root E_r<0, electron root E_r>0). Select the requested stable "
+            "branch (most positive stable = electron; most negative stable = ion); exclude roots near "
+            "the fold because |dJr/dEr| is small."
         ),
         "modeling_note": (
-            "The physical m_e/m_i=1/1836 geometrically suppresses the electron "
-            "neoclassical channel by (rho_e/rho_i)^2 on this analytic single-"
-            "helicity field and pushes its superbanana resonance outside the "
-            "laptop-resolvable E_r window, so that deck yields only the ion root "
-            "across a wide profile scan. A reduced mass ratio mHat_e=0.25 brings "
-            "the electron channel and its resonance into the same E_r window as "
-            "the ion channel; the branch structure (ion/unstable/electron, the "
-            "saddle-node transition, the implicit-diff sensitivity) is identical. "
-            "The differentiable root uses an exact dense solve (feasible only at "
-            "reduced resolution) and differentiates the robust ion root; the "
-            "electron-root S-curve is resolved by the block solve at converged "
-            "resolution."
+            "On this analytic single-helicity field, the physical mass ratio m_e/m_i=1/1836 "
+            "suppresses the electron neoclassical channel by (rho_e/rho_i)^2. Its superbanana "
+            "resonance lies outside the resolved E_r range, and the profile scan finds only the ion "
+            "root. The reduced mass ratio mHat_e=0.25 moves the electron channel and its resonance "
+            "into the same E_r range as the ion channel. It retains the ion, unstable and electron "
+            "branches, the saddle-node transition, and the implicit derivative. An exact dense solve "
+            "differentiates the ion root at reduced resolution. The block solve resolves the "
+            "electron-root S-curve at converged resolution."
         ),
         "provenance": {
             "resolution_scan": RES_SCAN,
