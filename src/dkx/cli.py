@@ -1033,6 +1033,8 @@ def main(argv: list[str] | None = None) -> int:
     # No CLI-side default core count: when --cores/DKX_CORES is absent the
     # package import already clamped the threadpool to min(8, cpu_count).
     _apply_cores_setting(args.cores)
+    if args.devices is not None:
+        os.environ["DKX_DEVICES"] = str(args.devices)
     _apply_parallel_runtime_settings(args)
     if args.fortran_stdout is True:
         os.environ["DKX_FORTRAN_STDOUT"] = "1"

@@ -398,8 +398,9 @@ def run_transport_matrix(
     _emit_lines(emit, [console.main_solve_done_line(seconds=solve_seconds)])
     # ``solve`` judges the residual against the requested tolerance alone, which
     # can sit inside the BLAS/LAPACK rounding of a direct solve; only a residual
-    # above that floor too is a failure.
-    if not (result.converged or _residual_at_floor(op, result.x, rhs, result.residual_norms)):
+    # above that floor (``_backward_error_floor``) too is a failure.
+    if not (result.converged
+            or _residual_at_floor(op, result.x, rhs, result.residual_norms, tol=solver.tol)):
         raise RuntimeError(
             f"transport-matrix solve did not converge (method={result.method}, "
             f"residuals={np.asarray(result.residual_norms)!r})"
@@ -728,7 +729,8 @@ def run_profile(
     _emit_lines(emit, [console.main_solve_done_line(seconds=solve_seconds)])
     if not (
         result.converged
-        or (not op.include_phi1 and _residual_at_floor(op, result.x, rhs, result.residual_norms))
+        or (not op.include_phi1
+            and _residual_at_floor(op, result.x, rhs, result.residual_norms, tol=solver.tol))
     ):
         raise RuntimeError(
             f"RHSMode=1 solve did not converge (method={result.method}, "

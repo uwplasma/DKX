@@ -25,6 +25,7 @@ from types import SimpleNamespace
 import jax
 import jax.numpy as jnp
 import dataclasses
+import re
 
 import numpy as np
 import pytest
@@ -2074,6 +2075,33 @@ def test_zero_rhs_requires_the_explicit_absolute_tolerance() -> None:
     assert _converged_flag(np.array([0.0]), rhs, tol=1e-10, atol=0.0)
     assert not _converged_flag(np.array([1e-30]), rhs, tol=1e-10, atol=0.0)
     assert _converged_flag(np.array([1e-12]), rhs, tol=1e-10, atol=1e-12)
+
+
+def test_the_rounding_floor_never_admits_a_first_truncated_sweep() -> None:
+    """A truncated sweep that misses ``tol`` is corrected, even inside the floor.
+
+    Two species (Z = 6, m = 6, n = 0.01 added), nu_n = 0.1, 9x40x4: the first
+    sweep leaves relative residual 1.7e-9 at backward error 5e-16, inside the
+    rounding floor (2.3e-8), with its l <= 2 blocks 9.5e-7 off the full
+    solve. Only the defect correction makes them agree.
+    """
+    text = _load_text("pas_1species_PAS_noEr_tiny_scheme1")
+    for key, value in dict(
+        Zs="1 6", mHats="1.0d+0 6.0d+0", nHats="1.0d+0 0.01d+0", THats="0.5d+0 0.5d+0",
+        dNHatdrHats="-6.0d+0 -6.0d-2", dTHatdrHats="-3.0d+0 -3.0d+0", nu_n="0.1",
+        includeXDotTerm=".false.", includeElectricFieldTermInXiDot=".false.",
+        Ntheta="9", Nxi="40", Nx="4",
+    ).items():
+        text, count = re.subn(rf"(?mi)^(\s*{key}\s*=).*$", rf"\g<1> {value}", text)
+        assert count == 1, key
+    op = KineticOperator.from_namelist(parse_sfincs_input_text(text))
+
+    def low(result):
+        return np.asarray(result.x)[: op.f_size].reshape(*op.f_shape[:3], -1)[:, :, :3]
+
+    full = low(solve(op, op.rhs(), method="block_tridiagonal", tol=1e-10, emit=None))
+    truncated = low(solve(op, op.rhs(), method="block_tridiagonal_truncated", tol=1e-10, emit=None))
+    assert np.linalg.norm(truncated - full) <= 1e-10 * np.linalg.norm(full)
 
 
 def test_invalid_residual_or_rhs_norm_is_rejected() -> None:
