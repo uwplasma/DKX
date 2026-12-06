@@ -58,7 +58,8 @@ structured solves reuse factors for the transpose. Generated full recovery
 retains Schur factors and refines with the original action when its storage
 estimate fits the budget; otherwise it uses the generated RHS map's pullback,
 including its setup. Partial generated
-recovery retains its reduced-system derivative. Sparse direct refuses AD.
+recovery retains its reduced-system derivative, with one in-graph defect
+correction when the retained rows miss ``tol``. Sparse direct refuses AD.
 
 Full-state implicit routes recompute forward/transpose residuals from their
 original physical actions. Unless ``check_adjoint=False``, a missed requested
@@ -122,6 +123,7 @@ from dkx.solve_common import (  # noqa: E402,F401  (re-exported: dkx.solve API)
     SolveResidualRecord,
     SolveResult,
     _AUTO_RESTART_PROBE,
+    _admit,
     _as_columns,
     _converged_flag,
     _krylov_basis_budget_bytes,
@@ -452,9 +454,10 @@ def solve(
             (full-state structured and recycled Krylov; sparse direct refuses).
             Generated full recovery builds its transpose from the generated
             RHS pullback; partial recovery retains the reduced-system derivative.
-        check_adjoint: (differentiable full-state structured and recycled Krylov,
-            default on) return NaN when the forward or the adjoint (transposed)
-            solve misses its residual, in-graph, with no host callback. A
+        check_adjoint: (differentiable routes, default on) return NaN when the
+            forward or the adjoint (transposed) solve misses its residual
+            (partial truncated recovery: the rows its retained blocks fix),
+            in-graph, with no host callback. A
             stalled *adjoint* solve is invisible from the outside: the forward
             solution is fine and only the implicit-function-theorem gradient
             is wrong, which is how the singular Fokker-Planck +
@@ -824,20 +827,33 @@ def solve(
                     subsystem_batch=subsystem_batch, adjoint_window=tier1_adjoint_window,
                     memory_budget_gb=tier1_memory_budget_gb,
                 )
-                if not (result.converged or differentiable):
-                    # One defect correction before the dense Krylov fallback: at low
-                    # collisionality ||A|| ||x|| >> ||b|| leaves the elimination's
-                    # rounding just above tol. Rows l < keep-1 see only solved blocks,
-                    # so their residual is exact; row keep-1 belongs to the reduced system.
-                    # A full-state solve (keep == Nxi) corrects every row.
-                    cut = op.n_xi if keep == op.n_xi else keep - 1
-                    def low_residual(x):
-                        r = rhs2d - jax.vmap(op.apply, 1, 1)(x)
-                        f = r[: op.f_size].reshape(*op.f_shape, -1).at[:, :, cut:].set(0.0)
-                        return r.at[: op.f_size].set(f.reshape(op.f_size, -1))
-                    x = result.x + _solve_tier1_truncated(
-                        op, low_residual(result.x), keep=keep, tol=tol, atol=atol,
+                # One defect correction before the dense Krylov fallback: at low
+                # collisionality ||A|| ||x|| >> ||b|| leaves the elimination's
+                # rounding just above tol. Rows l < keep-1 see only solved blocks,
+                # so their residual is exact; row keep-1 belongs to the reduced system.
+                # A full-state solve (keep == Nxi) corrects every row.
+                cut = op.n_xi if keep == op.n_xi else keep - 1
+                def low_residual(x):
+                    r = rhs2d - jax.vmap(op.apply, 1, 1)(x)
+                    f = r[: op.f_size].reshape(*op.f_shape, -1).at[:, :, cut:].set(0.0)
+                    return r.at[: op.f_size].set(f.reshape(op.f_size, -1))
+                def corrected(x):
+                    return x + _solve_tier1_truncated(
+                        op, low_residual(x), keep=keep, tol=tol, atol=atol,
                         subsystem_batch=subsystem_batch).x
+                x = result.x
+                if differentiable:
+                    # ``converged`` is blind under tracing: test, correct and
+                    # guard in-graph, as the full-state routes do.
+                    def admit(x, factor=1.0):
+                        return _admit(x, low_residual(x), rhs2d, (tol, atol, factor))[0]
+                    x = jax.lax.cond(jnp.all(admit(x)), lambda v: v, corrected, x)
+                    if check_adjoint:
+                        # A product, so the gradient is NaN too, not zero.
+                        x = x * jnp.where(admit(x, adjoint_residual_factor), 1.0, jnp.nan)
+                elif not result.converged:
+                    x = corrected(x)
+                if x is not result.x:
                     res = jnp.linalg.norm(low_residual(x), axis=0)
                     result = replace(result, x=x, residual_norms=res,
                                      converged=_converged_flag(res, rhs2d, tol, atol))
