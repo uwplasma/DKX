@@ -541,8 +541,9 @@ def solve(
             factors runs five of them, then two cycles of 100, then continues
             from its iterate at the longest restart, at most 1,000 and at most
             ``total_size``, whose
-            GCROT basis (``restart * total_size * 8`` bytes: DKX's fixed
-            preconditioners let SOLVAX keep only ``V``) fits ``krylov_memory_budget_gb``.
+            GCROT basis fits ``krylov_memory_budget_gb``. The coupled
+            preconditioner keeps both the Arnoldi and preconditioned bases.
+            Its GPU budget also covers XLA workspace copies.
             Probe and wide cycles together use at most ``30 * max_restarts``
             inner steps per RHS (the remainder rounded down to whole wide
             cycles), and the escalation ladder's larger-budget rung uses the
@@ -557,9 +558,10 @@ def solve(
             FGMRES basis of the ``restart=None`` policy may take. ``None`` reads
             the ``DKX_KRYLOV_MEMORY_BUDGET_GB`` environment variable, else a
             quarter of the memory available when the solve widens (256 MiB
-            where available memory cannot be read). It bounds the basis
-            estimate, not the solver's total memory. Ignored with an integer
-            ``restart``.
+            where available memory cannot be read). With automatic
+            preconditioner selection this value also caps the coupled peak
+            estimate for the initial restart. On a GPU, available memory
+            refers to the JAX allocator pool on the selected device.
         tier1_memory_budget_gb: budget (GB) above which ``method="auto"``
             prefers the memory-lean truncated structured direct kernel over
             the full-band factorization.  ``None`` reads the ``DKX_TIER1_MEMORY_BUDGET_GB``
@@ -881,7 +883,10 @@ def solve(
         pass  # structured direct result stands.
     elif chosen == "gmres":
         first_kind = (
-            _auto_preconditioner(op, krylov_memory_budget_gb)
+            _auto_preconditioner(
+                op, krylov_memory_budget_gb, restart=restart, recycle_dim=recycle_dim,
+                device=target_device or _single_device_of(rhs2d), emit=emit,
+            )
             if method == "auto" and preconditioner is None and use_preconditioner
             and not differentiable and precond is None
             else _resolve_preconditioner(preconditioner, use_preconditioner)
