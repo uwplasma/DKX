@@ -31,6 +31,21 @@ the state is accepted at
 $\min(32\,\epsilon_{64}(\lVert A\rVert\lVert x\rVert+\lVert b\rVert),\,10^{-6}\lVert b\rVert)$
 and the run prints the relative residual it reached next to the tolerance.
 
+Small moments need more. For the electron flow or the bootstrap current near
+$E_r = 0$ on a two-species deck, use $10^{-9}$ to $10^{-10}$ (`solverTolerance`
+in a namelist, whose default is $10^{-6}$). On an NCSX hydrogen-electron deck at
+$E_r = 0$, three GPU runs at $10^{-7}$ gave electron flows $3.5\times10^{-4}$ to
+$1.6\times10^{-3}$ (relative) from the converged value; at $10^{-10}$ two runs
+agreed to $1.5\times10^{-6}$, and CPU and GPU to about $10^{-6}$, for about 30%
+more iterations.
+
+GPU runs are bitwise repeatable only with
+`XLA_FLAGS=--xla_gpu_deterministic_ops=true` or with a warm compilation cache:
+each fresh compile autotunes its kernels by timing, and different kernels round
+differently. CPU runs are repeatable at a fixed `DKX_CORES`. Repeatable is not
+accurate: on the same deck, deterministic GPU runs at $10^{-7}$ agreed bitwise
+and were still $2.4\times10^{-4}$ from the converged electron flow.
+
 ## Refining the $E_r$ search
 
 For `workflow = "ambipolar_profile"`, the `[convergence]` table refines the
