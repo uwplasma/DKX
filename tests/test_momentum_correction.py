@@ -219,3 +219,16 @@ def test_bootstrap_term_collision_model_option() -> None:
     assert KineticBootstrapMismatch(profiles, collision_model="fokker_planck").collision_operator == 0
     with pytest.raises(ValueError, match="collision_model"):
         KineticBootstrapMismatch(profiles, collision_model="sugama")
+
+
+def test_loose_eager_solve_matches_the_strict_one_with_a_radial_electric_field() -> None:
+    """At ``E_r != 0`` the PAS solves are not the truncated elimination; the eager call
+    stops them at 1e-3 and refines, and must land on the strict (differentiable) answer."""
+    from dkx.momentum_correction import friction_drives, momentum_corrected_solve
+
+    pas, fp = _operators({**_P_E, "Er = 0.0d+0": "Er = 10.0"})
+    friction = friction_drives(pas, fp)
+    eager, strict = (_moments(pas, momentum_corrected_solve(pas, friction=friction, differentiable=d).state)
+                     for d in (False, True))  # fmt: skip
+    assert eager[0] == pytest.approx(strict[0], rel=1e-6)
+    np.testing.assert_allclose(eager[1], strict[1], rtol=1e-5)
