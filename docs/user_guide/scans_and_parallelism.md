@@ -143,6 +143,12 @@ iterative and small single solves are slower on a GPU than on a CPU because
 they are dominated by serial, dispatch-bound iterations
 ({doc}`../benchmarks/performance`).
 
+Across the GPUs of one node (Perlmutter GPU node, 4× A100-SXM4-80GB, a 334,566-unknown deck, compiled
+scans): 64 points take 13.1 s on one GPU, 8.0 s on two and 4.0 s on four, with peak
+memory per GPU falling from 1.9 to 1.1 GiB; 16 points per GPU take 4.0 s on one to four.
+`python tools/benchmarks/batched_scaling.py measure` records these numbers and `plot`
+draws the README figure from them.
+
 ### Radial ambipolar profiles
 
 `dkx.representative.radial_profiles` runs one batched $E_r$ scan per surface
