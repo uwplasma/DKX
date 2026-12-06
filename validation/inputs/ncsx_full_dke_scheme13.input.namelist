@@ -1,0 +1,95 @@
+&general
+  RHSMode = 1
+/
+&geometryParameters
+  geometryScheme = 13
+  inputRadialCoordinate = 3
+  inputRadialCoordinateForGradients = 4
+  rN_wish = 0.5
+  aHat = 3.2263405542475321e-01
+  Nperiods = 3
+  iota = -4.6894770860671997e-01
+  GHat = 2.3203978538513184e+00
+  IHat = -3.3861724659800529e-03
+  psiAHat = 7.9111180348606688e-02
+  boozer_bmnc(0,0) = 1.5451281070709229e+00
+  boozer_bmnc(0,-1) = 3.6554031539708376e-03
+  boozer_bmnc(0,-2) = -9.4960490241646767e-03
+  boozer_bmnc(0,-3) = -3.0864267610013485e-03
+  boozer_bmnc(0,-4) = -2.3509727325290442e-03
+  boozer_bmnc(0,-5) = 1.7765504308044910e-03
+  boozer_bmnc(0,-6) = 3.6940907011739910e-04
+  boozer_bmnc(1,6) = -1.6352161765098572e-04
+  boozer_bmnc(1,5) = 1.3501474168151617e-03
+  boozer_bmnc(1,4) = -2.4090385704766959e-04
+  boozer_bmnc(1,3) = 2.5808135978877544e-04
+  boozer_bmnc(1,2) = -5.0711808726191521e-03
+  boozer_bmnc(1,1) = -1.0165124200284481e-02
+  boozer_bmnc(1,0) = -1.0136204957962036e-01
+  boozer_bmnc(1,-1) = -1.3658177340403199e-03
+  boozer_bmnc(1,-2) = 1.3857826124876738e-03
+  boozer_bmnc(1,-3) = 4.5975008979439735e-03
+  boozer_bmnc(1,-4) = 7.8861287329345942e-04
+  boozer_bmnc(1,-5) = 6.1282969545572996e-04
+  boozer_bmnc(1,-6) = -9.5746183069422841e-04
+  boozer_bmnc(2,5) = 1.6161080566234887e-04
+  boozer_bmnc(2,4) = -6.7266041878610849e-04
+  boozer_bmnc(2,3) = -1.7175788525491953e-03
+  boozer_bmnc(2,2) = -2.9247757629491389e-04
+  boozer_bmnc(2,1) = -1.0272609069943428e-03
+  boozer_bmnc(2,0) = -1.5673184767365456e-02
+  boozer_bmnc(2,-1) = 8.7877791374921799e-03
+  boozer_bmnc(2,-2) = -3.3472361974418163e-03
+  boozer_bmnc(2,-3) = -2.3247355420608073e-04
+  boozer_bmnc(2,-4) = -1.8028822960332036e-03
+  boozer_bmnc(2,-5) = -1.5637281467206776e-04
+  boozer_bmnc(3,5) = 1.5664967941120267e-04
+  boozer_bmnc(3,4) = 2.4958231369964778e-04
+  boozer_bmnc(3,3) = -9.9862704519182444e-04
+  boozer_bmnc(3,2) = -8.9230731828138232e-04
+  boozer_bmnc(3,1) = -6.6363980295136571e-04
+  boozer_bmnc(3,0) = 3.2701794989407063e-03
+  boozer_bmnc(3,-1) = -5.1586568588390946e-04
+  boozer_bmnc(3,-2) = -2.1748880390077829e-03
+  boozer_bmnc(3,-3) = 2.3192369844764471e-03
+  boozer_bmnc(3,-5) = 2.1877558901906013e-04
+  boozer_bmnc(4,3) = -3.4130073618143797e-04
+  boozer_bmnc(4,1) = 1.6811091336421669e-04
+  boozer_bmnc(4,-1) = -1.1222126195207238e-03
+  boozer_bmnc(4,-2) = 3.7055579014122486e-04
+  boozer_bmnc(4,-3) = 2.0047479483764619e-04
+  boozer_bmnc(4,-4) = -5.6358659639954567e-04
+  boozer_bmnc(4,-5) = -2.1854331134818494e-04
+  boozer_bmnc(4,-6) = -1.5521477325819433e-04
+  boozer_bmnc(5,-1) = 3.1321737333200872e-04
+/
+&speciesParameters
+  Zs = 1
+  mHats = 1.000000000000e+00
+  nHats = 4.7434164902525664e+00
+  THats = 8.0000000000000004e-01
+  dNHatdrHats = -1.2649110640673511e+00
+  dTHatdrHats = -2.0000000000000000e+00
+/
+&physicsParameters
+  Delta = 4.5694d-3
+  alpha = 1d+0
+  nu_n = 8.330000e-03
+  Er = -1.0000000000000000e+00
+  collisionOperator = 0
+  includeXDotTerm = .true.
+  includeElectricFieldTermInXiDot = .true.
+  useDKESExBDrift = .false.
+  includePhi1 = .false.
+/
+&resolutionParameters
+  Ntheta = 11
+  Nzeta = 21
+  Nxi = 31
+  Nx = 5
+  solverTolerance = 1.0e-07
+/
+&otherNumericalParameters
+/
+&preconditionerOptions
+/
