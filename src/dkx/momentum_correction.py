@@ -233,7 +233,8 @@ def momentum_corrected_solve(
         n_sonine: Sonine terms; 2 is the 13-moment method of Sugama & Nishimura,
             3 the ``j_x = 2`` moment technique of Maassberg et al.
         tol, differentiable: passed to :func:`dkx.solve.solve`. Each refined PAS
-            solve must meet ``tol``; a miss raises (NaN under tracing).
+            solve must meet ``tol``, or ``loose**(refine + 1)`` when the eager
+            solves are loosened; a miss raises (NaN under tracing).
         refine: iterative-refinement steps on the PAS solves, default 1 for a
             non-differentiable call (whose solves stop at 1e-3) and 0 otherwise
             (the electron Sonine drives are steep in speed; the elimination meets
@@ -254,12 +255,14 @@ def momentum_corrected_solve(
     # Every drive and every moment lives on Legendre modes l <= 2, which the
     # truncated elimination returns exactly: no route needs to keep all of them.
     kw = dict(method="auto", tol=loose, differentiable=differentiable, emit=None)
+    # Each refinement step squares a loosened solve's relative residual.
+    held = tol if loose == tol else max(tol, loose ** (refine + 1))
     b2 = _fsa(op, op.b_hat**2)
     # One column per unit B-shaped Sonine flow, alpha_bk = B / <B^2>.
     unit = jnp.eye(s_n * n_sonine).reshape(-1, s_n, n_sonine)[..., None, None] * op.b_hat / b2
     rhs0 = op.rhs() if rhs is None else jnp.asarray(rhs)
     cols = jnp.concatenate([rhs0[:, None], _drive(op, d_phi, unit).T], axis=1)
-    sol, factors = _refined_solve(op, cols, kw, refine, tol)
+    sol, factors = _refined_solve(op, cols, kw, refine, held)
     g0, h = sol[:, 0], sol[:, 1:].T
 
     test = _projection(op, n_sonine)
@@ -271,7 +274,7 @@ def momentum_corrected_solve(
     # the corrected state shares g0's; its friction is a known drive.
     alpha0 = _sonine_coefficients(op, g0, test)
     alpha_ps = alpha0 - op.b_hat * flow(g0)[..., None, None] / b2
-    p = _refined_solve(op, _drive(op, d_phi, alpha_ps)[:, None], kw, refine, tol, factors)[0][:, 0]
+    p = _refined_solve(op, _drive(op, d_phi, alpha_ps)[:, None], kw, refine, held, factors)[0][:, 0]
     w = flow(h).reshape(len(h), -1).T  # W_ij = <B alpha_i(h_j)>
     a = jnp.linalg.solve(jnp.eye(len(h)) - w, (flow(g0) + flow(p)).reshape(-1))
     f = g0 + p + a @ h

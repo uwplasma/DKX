@@ -170,7 +170,7 @@ def test_a_missed_tolerance_is_reported_not_returned() -> None:
     pas, fp = _operators()
     friction = friction_drives(pas, fp, 1)
     with pytest.raises(RuntimeError, match="momentum-corrected PAS solve"):
-        momentum_corrected_solve(pas, friction=friction, n_sonine=1, tol=1e-16, differentiable=False)
+        momentum_corrected_solve(pas, friction=friction, n_sonine=1, tol=1e-16, refine=0, differentiable=False)
 
 
 def test_gradient_matches_finite_differences(electron_ion) -> None:
