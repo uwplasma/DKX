@@ -75,7 +75,7 @@ EXPECTED = {
     "15_optimization": ("lower)", "central difference"),
     "16_full_trajectories": ("full/DKES", "particle flux DKES"),
     "17_vmex_geometry": ("VMEX: converged", "geometry sha256: "),
-    "18_gpu": ("first", "repeat"),
+    "18_gpu": ("first", "repeat", "all converged: True"),
     "19_plotting": ("panels.png", "heatFlux_vm_psiHat"),
     "20_cross_code_conversion": ("YANCC dshape", "MONKES w7x", "SFINCS tiny", "against the 2% gate: pass"),
 }
