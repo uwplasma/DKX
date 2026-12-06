@@ -1,0 +1,182 @@
+name: Weekly
+
+# What the per-push suite in ci.yml leaves out: the tests marked `slow` (the
+# QH <j.B> comparison with SFINCS and Redl, the W7-X and electron-root ambipolar
+# benchmarks, the 1/nu surrogate against the full solve, the VMEX bootstrap
+# examples), a rerun of one sealed DKX-vs-SFINCS record, the fast physics tests
+# on hosted Linux x86, and the `gpu` tests on a CUDA runner. None of these jobs
+# is a required check. A workflow of its own has its own concurrency group, so a
+# push to main never cancels a weekly run.
+on:
+  schedule:
+    - cron: "41 3 * * 6"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  JAX_ENABLE_X64: "True"
+  DKX_PROFILE: "0"
+
+jobs:
+  slow:
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-22.04"') }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # One shard per heavy benchmark module, so its module-scoped scan runs
+        # once; the last shard takes every other slow test.
+        tests:
+          - tests/test_paper_benchmark_w7x_ambipolar.py
+          - tests/test_paper_benchmark_electron_root.py
+          - --ignore=tests/test_paper_benchmark_w7x_ambipolar.py --ignore=tests/test_paper_benchmark_electron_root.py
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tool cache for self-hosted runners
+        if: runner.environment == 'self-hosted'
+        run: echo "AGENT_TOOLSDIRECTORY=$RUNNER_TOOL_CACHE" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: "3.11"
+          enable-cache: false
+          activate-environment: true
+          venv-path: ${{ runner.temp }}/venv
+      - name: Install, with the VMEX and Boozer versions the coverage shard pins
+        run: |
+          uv pip install ".[dev]"
+          python -c 'import importlib.metadata as m; print("jax==" + m.version("jax") + "\njaxlib==" + m.version("jaxlib"))' > "${RUNNER_TEMP}/constraints.txt"
+          uv pip install -c "${RUNNER_TEMP}/constraints.txt" vmex==0.13.0 booz_xform_jax==0.5.1
+          python -m dkx.validation.data_fetch --quiet
+          echo "DKX_COMPILATION_CACHE_DIR=${RUNNER_TEMP}/jax_compilation_cache" >> "${GITHUB_ENV}"
+          echo "MPLCONFIGDIR=${RUNNER_TEMP}/matplotlib" >> "${GITHUB_ENV}"
+      - name: Slow tests
+        # One process per shard: these are the heaviest tests in the suite, and
+        # two xdist workers could exceed the runner's memory.
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: |
+          # shellcheck disable=SC2086 # TESTS holds several arguments
+          python -m pytest -q -m slow -p no:cacheprovider ${TESTS}
+
+  sealed-record:
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-22.04"') }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tool cache for self-hosted runners
+        if: runner.environment == 'self-hosted'
+        run: echo "AGENT_TOOLSDIRECTORY=$RUNNER_TOOL_CACHE" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: "3.11"
+          enable-cache: false
+          activate-environment: true
+          venv-path: ${{ runner.temp }}/venv
+      - name: Install
+        run: |
+          uv pip install "."
+          echo "DKX_COMPILATION_CACHE_DIR=${RUNNER_TEMP}/jax_compilation_cache" >> "${GITHUB_ENV}"
+      - name: Rerun rung main_A of validation/phi1_sfincs_benchmark_v1.json against its SFINCS numbers
+        # The registry audit re-derives the gates from the sealed numbers only;
+        # this solves the rung again with the current code and applies the same
+        # DKX-vs-SFINCS gate to the fresh fluxes and Phi1 rms.
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          import numpy as np
+
+          from dkx.phi1 import solve_phi1
+          from dkx.run import profile_moments_from_operator
+
+          sys.path.insert(0, "tools/paper_benchmarks")
+          from audit_phi1_sfincs_benchmark import CODE_GATE
+
+          record = json.loads(Path("validation/phi1_sfincs_benchmark_v1.json").read_text())
+          row = next(r for r in record["rows"] if r["case"] == "main_A")
+          text = Path(record["decks"]["main"], "input.namelist").read_text()
+          for key, value in zip(("Ntheta", "Nzeta", "Nxi", "Nx"), row["Ntheta_Nzeta_Nxi_Nx"]):
+              text = re.sub(rf"(?m)^\s*{key}\s*=.*$", f"  {key} = {value}", text)
+          deck = Path(tempfile.mkdtemp(), "input.namelist")
+          deck.write_text(text)
+          result = solve_phi1(deck, tol=1e-11)
+          moments = profile_moments_from_operator(result.operator, result.x)
+          fresh = np.append(np.ravel(moments["particleFlux_vm_psiHat"]),
+                            np.sqrt(np.mean(np.asarray(result.phi1_hat) ** 2)))
+          sfincs = np.append(row["sfincs_particleFlux_vm_psiHat"], row["sfincs_phi1_rms"])
+          sealed = np.append(row["dkx_particleFlux_vm_psiHat"], row["dkx_phi1_rms"])
+          worst = float(np.max(np.abs(fresh / sfincs - 1.0)))
+          drift = float(np.max(np.abs(fresh / sealed - 1.0)))
+          print(f"main_A: DKX vs SFINCS {worst:.2e} (gate {CODE_GATE:.0e}); vs sealed DKX {drift:.2e}")
+          if not worst <= CODE_GATE:
+              raise SystemExit("the fresh Phi1 solve no longer matches the sealed SFINCS numbers")
+          PY
+
+  linux-physics:
+    # Hosted Linux x86: every other test job runs on the self-hosted macOS
+    # runners, so this is the suite's one check on another platform.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: "3.11"
+          enable-cache: false
+          activate-environment: true
+          venv-path: ${{ runner.temp }}/venv
+      - name: Install
+        run: |
+          uv pip install ".[dev]"
+          python -m dkx.validation.data_fetch --quiet
+      - name: Analytic limits, Fortran SFINCS parity and literature references
+        run: |
+          python -m pytest -q -n 2 -m "not slow" -p no:cacheprovider \
+            tests/test_physics_limits.py \
+            tests/test_transport_limits.py \
+            tests/test_collision_physics_gates.py \
+            tests/test_bootstrap_redl_tokamak.py \
+            tests/test_shaing_callen.py \
+            tests/test_beidler_w7x_reference.py \
+            tests/test_kinetic_operator_fortran_parity.py \
+            tests/test_magnetic_drifts_parity.py
+
+  gpu:
+    # The office A4000 runners are shared with other jobs: no preallocation.
+    runs-on: [self-hosted, Linux, uwplasma-gpu]
+    timeout-minutes: 20
+    env:
+      XLA_PYTHON_CLIENT_PREALLOCATE: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: "3.11"
+          enable-cache: false
+          activate-environment: true
+          venv-path: ${{ runner.temp }}/venv
+      - name: Install
+        run: |
+          uv pip install ".[dev]" "jax[cuda12]"
+          echo "DKX_COMPILATION_CACHE_DIR=${RUNNER_TEMP}/jax_compilation_cache" >> "${GITHUB_ENV}"
+          echo "MPLCONFIGDIR=${RUNNER_TEMP}/matplotlib" >> "${GITHUB_ENV}"
+      - run: python -c "import jax; assert jax.default_backend() == 'gpu', jax.devices()"
+      - run: python -m pytest -q -m gpu -p no:cacheprovider

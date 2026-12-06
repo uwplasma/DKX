@@ -184,8 +184,10 @@ surface flows are the energy-convolved viscosity coefficients, the monoenergetic
 convolution done on DKX's speed grid) and $p$ the response to the friction of $g_0$'s
 Pfirsch–Schlüter flow. $\langle j\cdot B\rangle$, the flows and the radial fluxes are then
 read off $f$ with the ordinary moment table, so the fluxes carry their back-substituted
-correction. Cost: one PAS elimination with $1 + NS$ right-hand sides and one more solve,
-for $N$ Sonine terms and $S$ species, plus an $NS \times NS$ dense solve; everything is
+correction. Cost: one PAS solve with $1 + NS$ right-hand sides ($N$ Sonine terms, $S$
+species), one more single-column solve (a substitution where the full-band route keeps
+its factors) and an $NS \times NS$ dense solve. The solves keep only the Legendre modes
+$\ell \le 2$ that every drive and moment lives on; everything is
 traceable and differentiable (`momentum_corrected_solve`; in a VMEX objective,
 `KineticBootstrapMismatch(..., collision_model="pas+momentum_correction")`).
 
