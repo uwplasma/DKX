@@ -82,6 +82,79 @@ $\nu^* = 6.7\times10^{-4}$ and about 170 at $6.7\times10^{-5}$, and a monoenerge
 solve warns below $N_\xi = \max(80, 2/\sqrt{|\nu^*|})$. The ladder is stored with the
 W7-X case of `validation/independent_cross_code_v1.json`.
 
+## Full drift-kinetic equation: YANCC and SFINCS
+
+YANCC (Conlin & Landreman, arXiv:2607.20861) discretizes the same linearized
+drift-kinetic equation as SFINCS with finite differences in pitch angle and
+multigrid-preconditioned Krylov solves. Its repository holds the SFINCS v3 runs its
+paper compares with. DKX runs those SFINCS decks unchanged, and YANCC `ed5871f`
+was run with the same physics. The case is NCSX at $r_N = 0.5$, hydrogen only, full
+linearized Fokker–Planck, full trajectories, $E_r = -1$ kV/m and $\ln\Lambda = 17$.
+The three collisionalities below are points 0, 15 and 30 of the SFINCS scan.
+Quantities are SFINCS-normalized; SFINCS ran at $25 \times 81 \times 140 \times 7$:
+
+Relative difference from SFINCS in $\langle V_\parallel B\rangle$, particle flux and heat flux:
+
+| $\nu^*$ | code | $N_\theta \times N_\zeta \times N_\xi \times N_x$ | flow | particle flux | heat flux | solve on one A100 [s] | GPU peak [GB] |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| $5.2\times10^{-3}$ | DKX | $19 \times 41 \times 81 \times 7$ | +0.6% | +12.4% | +13.4% | 40 (with compilation) | 10.8 |
+| | DKX | $25 \times 51 \times 101 \times 8$ | -13.9% | +4.7% | +6.0% | 41 (with compilation) | 20.3 |
+| | YANCC | $25 \times 51 \times 101 \times 8$ | -14.6% | -0.9% | 0.0% | 90 (with compilation) | 3.3 |
+| | YANCC | $43 \times 65 \times 121 \times 7$ | +2.2% | -1.5% | -1.2% | 115 (with compilation) | 6.5 |
+| $0.148$ | DKX | $19 \times 41 \times 81 \times 7$ | 0.0% | +0.1% | +0.1% | 5.5 | 14.7 |
+| | DKX | $25 \times 51 \times 101 \times 8$ | +0.2% | +0.2% | -0.1% | 19.4 | 20.3 |
+| | YANCC | $25 \times 51 \times 101 \times 8$ | -0.6% | +0.1% | -0.3% | 3.7 | 3.6 |
+| | YANCC | $43 \times 65 \times 121 \times 7$ | -0.5% | -0.2% | -0.3% | 8.2 | 6.9 |
+| $4.17$ | DKX | $19 \times 41 \times 81 \times 7$ | -0.1% | +0.1% | +0.1% | 13.2 | 14.8 |
+| | DKX | $25 \times 51 \times 101 \times 8$ | +0.7% | +1.1% | 0.0% | 33.9 | 20.3 |
+| | YANCC | $25 \times 51 \times 101 \times 8$ | +2.3% | +0.5% | -0.4% | 4.4 | 3.6 |
+| | YANCC | $43 \times 65 \times 121 \times 7$ | +3.3% | +1.0% | +0.5% | 9.1 | 6.9 |
+
+At $\nu^* = 0.15$ and $4.2$ all three codes agree to within about 1%, except YANCC's flow at
+$\nu^* = 4.2$ (2–3%). At $\nu^* = 5\times10^{-3}$ the flow is a near cancellation
+($-3.5\times10^{-4}$, against $-0.32$ at $\nu^* = 0.15$). There no code is converged in it: both
+ladders move by 15–30% between rungs, and DKX's particle and heat fluxes approach SFINCS
+from above. At SFINCS's own grid, $25 \times 81 \times 140 \times 7$ (2.0 million unknowns),
+DKX runs out of memory on a 40 GB A100 in its recycled Krylov solver. YANCC needs 3–7 GB
+on the same problems and is 2–8× faster per solve once compiled. DKX's first solve,
+which includes compilation, takes about 40 s; YANCC's takes 90–115 s. Every value, with
+its job, is stored in the `yancc_full_dke` block of `validation/cross_code_gaps_v1.json`.
+`tests/test_er.py` runs the $\nu^* = 0.15$ point on a coarse grid
+(`validation/inputs/ncsx_full_dke_scheme13.input.namelist`) against the SFINCS values.
+
+Two species (electrons and hydrogen, the same profiles, YANCC's second NCSX table)
+at $E_r = -3, 0, 3$ kV/m: DKX at $19 \times 41 \times 61 \times 7$ reproduces the SFINCS
+flows to 0.07% and YANCC at its paper grid to 0.3–1.3%.
+
+### W7-X KJM: three ambipolar roots
+
+YANCC's paper finds three ambipolar roots on W7-X KJM ($\rho = 0.1919$, H and
+electrons, $T_i = 1150$ eV, $T_e = 2650$ eV, $n = 6\times10^{19}$ m$^{-3}$,
+$\partial T/\partial\rho = -1000$ and $-4600$ eV) with a deflated Newton search. DKX
+uses its SFINCS-deck route on the same `booz_xform` file (`geometryScheme = 13`,
+every mode): an 11-point $E_\rho$ scan from $-1000$ to $4000$ V, then
+`find_ambipolar_er` (Brent) in each sign change. Both codes use one Coulomb
+logarithm of 17. With YANCC's per-pair default instead, the roots move by at most
+28 V at $9 \times 25 \times 49 \times 6$.
+
+| code | grid | ion root [V] | unstable [V] | electron root [V] | $\Gamma$ at the ion / electron root [m$^{-3}$s$^{-1}$] | one A100 | GPU peak |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| DKX | $9 \times 25 \times 24 \times 6$ | $-201.0$ | $+254.9$ | $+2921.7$ | $3.61$ / $1.88\times10^{19}$ | 117 s, 31 solves | 0.8 GB |
+| DKX | $19 \times 49 \times 50 \times 6$ | $-170.5$ | $+212.2$ | $+3026.0$ | $4.24$ / $1.88\times10^{19}$ | 580 s, 34 solves | 23.5 GB |
+| YANCC | $19 \times 49 \times 91 \times 6$ | $-191.4$ | $+243.9$ | $+2985.1$ | $3.79$ / $1.85\times10^{19}$ | 381 s | 4.2 GB |
+| YANCC | $25 \times 73 \times 135 \times 6$ | $-174.0$ | $+217.9$ | $+3016.3$ | $4.16$ / $1.87\times10^{19}$ | 788 s | 11.9 GB |
+| YANCC paper | $31 \times 97 \times 181 \times 6$ | $-162.9$ | $+202.8$ | $+3027.3$ | $4.40$ / $1.88\times10^{19}$ | 2573 s | |
+
+The paper row is the pickle in YANCC's repository, computed with YANCC's per-pair Coulomb
+logarithm. At the two finest rungs, DKX and YANCC put the roots 3.5, 5.7 and 9.7 V
+apart. Their fluxes differ by 1.9% at the ion root and by 0.8% at the electron root.
+DKX's next rungs ($N_\xi = 70$, $N_x = 8$, $25 \times 73 \times 80 \times 6$) run out of
+memory on 40 GB, so neither code has been taken to a 1% root tolerance here. Wall
+times use each code's defaults and are not tuned.
+
+Both codes classify the roots in the same order: ion (stable), unstable, electron
+(stable).
+
 ## The ICNTS monoenergetic benchmark
 
 The International Collaboration on Neoclassical Transport in Stellarators

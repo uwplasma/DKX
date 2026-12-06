@@ -1404,5 +1404,961 @@
     },
     "codes_agree_gate": 0.002,
     "dkx_finite_difference_note": "rescaled from the earlier deck (psiAHat = B0 aHat^2/2, 6.4% above the equilibrium's flux) by the exact normalization ratios 1.053858 (D11*) and 1.013200 (D31*); the physics is unchanged"
+  },
+  "yancc_full_dke": {
+    "source": {
+      "yancc_commit": "ed5871f33f7d5243d6c8131b3b296c48ea594786",
+      "dkx_commit": "0988b1fe304fe69b1a1541c8583940670c20f7fe",
+      "jax": "0.11.2 (cuda12)",
+      "solvax": "0.37.1",
+      "python": "3.13",
+      "host": "NERSC Perlmutter, one NVIDIA A100-SXM4-40GB per run (debug or shared QOS), XLA_PYTHON_CLIENT_PREALLOCATE=false, DKX persistent compilation cache off",
+      "sfincs_reference": "yancc repository publications/conlin2026/20251212-01-sfincs_for_yancc_benchmarks (SFINCS v3 runs and sfincsOutput.h5 at 25x81x140x7; two-species table)",
+      "settings": "each code with its documented defaults; DKX runs the SFINCS decks (solverTolerance 1e-7, auto route); yancc solve_dke(rtol=1e-7, coulomb_log=17); nothing tuned"
+    },
+    "ncsx_one_species": {
+      "deck": "SFINCS scan points 0, 15, 30: geometryScheme 5 wout_NCSX.nc, rN 0.5, H, THat 0.8, dTHatdrHat -2, nHat and dnHatdrHat from the scan, Er -1 kV/m, nu_n 8.33e-3 (lnL 17), collisionOperator 0, full trajectories",
+      "nu_star": {
+        "0": 0.00519,
+        "15": 0.148,
+        "30": 4.17
+      },
+      "sfincs": {
+        "0": {
+          "nHat": 0.15,
+          "FSABFlow": -0.0003507096562658504,
+          "particleFlux_vm_rN": 7.74129006e-07,
+          "heatFlux_vm_rN": 1.92798039e-06,
+          "solve_seconds": 60.8
+        },
+        "15": {
+          "nHat": 4.743416490252566,
+          "FSABFlow": -0.321426029821575,
+          "particleFlux_vm_rN": 2.1664031937189446e-05,
+          "heatFlux_vm_rN": 9.29987495e-05,
+          "solve_seconds": 66.1
+        },
+        "30": {
+          "nHat": 150.0,
+          "FSABFlow": -10.93613199,
+          "particleFlux_vm_rN": 0.00050148,
+          "heatFlux_vm_rN": 0.01377438,
+          "solve_seconds": 935.0
+        }
+      },
+      "rows": [
+        {
+          "code": "dkx",
+          "grid": [
+            19,
+            41,
+            81,
+            7
+          ],
+          "scan_index": 0,
+          "FSABFlow": -0.0003527145501543499,
+          "particleFlux_vm_rN": 8.699090635730295e-07,
+          "heatFlux_vm_rN": 2.18555194443951e-06,
+          "seconds": [
+            41.72
+          ],
+          "gpu_peak_GB": 10.82,
+          "job": "c_G1-62621836"
+        },
+        {
+          "code": "dkx",
+          "grid": [
+            19,
+            41,
+            81,
+            7
+          ],
+          "scan_index": 15,
+          "FSABFlow": -0.3214297767870181,
+          "particleFlux_vm_rN": 2.168521028218759e-05,
+          "heatFlux_vm_rN": 9.307088980514795e-05,
+          "seconds": [
+            5.46
+          ],
+          "gpu_peak_GB": 14.72,
+          "job": "c_G1-62621836"
+        },
+        {
+          "code": "dkx",
+          "grid": [
+            19,
+            41,
+            81,
+            7
+          ],
+          "scan_index": 30,
+          "FSABFlow": -10.927759926446722,
+          "particleFlux_vm_rN": 0.0005018365505942699,
+          "heatFlux_vm_rN": 0.013784191255462255,
+          "seconds": [
+            13.21
+          ],
+          "gpu_peak_GB": 14.77,
+          "job": "c_G1-62621836"
+        },
+        {
+          "code": "dkx",
+          "grid": [
+            25,
+            51,
+            101,
+            8
+          ],
+          "scan_index": 0,
+          "FSABFlow": -0.0003021227396943018,
+          "particleFlux_vm_rN": 8.107705835668796e-07,
+          "heatFlux_vm_rN": 2.04334098591978e-06,
+          "seconds": [
+            40.86
+          ],
+          "gpu_peak_GB": 20.34,
+          "job": "c_B2-62628523"
+        },
+        {
+          "code": "dkx",
+          "grid": [
+            25,
+            51,
+            101,
+            8
+          ],
+          "scan_index": 15,
+          "FSABFlow": -0.322012507148864,
+          "particleFlux_vm_rN": 2.170466695464412e-05,
+          "heatFlux_vm_rN": 9.290277091670435e-05,
+          "seconds": [
+            19.41
+          ],
+          "gpu_peak_GB": 20.34,
+          "job": "c_B2-62628523"
+        },
+        {
+          "code": "dkx",
+          "grid": [
+            25,
+            51,
+            101,
+            8
+          ],
+          "scan_index": 30,
+          "FSABFlow": -11.015028290387823,
+          "particleFlux_vm_rN": 0.0005071768100319879,
+          "heatFlux_vm_rN": 0.013769330684788536,
+          "seconds": [
+            33.87
+          ],
+          "gpu_peak_GB": 20.34,
+          "job": "c_B2-62628523"
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            19,
+            41,
+            81,
+            7
+          ],
+          "scan_index": 0,
+          "FSABFlow": -0.0004603970799159395,
+          "particleFlux_vm_rN": 7.663248384352378e-07,
+          "heatFlux_vm_rN": 1.931802559502759e-06,
+          "seconds": [
+            98.25
+          ],
+          "gpu_peak_GB": 2.71,
+          "job": "s_A1-62621548"
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            19,
+            41,
+            81,
+            7
+          ],
+          "scan_index": 15,
+          "FSABFlow": -0.31957550995562967,
+          "particleFlux_vm_rN": 2.177437927935629e-05,
+          "heatFlux_vm_rN": 9.289662071025056e-05,
+          "seconds": [
+            2.69
+          ],
+          "gpu_peak_GB": 2.76,
+          "job": "s_A1-62621548"
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            19,
+            41,
+            81,
+            7
+          ],
+          "scan_index": 30,
+          "FSABFlow": -11.33271448952664,
+          "particleFlux_vm_rN": 0.0005106614963634007,
+          "heatFlux_vm_rN": 0.013741656835149602,
+          "seconds": [
+            3.14
+          ],
+          "gpu_peak_GB": 2.76,
+          "job": "s_A1-62621548"
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            25,
+            51,
+            101,
+            8
+          ],
+          "scan_index": 0,
+          "FSABFlow": -0.00029943475352860454,
+          "particleFlux_vm_rN": 7.673810211792886e-07,
+          "heatFlux_vm_rN": 1.9284578112875785e-06,
+          "seconds": [
+            90.12
+          ],
+          "gpu_peak_GB": 3.34,
+          "job": "s_A1-62621548"
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            25,
+            51,
+            101,
+            8
+          ],
+          "scan_index": 15,
+          "FSABFlow": -0.31941701440454584,
+          "particleFlux_vm_rN": 2.1690866893944593e-05,
+          "heatFlux_vm_rN": 9.273706351593076e-05,
+          "seconds": [
+            3.67
+          ],
+          "gpu_peak_GB": 3.59,
+          "job": "s_A1-62621548"
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            25,
+            51,
+            101,
+            8
+          ],
+          "scan_index": 30,
+          "FSABFlow": -11.190626451393186,
+          "particleFlux_vm_rN": 0.0005041543188684602,
+          "heatFlux_vm_rN": 0.013723729536349136,
+          "seconds": [
+            4.43
+          ],
+          "gpu_peak_GB": 3.64,
+          "job": "s_A1-62621548"
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            31,
+            65,
+            121,
+            8
+          ],
+          "scan_index": 0,
+          "FSABFlow": -0.0002512109333029869,
+          "particleFlux_vm_rN": 7.658613855136879e-07,
+          "heatFlux_vm_rN": 1.918160786983949e-06,
+          "seconds": [
+            120.86
+          ],
+          "gpu_peak_GB": 5.44,
+          "job": "s_A2-62621549"
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            31,
+            65,
+            121,
+            8
+          ],
+          "scan_index": 15,
+          "FSABFlow": -0.3195040666406241,
+          "particleFlux_vm_rN": 2.167444786340339e-05,
+          "heatFlux_vm_rN": 9.274076622250284e-05,
+          "seconds": [
+            5.93
+          ],
+          "gpu_peak_GB": 5.83,
+          "job": "s_A2-62621549"
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            31,
+            65,
+            121,
+            8
+          ],
+          "scan_index": 30,
+          "FSABFlow": -11.179384081520155,
+          "particleFlux_vm_rN": 0.0005037654201653037,
+          "heatFlux_vm_rN": 0.013747026327972213,
+          "seconds": [
+            7.69
+          ],
+          "gpu_peak_GB": 5.83,
+          "job": "s_A2-62621549"
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            43,
+            65,
+            121,
+            7
+          ],
+          "scan_index": 0,
+          "FSABFlow": -0.0003583680969597949,
+          "particleFlux_vm_rN": 7.624719401203116e-07,
+          "heatFlux_vm_rN": 1.9057881280832334e-06,
+          "seconds": [
+            115.06
+          ],
+          "gpu_peak_GB": 6.48,
+          "job": "s_A2-62621549"
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            43,
+            65,
+            121,
+            7
+          ],
+          "scan_index": 15,
+          "FSABFlow": -0.31977929522227333,
+          "particleFlux_vm_rN": 2.1625632892601395e-05,
+          "heatFlux_vm_rN": 9.273302217741242e-05,
+          "seconds": [
+            8.22
+          ],
+          "gpu_peak_GB": 6.92,
+          "job": "s_A2-62621549"
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            43,
+            65,
+            121,
+            7
+          ],
+          "scan_index": 30,
+          "FSABFlow": -11.293213298552015,
+          "particleFlux_vm_rN": 0.0005064535220620077,
+          "heatFlux_vm_rN": 0.013848619633385753,
+          "seconds": [
+            9.13
+          ],
+          "gpu_peak_GB": 6.92,
+          "job": "s_A2-62621549"
+        }
+      ],
+      "note": "seconds: first entry of the first point includes compilation; later points reuse the compiled program. idx 0 flow is a near-cancellation (-3.5e-4 against -0.32 at idx 15)."
+    },
+    "ncsx_two_species": {
+      "deck": "e and H, nHat 1.5, THat 0.8, dnHat/drHat -0.4, dTHat/drHat -2, full FP, full trajectories, lnL 17",
+      "sfincs_table": {
+        "-3.0": [
+          [
+            0.079947027943,
+            0.043629275069
+          ],
+          [
+            3.1002243107e-07,
+            3.0900863621e-07
+          ],
+          [
+            4.7832482134e-07,
+            5.1000152419e-06
+          ]
+        ],
+        "0.0": [
+          [
+            -0.081061606191,
+            -0.11814413438
+          ],
+          [
+            2.5410365584e-07,
+            3.2500953386e-06
+          ],
+          [
+            4.069832288e-07,
+            9.1407462627e-06
+          ]
+        ],
+        "3.0": [
+          [
+            -0.23817266236,
+            -0.27550177815
+          ],
+          [
+            1.9577172374e-07,
+            5.4328252493e-06
+          ],
+          [
+            3.3262692838e-07,
+            1.1216123616e-05
+          ]
+        ]
+      },
+      "rows": [
+        {
+          "code": "dkx",
+          "grid": [
+            19,
+            41,
+            61,
+            7
+          ],
+          "Er_kV_m": -3.0,
+          "FSABFlow_e_H": [
+            0.07994333859695575,
+            0.04365981428604531
+          ],
+          "particleFlux_vm_rHat_e_H": [
+            3.0965825054045857e-07,
+            3.1323166868610253e-07
+          ],
+          "heatFlux_vm_rHat_e_H": [
+            4.780548150609673e-07,
+            5.11457015925511e-06
+          ]
+        },
+        {
+          "code": "dkx",
+          "grid": [
+            19,
+            41,
+            61,
+            7
+          ],
+          "Er_kV_m": 0.0,
+          "FSABFlow_e_H": [
+            -0.08109163979092651,
+            -0.11812872873335566
+          ],
+          "particleFlux_vm_rHat_e_H": [
+            2.538420398171832e-07,
+            3.2719628328303536e-06
+          ],
+          "heatFlux_vm_rHat_e_H": [
+            4.0683168514522096e-07,
+            9.229333763614166e-06
+          ]
+        },
+        {
+          "code": "dkx",
+          "grid": [
+            19,
+            41,
+            61,
+            7
+          ],
+          "Er_kV_m": 3.0,
+          "FSABFlow_e_H": [
+            -0.23810814107836134,
+            -0.27530998253166594
+          ],
+          "particleFlux_vm_rHat_e_H": [
+            1.9553440421307944e-07,
+            5.43002205814249e-06
+          ],
+          "heatFlux_vm_rHat_e_H": [
+            3.3254791464082876e-07,
+            1.1228430472135143e-05
+          ]
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            25,
+            37,
+            61,
+            7
+          ],
+          "Er_kV_m": -3.0,
+          "FSABFlow_e_H": [
+            0.07967265121836153,
+            0.04360037148943479
+          ],
+          "particleFlux_vm_rHat_e_H": [
+            3.0830475302711385e-07,
+            3.1211269475662964e-07
+          ],
+          "heatFlux_vm_rHat_e_H": [
+            4.751249491014273e-07,
+            5.089508632995648e-06
+          ]
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            25,
+            37,
+            61,
+            7
+          ],
+          "Er_kV_m": 0.0,
+          "FSABFlow_e_H": [
+            -0.08000770866091308,
+            -0.11675961787624632
+          ],
+          "particleFlux_vm_rHat_e_H": [
+            2.5225624525375767e-07,
+            3.2204273331228232e-06
+          ],
+          "heatFlux_vm_rHat_e_H": [
+            4.036478834555227e-07,
+            9.004250391034335e-06
+          ]
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            25,
+            37,
+            61,
+            7
+          ],
+          "Er_kV_m": 3.0,
+          "FSABFlow_e_H": [
+            -0.2359313658508339,
+            -0.27286485133783606
+          ],
+          "particleFlux_vm_rHat_e_H": [
+            1.9382489652356808e-07,
+            5.441856341149553e-06
+          ],
+          "heatFlux_vm_rHat_e_H": [
+            3.292918247952852e-07,
+            1.1211707835330364e-05
+          ]
+        }
+      ]
+    },
+    "w7x_kjm_roots": {
+      "deck": "boozmn_KJM.nc (yancc repository, Benchmark-MONKES-JAX/W7X-KJM), rho 0.1919, H + e, Ti 1150 eV, Te 2650 eV, n 6e19, dT/drho -1000 and -4600 eV, no density gradient; DKX deck geometryScheme 13 with every mode, interpolated as yancc does, aHat = yancc a_minor 0.490879",
+      "units": "DKX flux rN normalization; yancc particle flux in m^-3 s^-1 = 4.377e25 x rN value, heat flux = 1.4025e10 x rN value",
+      "rows": [
+        {
+          "code": "dkx",
+          "grid": [
+            9,
+            25,
+            24,
+            6
+          ],
+          "job": "c_G2 62622291",
+          "method": "11-point E_rho scan -1000..4000 V (deck solverTolerance 1e-6), find_ambipolar_er (Brent, default kinetic tol 1e-10) in each sign change",
+          "roots": [
+            {
+              "Erho_V": -201.0074895371185,
+              "root_type": "ion",
+              "brent_solves": 8,
+              "particleFlux_vm_rN_H_e": [
+                8.239000408326754e-07,
+                8.238995595942519e-07
+              ],
+              "heatFlux_vm_rN_H_e": [
+                2.5392689954411986e-06,
+                6.455745316837072e-06
+              ]
+            },
+            {
+              "Erho_V": 254.8786651041343,
+              "root_type": "unstable",
+              "brent_solves": 6,
+              "particleFlux_vm_rN_H_e": [
+                7.96417030424667e-07,
+                7.964165968453669e-07
+              ],
+              "heatFlux_vm_rN_H_e": [
+                2.272302627848695e-06,
+                6.2848236577327785e-06
+              ]
+            },
+            {
+              "Erho_V": 2921.673968616807,
+              "root_type": "electron",
+              "brent_solves": 6,
+              "particleFlux_vm_rN_H_e": [
+                4.2906897787396427e-07,
+                4.2906871389672033e-07
+              ],
+              "heatFlux_vm_rN_H_e": [
+                7.336935903434067e-07,
+                3.345916832013676e-06
+              ]
+            }
+          ],
+          "kinetic_solves": 31,
+          "process_seconds": 117.4,
+          "gpu_peak_GB": 0.82
+        },
+        {
+          "code": "dkx",
+          "grid": [
+            19,
+            49,
+            50,
+            6
+          ],
+          "job": "c_E2 62626949",
+          "method": "as above",
+          "roots": [
+            {
+              "Erho_V": -170.5151683371016,
+              "root_type": "ion",
+              "brent_solves": 8,
+              "particleFlux_vm_rN_H_e": [
+                9.680498122490882e-07,
+                9.68049872942708e-07
+              ],
+              "heatFlux_vm_rN_H_e": [
+                2.9970899404221134e-06,
+                7.75574765557324e-06
+              ]
+            },
+            {
+              "Erho_V": 212.20417676560766,
+              "root_type": "unstable",
+              "brent_solves": 8,
+              "particleFlux_vm_rN_H_e": [
+                9.416272582660911e-07,
+                9.416268043565362e-07
+              ],
+              "heatFlux_vm_rN_H_e": [
+                2.7346392072535547e-06,
+                7.585761118154144e-06
+              ]
+            },
+            {
+              "Erho_V": 3026.040406775158,
+              "root_type": "electron",
+              "brent_solves": 7,
+              "particleFlux_vm_rN_H_e": [
+                4.2977771908381853e-07,
+                4.2977737785053335e-07
+              ],
+              "heatFlux_vm_rN_H_e": [
+                7.255546173470432e-07,
+                3.3181980033500477e-06
+              ]
+            }
+          ],
+          "kinetic_solves": 34,
+          "process_seconds": 580.4,
+          "gpu_peak_GB": 23.59
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            9,
+            25,
+            49,
+            6
+          ],
+          "job": "c_G2",
+          "coulomb_log": "17",
+          "method": "solve_dke_ambipolar(num_roots=3, m=100), deflation, defaults",
+          "Erho_V": [
+            -403.7462978805104,
+            848.277424737475,
+            1710.7791657132889
+          ],
+          "newton_steps": [
+            10,
+            11,
+            7
+          ],
+          "matvecs": [
+            184,
+            1214,
+            314
+          ],
+          "particle_flux_m3_s": [
+            [
+              1.667901389337204e+19,
+              1.6675546769120268e+19
+            ],
+            [
+              1.4795674940125655e+19,
+              1.4795668510216897e+19
+            ],
+            [
+              1.3277973740504818e+19,
+              1.327797160411435e+19
+            ]
+          ],
+          "heat_flux": [
+            [
+              17380.105961658286,
+              37134.45570062869
+            ],
+            [
+              12184.260198328288,
+              33940.697105861
+            ],
+            [
+              9425.992632603851,
+              31214.04419325094
+            ]
+          ],
+          "seconds": [
+            203.29064023098908,
+            116.24788997299038
+          ],
+          "gpu_peak_GB": 2.54
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            9,
+            25,
+            49,
+            6
+          ],
+          "job": "s_D1",
+          "coulomb_log": "per-pair default",
+          "method": "solve_dke_ambipolar(num_roots=3, m=100), deflation, defaults",
+          "Erho_V": [
+            -400.47857522300507,
+            830.5994160127623,
+            1738.669917505948
+          ],
+          "newton_steps": [
+            10,
+            10,
+            8
+          ],
+          "matvecs": [
+            184,
+            1309,
+            375
+          ],
+          "particle_flux_m3_s": [
+            [
+              1.6910792385776167e+19,
+              1.690821502946834e+19
+            ],
+            [
+              1.5027605482757693e+19,
+              1.5027598797751271e+19
+            ],
+            [
+              1.339468661986936e+19,
+              1.339468666871242e+19
+            ]
+          ],
+          "heat_flux": [
+            [
+              17603.39870847888,
+              37596.2493967578
+            ],
+            [
+              12425.72496286763,
+              34409.234709063436
+            ],
+            [
+              9471.10391809573,
+              31479.3795414829
+            ]
+          ],
+          "seconds": [
+            197.33165569999255
+          ],
+          "gpu_peak_GB": 2.54
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            19,
+            49,
+            91,
+            6
+          ],
+          "job": "c_D2",
+          "coulomb_log": "17",
+          "method": "solve_dke_ambipolar(num_roots=3, m=100), deflation, defaults",
+          "Erho_V": [
+            -191.40169157665574,
+            243.88109484077285,
+            2985.10167642067
+          ],
+          "newton_steps": [
+            8,
+            9,
+            7
+          ],
+          "matvecs": [
+            325,
+            1273,
+            395
+          ],
+          "particle_flux_m3_s": [
+            [
+              3.784823365950289e+19,
+              3.785028330480717e+19
+            ],
+            [
+              3.6642719000914846e+19,
+              3.664273733319989e+19
+            ],
+            [
+              1.8512637371990786e+19,
+              1.851263733746611e+19
+            ]
+          ],
+          "heat_flux": [
+            [
+              37482.55381379146,
+              94826.7351421825
+            ],
+            [
+              33803.82903393671,
+              92412.00524761426
+            ],
+            [
+              10175.298420760595,
+              46162.518067078454
+            ]
+          ],
+          "seconds": [
+            381.0210459858645
+          ],
+          "gpu_peak_GB": 4.2
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            25,
+            73,
+            135,
+            6
+          ],
+          "job": "c_J2",
+          "coulomb_log": "17",
+          "method": "solve_dke_ambipolar(num_roots=3, m=100), deflation, defaults",
+          "Erho_V": [
+            -174.04273439576443,
+            217.9435684351302,
+            3016.3124024038507
+          ],
+          "newton_steps": [
+            11,
+            10,
+            8
+          ],
+          "matvecs": [
+            429,
+            1282,
+            512
+          ],
+          "particle_flux_m3_s": [
+            [
+              4.1568733795170935e+19,
+              4.156864566421058e+19
+            ],
+            [
+              4.040119029624782e+19,
+              4.040119433363957e+19
+            ],
+            [
+              1.866723267364793e+19,
+              1.866723267593161e+19
+            ]
+          ],
+          "heat_flux": [
+            [
+              41288.74043609073,
+              106141.51644414928
+            ],
+            [
+              37641.96529889241,
+              103744.99013886541
+            ],
+            [
+              10116.542328964191,
+              46309.19502659374
+            ]
+          ],
+          "seconds": [
+            787.967975497013
+          ],
+          "gpu_peak_GB": 11.13
+        },
+        {
+          "code": "yancc",
+          "grid": [
+            31,
+            97,
+            181,
+            6
+          ],
+          "source": "publications/conlin2026/benchmark_w7x_kjm_ambipolar.pkl (yancc repository), default per-pair lnL",
+          "Erho_V": [
+            -162.86729798,
+            202.82736844,
+            3027.27732421
+          ],
+          "particle_flux_m3_s": [
+            [
+              4.39614258e+19,
+              4.39598015e+19
+            ],
+            [
+              4.28120232e+19,
+              4.28120232e+19
+            ],
+            [
+              1.88011472e+19,
+              1.88010971e+19
+            ]
+          ],
+          "heat_flux": [
+            [
+              43907.418,
+              112806.052
+            ],
+            [
+              40267.822,
+              110430.65
+            ],
+            [
+              10156.69,
+              46422.695
+            ]
+          ],
+          "matvecs_total": 5194,
+          "seconds": [
+            2573.0
+          ]
+        }
+      ]
+    },
+    "dkx_gpu_memory_failures": [
+      "KJM 25x73x80x6: OOM allocating 15.38 GiB in jit__gcrot_impl on the first solve (A100 40 GB)",
+      "KJM 19x49x70x6 and 19x49x50x8: third point (Erho 3027 V) OOM allocating 7.0 GiB in jit__gcrot_impl",
+      "NCSX one species 25x81x140x7: OOM (allocations of 2.8-4.3 GiB)"
+    ]
   }
 }

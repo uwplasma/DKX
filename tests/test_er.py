@@ -916,3 +916,28 @@ def test_full_fp_wide_bracket_reuses_preconditioners_only_nearby(tmp_path, monke
     cold = er.find_ambipolar_er(problem, warm_start=False, emit=None)
     np.testing.assert_allclose(warm.er, cold.er, atol=1e-7)
     assert warm.root_type == cold.root_type == "ion"
+
+
+def test_ncsx_full_fokker_planck_finite_er_matches_sfincs_and_yancc_reference() -> None:
+    """NCSX, rN = 0.5, H only, full linearized Fokker-Planck, full trajectories, E_r = -1 kV/m.
+
+    The deck is point 15 (nHat = 4.743, nu* = 0.148) of the SFINCS collisionality
+    scan that YANCC's paper compares with (Conlin & Landreman, arXiv:2607.20861; the
+    SFINCS v3 run at 25 x 81 x 140 x 7 and its ``sfincsOutput.h5`` are in the YANCC
+    repository, ``publications/conlin2026/20251212-01-sfincs_for_yancc_benchmarks``).
+    Here the field is the |B| spectrum of YANCC's ``boozmn_wout_NCSX.nc`` (50 modes
+    above 1e-4 B00, ``geometryScheme = 13``) on an 11 x 21 x 31 x 5 grid: 2.7%, 3.0%
+    and 1.1% from SFINCS in flow, particle and heat flux (the VMEC deck at the same
+    grid is 0.5% to 1.2% away from it, and DKX at 19 x 41 x 81 x 7 is within 0.1% of
+    SFINCS). YANCC ed5871f at its paper grid (43 x 65 x 121 x 7) is within 0.5%, 0.2%
+    and 0.3%. The 6% tolerance covers this grid's discretization error.
+    """
+    from dkx.run import run_profile
+
+    deck = Path(__file__).resolve().parents[1] / "validation/inputs/ncsx_full_dke_scheme13.input.namelist"
+    run = run_profile(deck, emit=None)
+    keys = ("FSABFlow", "particleFlux_vm_psiHat", "heatFlux_vm_psiHat")
+    got = {k: float(np.ravel(run.moments[k])[0]) for k in keys}
+    sfincs = dict(zip(keys, (-0.321426029821575, 1.7071062941960306e-06, 7.328218085305913e-06)))
+    for key, value in sfincs.items():
+        assert got[key] == pytest.approx(value, rel=0.06), key
