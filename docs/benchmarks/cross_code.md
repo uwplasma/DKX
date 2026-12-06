@@ -108,6 +108,62 @@ $E_r/v = 3\times10^{-4}$ rows. A test anchors four rows ($\nu/v = 0.1, 0.01$; bo
 The rows are stored with the W7-X case of
 `validation/independent_cross_code_v1.json`.
 
+## NEO and the Redl bootstrap fit in a tokamak
+
+The Redl formulae (Redl et al. 2021) are fits to NEO solutions of the same
+first-order drift-kinetic equation with the full linearized Fokker–Planck
+operator, so in a tokamak they give an indirect comparison with NEO. The paper
+fits each coefficient to NEO within ±5% in the banana regime and reports the
+fitted current within 5% of NEO inside $\rho_\mathrm{pol} = 0.95$ of an ASDEX
+Upgrade profile and mostly within 10% in the edge. Its Fig. 4 ($Z_\mathrm{eff} = 1$)
+plots NEO and the fit for $\mathcal L_{31}$, $\mathcal L_{32}$ and $\alpha$ against
+collisionality, for three trapped fractions; the figure is vector data, so both
+curves read out exactly.
+
+Field and plasma as in `tests/test_bootstrap_redl_tokamak.py`: `geometryScheme = 1`,
+$\iota = 0.4$, $Z_\mathrm{eff} = 1$, $T_e = T_i = 2$ keV, two species, full Fokker–Planck,
+$E_r = 0$. $f_t$ is Sauter's effective trapped fraction with the flux-surface
+average in Boozer angles (weight $1/B^2$), and $\nu_e^*$, $\nu_i^*$ are Sauter's
+eqs. (18b, 18c) with $\ln\Lambda = 17$, the value the deck's `nu_n` encodes.
+DKX gives $\mathcal L_{31}$, $\mathcal L_{32}$ and $\alpha$ by linearity, one
+gradient at a time (Redl eqs. 3–5). The NEO column applies NEO's ratio to the
+plotted fit ($\mathcal L_{31}$) or its difference from it ($\mathcal L_{32}$, $\alpha$),
+interpolated in $\log\nu^*$ and $f_t$, to the fit at the deck's $f_t$ and
+$\nu^*$, and rebuilds $\langle j_\parallel B\rangle$ with Redl eq. (2):
+
+| $\epsilon$ | $n$ [m$^{-3}$] | $\nu_e^*$ | $f_t$ | DKX / Redl | DKX / NEO | NEO / Redl |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.2 | 1e19 | 0.032 | 0.613 | 1.016 | 1.038 | 0.979 |
+| 0.1 | 1e19 | 0.087 | 0.449 | 0.984 | 1.006 | 0.978 |
+| 0.05 | 1e19 | 0.24 | 0.323 | 0.959 | 0.984 | 0.975 |
+| 0.2 | 1e20 | 0.32 | 0.613 | 0.981 | 1.002 | 0.979 |
+| 0.05 | 3e19 | 0.73 | 0.323 | 0.974 | 0.976 | 0.998 |
+| 0.1 | 1e20 | 0.87 | 0.449 | 0.995 | 0.984 | 1.012 |
+| 0.2 | 3e20 | 0.97 | 0.613 | 1.025 | 1.001 | 1.024 |
+| 0.1 | 2.3e20 | 2.0 | 0.449 | 1.066 | 1.000 | 1.066 |
+| 0.05 | 1e20 | 2.4 | 0.323 | 1.072 | 0.989 | 1.084 |
+| 0.2 | 1e21 | 3.2 | 0.613 | 1.128 | 1.024 | 1.101 |
+| 0.05 | 2e20 | 4.9 | 0.323 | 1.156 | 1.012 | 1.143 |
+| 0.1 | 5.75e20 | 5.0 | 0.449 | 1.163 | 1.013 | 1.148 |
+| 0.1 | 1.15e21 | 10 | 0.449 | 1.201 | 1.020 | 1.178 |
+
+DKX is within 4% of NEO at every point, while NEO's own departure from the fit
+reaches 18% at $\nu_e^* = 10$: above $\nu_e^* \approx 1$ the fitted
+$\mathcal L_{31}$ falls faster than NEO's (0.0496 against 0.0604 at $\nu_e^* = 10$,
+DKX 0.0611). The 4% shortfall at $\epsilon = 0.05$, $\nu_e^* = 0.24$ is the fit too:
+NEO sits 2.5% below it there. The comparison reads NEO at its plotted resolution
+($N_\xi = 69$, about 1% from the next $N_\xi$ according to the paper) and
+interpolates between its trapped fractions 0.24, 0.45 and 0.63, which matter most
+at the $\epsilon = 0.05$ and $0.2$ rows. DKX uses $61 \times 160 \times 14$
+($N_\theta \times N_\xi \times N_x$, $N_\zeta = 1$), and $41 \times 96 \times 10$ for
+the rows at $n$ = 3e19, 2e20, 1e21 and 1.15e21. On the ladders at $\nu_e^* = 0.24$,
+2, 5 and 10, raising $N_\theta$ to 101, $N_\xi$ to 320, $N_x$ to 18 or the
+Rosenbluth-potential Legendre count `NL` from 4 to 6 moves the current from
+$61 \times 160 \times 14$ by less than 0.03%, and
+$41 \times 96 \times 10$ is within 0.2% of it. The test grid $25 \times 48 \times 7$
+is within 0.2% at $\nu_e^* \ge 2$ and 1.7% low at $\epsilon = 0.05$,
+$\nu_e^* = 0.24$, where $N_\xi = 48$ is short.
+
 ## The ICNTS monoenergetic benchmark
 
 The International Collaboration on Neoclassical Transport in Stellarators

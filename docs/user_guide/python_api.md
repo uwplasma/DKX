@@ -82,7 +82,7 @@ The drivers take `method` and `tol` for common use, or a full
 | `recycle_dim` | `8` | recycled directions |
 | `max_restarts` | `200` | outer-cycle cap; exceeding it sends `auto` to sparse direct |
 | `differentiable` | `False` | wrap the solve for implicit differentiation |
-| `use_preconditioner`, `preconditioner` | `True`, `None` | coarse-operator preconditioner on/off, or `coarse`, `multigrid`, `sparse`, `none` |
+| `use_preconditioner`, `preconditioner` | `True`, `None` | coarse-operator preconditioner on/off, or `coarse`, `sparse`, `none` |
 | `device` | `None` | JAX device or platform string |
 | `memory_budget_gb` | `None` | budget for the route choice (and, with MUMPS, the process envelope) |
 | `direct_backend` | `None` | `None` is SuperLU; `"mumps"` needs SOLVAX 0.25.0 or later and PyMUMPS |
@@ -143,6 +143,7 @@ below control the runtime, caches and diagnostics.
 | variable | effect |
 |---|---|
 | `DKX_CORES` | CPU threads (`--cores`); set before JAX is imported |
+| `DKX_DEVICES` | at most this many local devices for `devices="auto"` batches (`--devices`); `1` keeps a batch on one GPU |
 | `DKX_CPU_DEVICES` | force several host CPU devices (for multi-device tests; not faster) |
 | `DKX_NO_X64_SETUP` | do not enable float64 at import (float64 is still required) |
 | `JAX_COMPILATION_CACHE_DIR`, `DKX_COMPILATION_CACHE_DIR`, `DKX_DISABLE_COMPILATION_CACHE` | persistent compilation cache location or opt-out |

@@ -99,8 +99,8 @@ sparse direct referee on request or as the last escalation rung. See
 - **Structured direct**: block-Thomas elimination along $L$ over independent
   $(s, x)$ chains, from `solvax.direct`, with one refinement sweep.
 - **Recycled Krylov**: GCROT-recycled FGMRES preconditioned by an exact solve of
-  a simplified operator (`dkx.coarse_precond`, with the alternatives
-  `dkx.sparse_precond` and `dkx.multigrid`).
+  a simplified operator (`dkx.coarse_precond`, with the alternative
+  `dkx.sparse_precond`).
 - **Sparse direct**: `dkx.assembly` recovers the sparse matrix from grouped
   operator products; SOLVAX equilibrates and factors it on the host.
 
@@ -190,12 +190,8 @@ subpackage.
   - The coarse Krylov preconditioner, its pins and its three storage policies
 * - `sparse_precond`
   - The same simplified operator inverted exactly in a fill-reducing order on the host
-* - `multigrid`
-  - Semicoarsened geometric multigrid preconditioner and pitch-basis diagnostics
 * - `assembly`
   - Sparse matrix of the operator recovered from grouped operator products
-* - `collocation`
-  - Experimental pitch-collocation discretization with a multigrid-preconditioned solve
 * - `phi1`
   - Nonlinear $\Phi_1$ quasineutrality Newton solve and its differentiable state
 * - `er`
