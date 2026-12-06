@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -433,6 +434,18 @@ def test_auto_picks_coupled_only_when_its_peak_fits(tmp_path) -> None:
     assert S._auto_preconditioner(_operator(tmp_path, collision=1), 1e3) == "coarse"  # PAS
 
 
+def test_the_dense_coupled_factors_are_float64() -> None:
+    """Their condition numbers reach 2e12 (NCSX H + e, E_r = 0); float32 factors took
+    60-64 GCROT iterations on an A100 and 23 on a CPU against 14, with the answer
+    moving with the kernels."""
+    import inspect
+
+    import dkx.structured_direct as sd
+
+    assert "f32" not in inspect.signature(sd.coupled_preconditioner).parameters
+    assert "float32" not in inspect.getsource(sd._factor).split("def dense_lu")[1].split("def ")[0]
+
+
 def test_the_coupled_choice_follows_physical_memory_until_it_cannot_fit(tmp_path, monkeypatch) -> None:
     """Another process's memory does not change the choice unless the build would not fit beside it."""
     S = solve_modules
@@ -441,6 +454,7 @@ def test_the_coupled_choice_follows_physical_memory_until_it_cannot_fit(tmp_path
     op = _two_species_operator(tmp_path, nx=4)
     peak = coupled_precond_peak_bytes(op, S._COUPLED_PRECOND_KEEP)
     monkeypatch.delenv("DKX_KRYLOV_MEMORY_BUDGET_GB", raising=False)
+    monkeypatch.setattr("dkx.coarse_precond._device_memory_stats", lambda: None)  # host memory, also on a GPU host
     monkeypatch.setattr(S, "_host_memory_bytes", lambda: 4.0 * peak)
     for available, kind in ((64.0 * peak, "coupled"), (1.5 * peak, "coupled"), (0.9 * peak, "coarse")):
         monkeypatch.setattr(S, "_available_memory_bytes", lambda a=available: a)
