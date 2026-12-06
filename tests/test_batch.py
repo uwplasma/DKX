@@ -898,6 +898,7 @@ def test_two_forced_cpu_devices_identity(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[1]
     env = dict(os.environ)
     env["DKX_CPU_DEVICES"] = "2"
+    env["JAX_PLATFORMS"] = "cpu"  # on a GPU host the default backend is the GPU
     env.pop("XLA_FLAGS", None)  # derive the forced-device flag fresh
     env["JAX_ENABLE_X64"] = "True"
     env["PYTHONPATH"] = os.pathsep.join(
