@@ -87,7 +87,7 @@ The drivers take `method` and `tol` for common use, or a full
 | `memory_budget_gb` | `None` | budget for the route choice (and, with MUMPS, the process envelope) |
 | `direct_backend` | `None` | `None` is SuperLU; `"mumps"` needs SOLVAX 0.25.0 or later and PyMUMPS |
 | `krylov_memory_budget_gb` | `None` | memory for the FGMRES basis; `None` is a quarter of available memory |
-| `keep_lowest` | `3` | Legendre blocks recovered by the memory-saving structured route; set it to `Nxi` for residual audits of the full state |
+| `keep_lowest` | `4` | Legendre blocks recovered by the memory-saving structured route; set it to `Nxi` for residual audits of the full state |
 | `cores` | `None` | provenance only; threads are set with `DKX_CORES` or `--cores` before JAX starts |
 
 A preconditioner changes iteration count, time and memory, not the answer.

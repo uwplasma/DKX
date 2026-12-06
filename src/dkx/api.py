@@ -102,7 +102,7 @@ class SolverOptions:
     device: Any = None
     memory_budget_gb: float | None = None
     cores: int | None = None
-    keep_lowest: int = 3
+    keep_lowest: int | None = None
     direct_backend: str | None = None
     direct_out_of_core: bool = False
     krylov_memory_budget_gb: float | None = None
@@ -122,7 +122,7 @@ class SolverOptions:
                 None if self.preconditioner is None else str(self.preconditioner)
             ),
             "device": self.device,
-            "tier1_keep_lowest": int(self.keep_lowest),
+            "tier1_keep_lowest": None if self.keep_lowest is None else int(self.keep_lowest),
             "tier1_memory_budget_gb": (
                 None if self.memory_budget_gb is None else float(self.memory_budget_gb)
             ),

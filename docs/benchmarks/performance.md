@@ -23,8 +23,8 @@ $N_\theta = 25$, $N_\zeta = 51$, $N_\xi = 100$, $N_x = 5$: 744,610 unknowns.
 Both codes ran on the same Apple M4 machine (10 cores, 24 GB). The Fortran
 reference is SFINCS v3 with conda PETSc 3.23 and MUMPS 5.8.2; DKX uses the
 truncated structured direct Legendre elimination
-(`solvax` `block_thomas_truncated_fn`, `keep_lowest=3`, exact for every
-RHSMode=1 output).
+(`solvax` `block_thomas_truncated_fn`, `keep_lowest=3`, exact for the
+RHSMode=1 particle and heat fluxes and flows).
 
 ```{figure} ../_static/figures/readme/tier1_hsx_runtime_memory.png
 :alt: Runtime and peak memory bars for DKX and SFINCS Fortran v3 on the 744k-unknown HSX PAS case.

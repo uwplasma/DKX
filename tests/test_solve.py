@@ -37,6 +37,7 @@ from dkx.namelist import parse_sfincs_input_text, read_sfincs_input
 from dkx.coarse_precond import _COARSE_DIAGONAL_FLOOR, _l0_pin_gamma
 from _solve_modules import solve_modules
 from dkx.solve import (
+    _keep_lowest,
     SolveResult,
     _resolve_subsystem_batch,
     build_coarse_preconditioner,
@@ -51,6 +52,7 @@ from dkx.solve import (
 )
 
 REF = Path(__file__).parent / "ref"
+KEEP = 4  # Legendre blocks the truncated kernel keeps by default for RHSMode 1
 
 
 def _load_op(name: str) -> KineticOperator:
@@ -138,7 +140,7 @@ def test_tier1_matches_recorded_fortran_state_vectors_rhsmode3(base: str) -> Non
 
 
 def _vm_moments(op: KineticOperator, x_stack: np.ndarray) -> dict[str, np.ndarray]:
-    """vm particle/heat fluxes + FSABFlow of solved states (moments module)."""
+    """vm particle/heat/momentum fluxes + FSABFlow of solved states."""
     from dkx.moments import (
         FluxSurface,
         SpeciesParams,
@@ -146,6 +148,7 @@ def _vm_moments(op: KineticOperator, x_stack: np.ndarray) -> dict[str, np.ndarra
         VelocityGrid,
         vm_flux_moments_batch,
     )
+    from dkx.run import profile_moments_from_operator
 
     layout = StateLayout(
         n_species=op.n_species, n_x=op.n_x, n_xi=op.n_xi, n_theta=op.n_theta,
@@ -161,6 +164,11 @@ def _vm_moments(op: KineticOperator, x_stack: np.ndarray) -> dict[str, np.ndarra
         "particleFlux": np.asarray(m.particle_flux_vm_psi_hat),
         "heatFlux": np.asarray(m.heat_flux_vm_psi_hat),
         "FSABFlow": np.asarray(m.fsab_flow),
+        # Local vm momentum flux: contracts the l=1 and l=3 Legendre blocks.
+        "momentumFlux": np.stack([
+            np.asarray(profile_moments_from_operator(op, x)["momentumFluxBeforeSurfaceIntegral_vm"])
+            for x in x_stack
+        ]),
     }
 
 
@@ -212,9 +220,9 @@ def test_auto_policy_truncation_invalid_falls_through_to_tier2() -> None:
     rhs = np.asarray(op.rhs())
     n_s, n_x, n_xi, n_t, n_z = op.f_shape
     f = rhs[: op.f_size].reshape(n_s, n_x, n_xi, n_t * n_z).copy()
-    f[0, 0, 3, 0] = 1.0  # inject l=3 support (keep defaults to 3)
+    f[0, 0, 3, 0] = 1.0  # inject l=3 support; keep=3 < Nxi=4 (the default 4 is full recovery here)
     rhs_bad = jnp.concatenate([jnp.asarray(f).reshape(-1), jnp.asarray(rhs[op.f_size :])])
-    r = solve(op, rhs_bad, method="auto", tier1_memory_budget_gb=1e-12, tol=1e-9)
+    r = solve(op, rhs_bad, method="auto", tier1_memory_budget_gb=1e-12, tol=1e-9, tier1_keep_lowest=3)
     assert r.method == "gcrot"
     assert r.converged
 
@@ -251,17 +259,20 @@ def test_truncated_matches_full_lowest_blocks_and_moments(name: str, which) -> N
     assert trunc.method == "block_tridiagonal_truncated"
     assert trunc.converged
 
+    # Four blocks where the RHSMode 1 momentum flux (l = 1 and 3) is written, three otherwise.
+    keep = _keep_lowest(op, None)
+    assert keep == (4 if which is None else 3)
     n_s, n_x, n_xi, n_t, n_z = op.f_shape
     n_tz = n_t * n_z
     xf, xt = np.asarray(full.x), np.asarray(trunc.x)
     ff = xf[: op.f_size].reshape(n_s, n_x, n_xi, n_tz, -1)
     ft = xt[: op.f_size].reshape(n_s, n_x, n_xi, n_tz, -1)
-    # lowest-3 Legendre blocks are exact; blocks l>=3 are zero-padded.
-    dl = np.linalg.norm(ft[:, :, :3] - ff[:, :, :3]) / np.linalg.norm(ff[:, :, :3])
+    # The lowest keep Legendre blocks are exact; higher blocks are zero-padded.
+    dl = np.linalg.norm(ft[:, :, :keep] - ff[:, :, :keep]) / np.linalg.norm(ff[:, :, :keep])
     assert dl < 1e-10
-    assert np.max(np.abs(ft[:, :, 3:])) == 0.0
+    assert not np.any(ft[:, :, keep:])
 
-    # Output moments (fluxes / FSABFlow) contract only l<=2, so they match.
+    # The written output moments contract only l < keep, so they match.
     xf_stack = xf.T if xf.ndim == 2 else xf[None, :]
     xt_stack = xt.T if xt.ndim == 2 else xt[None, :]
     m_full, m_trunc = _vm_moments(op, xf_stack), _vm_moments(op, xt_stack)
@@ -269,6 +280,10 @@ def test_truncated_matches_full_lowest_blocks_and_moments(name: str, which) -> N
         a, b = m_full[key], m_trunc[key]
         rel = np.abs(a - b) / np.maximum(np.abs(a), 1e-300)
         assert rel.max() < 1e-10, f"{key}: {rel.max():.3e}"
+    if which is not None:
+        return  # RHSMode 2/3 write no momentum flux.
+    a, b = m_full["momentumFlux"], m_trunc["momentumFlux"]
+    assert np.linalg.norm(a - b) < 1e-10 * np.linalg.norm(a), np.linalg.norm(a - b) / np.linalg.norm(a)
 
 
 def test_truncated_selected_tail_matches_full_constrained_solution() -> None:
@@ -283,8 +298,9 @@ def test_truncated_selected_tail_matches_full_constrained_solution() -> None:
     np.testing.assert_allclose(selected, expected, rtol=1e-11, atol=1e-14)
 
 
-def test_ramped_truncated_selected_tail_matches_independent_full_state() -> None:
-    op = _ramped_pas_op()
+@pytest.mark.parametrize("short_chain", [False, True])
+def test_ramped_truncated_selected_tail_matches_independent_full_state(short_chain) -> None:
+    op = _ramped_pas_op(short_chain)
     rhs = op.rhs()
     trunc = solve(op, rhs, method="block_tridiagonal_truncated")
     selected = np.asarray(tier1_truncated_tail_blocks(op, rhs, trunc.x))[..., 0]
@@ -324,8 +340,12 @@ def test_gradient_through_truncated_route_matches_finite_differences() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _ramped_pas_op() -> KineticOperator:
-    """The tiny PAS fixture rescaled so Nxi_for_x_option=1 gives a real ramp."""
+def _ramped_pas_op(short_chain: bool = False) -> KineticOperator:
+    """The tiny PAS fixture rescaled so Nxi_for_x_option=1 gives a real ramp.
+
+    ``short_chain`` gives the slowest speed node fewer Legendre blocks than the
+    truncated kernel keeps (``Nxi_for_x_option=3`` allows three).
+    """
     text = (
         _load_text("pas_1species_PAS_noEr_tiny_scheme1")
         .replace("Nxi = 4", "Nxi = 16")
@@ -335,6 +355,8 @@ def _ramped_pas_op() -> KineticOperator:
     op = KineticOperator.from_namelist(parse_sfincs_input_text(text))
     # The whole point: the production speed-dependent Legendre ramp.
     assert int(np.min(np.asarray(op.n_xi_for_x))) < op.n_xi
+    if short_chain:
+        op = replace(op, n_xi_for_x=jnp.asarray(op.n_xi_for_x).at[0].set(KEEP - 1))
     return op
 
 
@@ -357,15 +379,15 @@ def test_generated_factors_solve_both_physical_borders(width):
         assert np.linalg.norm(x-exact) <= 1e-8 * np.linalg.norm(exact)
 
 
-def test_ramped_pas_routes_truncated_and_matches_pinned_referees() -> None:
+@pytest.mark.parametrize("short_chain", [False, True])
+def test_ramped_pas_routes_truncated_and_matches_pinned_references(short_chain) -> None:
     """Auto must route ramped PAS decks to the per-subsystem truncated kernel.
 
-    The solution (lowest-3 Legendre blocks and the vm flux/flow moments) must
-    match both pinned referees — recycled Krylov and the dense pinned direct
-    solve — to 1e-10; blocks l >= 3 are zero-padded (which covers every
-    Nxi_for_x-truncated DOF, since keep <= min Nxi_for_x).
+    The solution (lowest KEEP Legendre blocks and the vm flux/flow moments)
+    must match both pinned references — recycled Krylov and the dense pinned
+    direct solve — to 1e-10; higher blocks are zero-padded.
     """
-    op = _ramped_pas_op()
+    op = _ramped_pas_op(short_chain)
     rhs = op.rhs()
 
     trunc = solve(op, rhs, method="auto")
@@ -380,10 +402,10 @@ def test_ramped_pas_routes_truncated_and_matches_pinned_referees() -> None:
     n_tz = n_t * n_z
     xt = np.asarray(trunc.x)
     ft = xt[: op.f_size].reshape(n_s, n_x, n_xi, n_tz)
-    assert np.max(np.abs(ft[:, :, 3:])) == 0.0
+    assert np.max(np.abs(ft[:, :, KEEP:])) == 0.0
     for x_ref in (np.asarray(gcrot.x), dense):
         f_ref = x_ref[: op.f_size].reshape(n_s, n_x, n_xi, n_tz)
-        dl = np.linalg.norm(ft[:, :, :3] - f_ref[:, :, :3]) / np.linalg.norm(f_ref[:, :, :3])
+        dl = np.linalg.norm(ft[:, :, :KEEP] - f_ref[:, :, :KEEP]) / np.linalg.norm(f_ref[:, :, :KEEP])
         assert dl < 1e-10
         # The sources of this drive are numerically zero; agree absolutely.
         np.testing.assert_allclose(
@@ -394,6 +416,8 @@ def test_ramped_pas_routes_truncated_and_matches_pinned_referees() -> None:
         for key in ("particleFlux", "heatFlux", "FSABFlow"):
             rel = np.abs(m_t[key] - m_ref[key]) / np.maximum(np.abs(m_ref[key]), 1e-300)
             assert rel.max() < 1e-10, f"{key}: {rel.max():.3e}"
+        a, b = m_ref["momentumFlux"], m_t["momentumFlux"]
+        assert np.linalg.norm(a - b) < 1e-10 * np.linalg.norm(a), np.linalg.norm(a - b) / np.linalg.norm(a)
 
     # The full-band factorization cannot carry the ramp and must refuse.
     with pytest.raises(NotImplementedError, match="uniform Nxi_for_x"):
