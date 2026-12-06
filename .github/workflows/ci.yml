@@ -237,7 +237,9 @@ jobs:
             tests/test_run_transport.py \
             tests/test_transport_limits.py \
             tests/test_sensitivity.py \
-            tests/test_scan_survives_a_failing_point.py
+            tests/test_scan_survives_a_failing_point.py \
+            "tests/test_coarse_precond_constants.py::test_the_lazy_projection_first_applied_inside_a_jit_builds_on_every_jax" \
+            "tests/test_phi1.py::test_phi1_output_gradient_matches_finite_difference"
 
   coverage:
     needs: changes
