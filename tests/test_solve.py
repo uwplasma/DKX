@@ -2091,7 +2091,7 @@ def test_rounding_residual_is_accepted_at_every_rhs_scale_and_a_miss_is_not() ->
     rhs = jnp.stack([1e-10 * b, b], axis=1)
     direct = solve(op, rhs, method="block_tridiagonal", tol=1e-18)
     relative = np.asarray(direct.residual_norms) / np.linalg.norm(np.asarray(rhs), axis=0)
-    assert direct.converged and np.all(relative < 32 * np.finfo(float).eps)
+    assert direct.converged and np.all(relative < 1e-13)  # rounding: 7e-18 here, 8e-15 on another BLAS
     np.testing.assert_allclose(direct.x[:, 0], 1e-10 * direct.x[:, 1], rtol=0,
                                atol=1e-12 * float(jnp.max(jnp.abs(1e-10 * direct.x[:, 1]))))
     stalled = solve(op, rhs, method="gmres", tol=1e-10, use_preconditioner=False,
