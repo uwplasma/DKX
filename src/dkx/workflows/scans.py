@@ -569,14 +569,16 @@ def run_er_scan(
             emit(0, f"scan-er: progress {completed}/{len(vals)} {run_dir.name} FAILED: {reason}")
 
     if jobs_val > 1 and len(vals) > 1:
-        with concurrent.futures.ProcessPoolExecutor(max_workers=jobs_val) as pool:
+        # Threads: compiled solves release the GIL, and the local closure cannot be
+        # pickled for a process pool.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs_val) as pool:
             payloads = [(v, i) for i, v in enumerate(vals, start=1)]
             futures = {pool.submit(_run_one_parallel, payload): payload[0] for payload in payloads}
-            results: list[tuple[Path, Path, float, bool]] = []
+            done: dict = {}  # future -> (run_dir, out_path, elapsed, skipped)
             completed = 0
             for fut in concurrent.futures.as_completed(futures):
                 run_dir, out_path, point_elapsed_s, skipped_existing, error = fut.result()
-                results.append((run_dir, out_path, point_elapsed_s, skipped_existing))
+                done[fut] = (run_dir, out_path, point_elapsed_s, skipped_existing)
                 completed += 1
                 if error is not None:
                     _record_failure(futures[fut], run_dir, error, completed)
@@ -593,9 +595,9 @@ def run_er_scan(
                     solved_elapsed_s=solved_elapsed_s,
                     skipped_existing=bool(skipped_existing),
                 )
-            results.sort(key=lambda item: item[0].name)
-            run_dirs = [r for r, _, _, _ in results]
-            outputs = [o for _, o, _, _ in results]
+            # In the order of ``vals``, as the serial loop returns them.
+            run_dirs = [done[fut][0] for fut in futures]
+            outputs = [done[fut][1] for fut in futures]
     else:
         completed = 0
         for i, v in enumerate(vals, start=1):

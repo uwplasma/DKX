@@ -55,6 +55,8 @@ _configure_runtime()
 
 import jax
 import jax.numpy as jnp
+from jax.sharding import Mesh
+from solvax import chunk_map
 
 from .coarse_precond import _host_memory_bytes, _resident_memory_bytes
 from .drift_kinetic import KineticOperator
@@ -535,55 +537,22 @@ def batched_solve(
             )[0]
         return state, dict(moments), residual_norm, tail_bound, relative, accepted
 
-    if devs is None:
-        chunk = auto_chunk_size(
-            op,
-            batch,
-            max_batch=max_batch,
-            memory_budget_gb=memory_budget_gb,
-            retain_legendre_tail=retain_selected_tail,
-            retain_full_state=retain_full_state,
-        )
-        run = per_operator(chunk, lambda: lambda lv: jax.lax.map(solve_one, lv, batch_size=chunk))
-        states, moments, residual_norms, tail_bounds, relative, accepted = run(leaves_map)
-        n_chunks = -(-batch // chunk)
-    else:
-        from jax.sharding import Mesh  # noqa: PLC0415
-        from solvax import shard_batch  # noqa: PLC0415
-
-        shard_max = -(-batch // len(devs))
-        chunk = auto_chunk_size(
-            op,
-            shard_max,
-            max_batch=max_batch,
-            memory_budget_gb=memory_budget_gb,
-            retain_legendre_tail=retain_selected_tail,
-            retain_full_state=retain_full_state,
-        )
-        # Equal local shapes are required by shard_map. Repeat a valid final
-        # case instead of inventing zero-density/otherwise invalid physics.
-        padding = shard_max * len(devs) - batch
-        padded = jax.tree_util.tree_map(
-            lambda a: jnp.concatenate(
-                [jnp.asarray(a), jnp.repeat(jnp.asarray(a)[-1:], padding, axis=0)],
-                axis=0,
-            ),
-            leaves_map,
-        )
-        mapped = per_operator(
-            (chunk, tuple(devs)),
-            lambda: shard_batch(
-                lambda local: jax.lax.map(solve_one, local, batch_size=chunk),
-                mesh=Mesh(devs, ("device",)),
-                input_rank=1,
-                output_rank=1,
-                check_vma=False,  # custom_linear_solve fails the varying-axis check.
-            ),
-        )
-        states, moments, residual_norms, tail_bounds, relative, accepted = jax.tree_util.tree_map(
-            lambda a: a[:batch], mapped(padded)
-        )
-        n_chunks = -(-shard_max // chunk)
+    # chunk_map pads an uneven split by repeating the last valid case (never invented
+    # physics such as zero density) and drops those results.
+    mesh = None if devs is None else Mesh(devs, ("device",))
+    shard_max = batch if devs is None else -(-batch // len(devs))
+    chunk = auto_chunk_size(
+        op,
+        shard_max,
+        max_batch=max_batch,
+        memory_budget_gb=memory_budget_gb,
+        retain_legendre_tail=retain_selected_tail,
+        retain_full_state=retain_full_state,
+    )
+    run = per_operator((chunk, tuple(devs or ())), lambda: lambda lv: chunk_map(
+        solve_one, lv, chunk_size=chunk, backend="native", mesh=mesh))
+    states, moments, residual_norms, tail_bounds, relative, accepted = run(leaves_map)
+    n_chunks = -(-shard_max // chunk)
     return BatchedSolveResult(
         states=states,
         moments=dict(moments),

@@ -57,10 +57,22 @@ full-width pool on a many-core host slower than 8 threads
 dkx doctor [DECK] [--format text|json] [--show-host]
 ```
 
-Reports the install, the machine (cores, memory, devices), the environment,
-what `auto` chooses here (and, given a deck, its route), and runs a
+Reports the install, the machine (cores, memory, devices), the NVIDIA driver
+and JAX CUDA plugin versions (`unknown` or `not installed` when nothing answers),
+whether GPU kernels are autotuned or deterministic (`XLA_FLAGS`; fresh compiles
+of autotuned kernels can differ at the solve tolerance),
+the environment in two groups (the variables you set, and the ones DKX and JAX
+set at startup, such as `NPROC`, `_DKX_NPROC_DEFAULTED` and
+`XLA_PYTHON_CLIENT_PREALLOCATE`), what `auto` chooses here, and runs a
 solve-plus-gradient self-test on each device
-({doc}`../getting_started/installation`). Exits 1 on a blocking failure.
+({doc}`../getting_started/installation`). The batched-scan line names
+`DKX_DEVICES`, which limits the devices `auto` takes. Given a deck, it reports
+the route and peak memory estimate, and warns when the estimate exceeds the
+free memory where the deck would run (available host RAM on the CPU, the
+device's limit minus its use on a GPU). It also warns about a CPU-only jaxlib
+on a machine with an NVIDIA driver, and about GPU preallocation, under which a
+second process on the same GPU runs out of memory. `--format table` is the
+same as `text`. Exits 1 on a blocking failure.
 
 ### `dkx template`
 

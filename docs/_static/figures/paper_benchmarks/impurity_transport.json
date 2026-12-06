@@ -152,5 +152,16 @@
   "F.L. Hinton & R.D. Hazeltine, Rev. Mod. Phys. 48, 239 (1976)",
   "K.-D. Wenzel & D.J. Sigmar, Nucl. Fusion 30, 1117 (1990)",
   "P. Helander & D.J. Sigmar, Collisional Transport in Magnetized Plasmas, CUP (2002)"
- ]
+ ],
+ "provenance": {
+  "command": "python tools/paper_benchmarks/impurity_transport.py",
+  "dkx_commit": null,
+  "last_changed_in": "08e00ff478a94b52a3f2b2d0aa1b7dfb27fdb25c",
+  "last_changed_on": "2026-07-17",
+  "hardware": null,
+  "jax": null,
+  "solvax": null,
+  "sfincs_commit": null,
+  "petsc": null
+ }
 }

@@ -220,7 +220,10 @@ class SolveResult:
             using complete recovery or an independent original residual.
         converged: whether residuals meet their per-column targets
             ``max(atol, tol * ||b||)``; a finite direct result alone does not
-            imply convergence.
+            imply convergence. Under ``jit``/``grad`` it is ``True`` and
+            certifies nothing: differentiable routes return NaN on a miss
+            (unless ``check_adjoint=False``); traced non-differentiable callers
+            check ``residual_norms`` themselves.
         recycle: GCROT recycle pair ``(C, U)`` from the last right-hand side
             (recycled Krylov), for warm-starting the next solve of a
             continuation.
@@ -341,9 +344,8 @@ def _converged_flag(
     """
     res_norms, rhs2d, x2d, op = _stop_gradient_tree((res_norms, rhs2d, x2d, op))
     if _is_traced(res_norms, rhs2d):
-        # A Python result flag cannot depend on traced values. Differentiable
-        # routes enforce the same per-column rule at execution time in
-        # ``_admit``; this flag remains optimistic under tracing.
+        # A Python flag cannot read traced values: every differentiable route
+        # enforces this gate in-graph (``_admit``, NaN on a miss) instead.
         return True
     rhs = np.asarray(rhs2d, dtype=np.float64).reshape(np.shape(rhs2d)[0], -1)
     rhs_norms = np.linalg.norm(rhs, axis=0)

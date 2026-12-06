@@ -32,6 +32,7 @@ approaches it monotonically from below (2.549 -> 3.100 -> ...).
 
 from __future__ import annotations
 
+import json
 import math
 import re
 import time
@@ -277,3 +278,65 @@ def test_surrogate_is_much_faster_than_the_full_dke_solve(tmp_path: Path) -> Non
 
     assert t_surrogate < t_dke
     assert t_surrogate < 0.5 * t_dke  # lenient 2x bound; the measured gap is far larger
+
+
+# ---------------------------------------------------------------------------
+# Cross-code anchor: W7-X effective ripple against NEO_JAX
+# ---------------------------------------------------------------------------
+
+_W7X_S050 = Path(__file__).parent / "ref" / "w7x_eim_s0p50_bmnc_m12_n8.json"
+
+
+def _w7x_s050(sign: float) -> FluxSurfaceGeometry:
+    d = json.loads(_W7X_S050.read_text())
+    return FluxSurfaceGeometry.from_fourier(
+        theta=jnp.linspace(0.0, 2 * math.pi, 64, endpoint=False),
+        zeta=jnp.linspace(0.0, 2 * math.pi / d["nfp"], 64, endpoint=False),
+        bmnc=jnp.asarray(d["bmnc"]), m=jnp.asarray(d["m"]), n=jnp.asarray(d["n"]), n_periods=int(d["nfp"]),
+        iota=d["iota"], g_hat=sign * d["G"], i_hat=sign * d["I"],
+    )  # fmt: skip
+
+
+def test_w7x_effective_ripple_matches_neo_for_either_sign_of_g() -> None:
+    """W7-X EIM, s = 0.504 (booz_xform surface 72, |B| modes m <= 12, |n| <= 8 per period).
+
+    Reference: NEO_JAX 269edf29 ``run_neo`` (the Fortran NEO field-line integrator of
+    Nemov et al. 1999) at 128 x 128, npart 200, acc_req 1e-3: eps_eff^{3/2} = 4.4748e-4
+    (ladder 4.397, 4.452, 4.469, 4.475e-4; the mode truncation moves it by 0.02%).  NEO
+    normalizes with B_0 = B_max = 2.7760465 T and R_0 = R_00 = 5.5530995 m, DKX with
+    B_0 R_0 = |G|; eps^{3/2} scales as (B_0 R_0)^2.  Both use the flux-surface average
+    <|grad psi|> = 1.0208846 T m.  One field line of 40 periods is this coarse grid's
+    -3.1% at the default 40 nodes (the 8-line, 160-period DKX value is -1.2%); 6% catches 14 Gauss nodes per well
+    (+27%).  The stored file has G < 0, the other toroidal-angle convention of the same
+    field: (G, I) -> (-G, -I) must leave Gamma_c unchanged.
+    """
+    opts = dict(n_field_periods=40, points_per_period=32, n_pitch=64, max_wells=160, m_keep=12, n_keep=8)
+    plus, minus = (bounce_averaged_transport(_w7x_s050(s), grad_psi_avg=1.0208846157108502, **opts) for s in (1, -1))
+    d = json.loads(_W7X_S050.read_text())
+    eps32_neo = float(plus.epsilon_eff_32) * (2.7760465 * 5.5530995 / abs(d["G"])) ** 2
+    np.testing.assert_allclose(eps32_neo, 4.4748e-4, rtol=0.06)
+    np.testing.assert_allclose(float(minus.gamma_c), float(plus.gamma_c), rtol=1e-10)
+
+
+def test_a_well_cut_by_the_field_line_ends_is_dropped() -> None:
+    """Landreman–Paul QA, s = 0.25 (booz_xform surface 20, |B| modes m <= 12, |n| <= 8), one line at alpha = pi/2.
+
+    The line is rolled to start at its global maximum, which joins its end to its start. On this line a
+    trapped run crosses that joint at 80 periods; integrated to the joint it carries a drift integral
+    ~60x the other wells' and made Gamma_c 39x too large. The reference is a brute-force integral of the
+    same line spectrum at the same pitch nodes (connected runs of B < B_reflect on 800 points per period,
+    runs touching either end discarded): 5.5068e-11. Measured 1.007x; 2% covers the quadrature.
+    """
+    from dkx.bounce_averaged import _gamma_c_line, _geometry_fields
+
+    d = json.loads((Path(__file__).parent / "ref" / "qa_lp2021_s0p25_bmnc_m12_n8.json").read_text())
+    geo = FluxSurfaceGeometry.from_fourier(
+        theta=jnp.linspace(0.0, 2 * math.pi, 64, endpoint=False),
+        zeta=jnp.linspace(0.0, 2 * math.pi / d["nfp"], 64, endpoint=False),
+        bmnc=jnp.asarray(d["bmnc"]), m=jnp.asarray(d["m"]), n=jnp.asarray(d["n"]), n_periods=int(d["nfp"]),
+        iota=d["iota"], g_hat=d["G"], i_hat=d["I"],
+    )  # fmt: skip
+    b_hat, g_hat, i_hat, iota, n_periods, b0 = _geometry_fields(geo)
+    gamma_c = _gamma_c_line(b_hat, g_hat, i_hat, iota, n_periods, b0, jnp.asarray(0.5 * math.pi),
+                            12, 8, 80, 48, 64, 32, 320)[0]  # fmt: skip
+    np.testing.assert_allclose(float(gamma_c), 5.5068002813148004e-11, rtol=0.02)

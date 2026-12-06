@@ -72,7 +72,7 @@ decision. The full factorization is charged 2.5 times its band storage
 matches the validated HSX head-to-head (`tools/benchmarks/tier1_hsx_head_to_head.py`).
 
 Each decision prints one line, for example
-`[dkx.solve] memory-bounded structured direct route: truncated block-Thomas (keep_lowest=3); ...`,
+`[dkx.solve] memory-bounded structured direct route: truncated block-Thomas (keep_lowest=4); ...`,
 so a log shows which route ran and why. An explicit `method` that cannot handle
 the operator raises instead of falling back.
 
@@ -225,10 +225,12 @@ coarse bands, so it is not an `auto` choice; it pays where iterations dominate.
 ### Truncated storage
 
 The drives of RHSMode 1, 2 and 3 (radial gradients on $L = 0, 2$, the inductive
-field on $L = 1$) and every transport moment live on the lowest three Legendre
-modes. The truncated kernel therefore runs the forward elimination over all
-$N_\xi$ blocks but keeps only the lowest `tier1_keep_lowest` blocks of the
-solution (default 3). Its peak memory is
+field on $L = 1$) live on the lowest three Legendre modes and every transport
+moment on the lowest three, except the RHSMode 1 vm momentum flux, which contracts
+$L = 1$ and $L = 3$.
+The truncated kernel therefore runs the forward elimination over all $N_\xi$
+blocks but keeps only the lowest `tier1_keep_lowest` blocks of the solution
+(default 4 for RHSMode 1 and 3 for RHSMode 2 and 3). Its peak memory is
 
 $$
 \mathcal{O}\!\left(K\,m^2\right),\qquad K = \texttt{tier1\_keep\_lowest},

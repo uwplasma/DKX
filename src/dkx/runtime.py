@@ -40,6 +40,9 @@ import tempfile
 #: Set once ``configure()`` has run to completion. The call is idempotent; this
 #: is what makes calling it from every solve entry point free.
 _configured = False
+#: The environment as ``configure()`` first found it; ``dkx doctor`` compares
+#: against it to tell the user's variables from the ones DKX set.
+_ENV_AT_START: dict[str, str] | None = None
 _distributed_runtime_initialized = False
 
 
@@ -90,44 +93,53 @@ _check_numpy()
 
 
 def initialize_distributed_runtime_from_env() -> bool:
-    """Best-effort JAX multi-host bootstrap from DKX_* env vars.
+    """Start multi-process JAX from the ``DKX_*`` variables when ``DKX_DISTRIBUTED=1``.
 
-    This helper is called at import time for env-driven workflows and again by the
-    CLI after parsing explicit multi-host flags. Repeated calls are safe.
+    It is opt-in and needs ``DKX_COORDINATOR_ADDRESS``: no DKX solve spans
+    processes, so a Slurm step of N tasks runs N copies of the solve. Called at
+    import for env-driven workflows and by the CLI after its multi-host flags;
+    repeated calls are safe.
     """
     global _distributed_runtime_initialized
     if _distributed_runtime_initialized:
         return True
-
-    distributed_env = os.environ.get("DKX_DISTRIBUTED", "").strip().lower()
-    if distributed_env not in {"1", "true", "yes", "on"}:
+    if os.environ.get("DKX_DISTRIBUTED", "").strip().lower() not in {"1", "true", "yes", "on"}:
+        return False
+    coord_addr = os.environ.get("DKX_COORDINATOR_ADDRESS", "").strip()
+    if not coord_addr:
         return False
 
     try:
         import jax.distributed as _jax_distributed  # noqa: PLC0415
 
-        process_id_env = os.environ.get("DKX_PROCESS_ID", "").strip()
-        process_count_env = os.environ.get("DKX_PROCESS_COUNT", "").strip()
-        coord_addr = os.environ.get("DKX_COORDINATOR_ADDRESS", "").strip()
-        coord_port_env = os.environ.get("DKX_COORDINATOR_PORT", "").strip()
-
-        process_id = int(process_id_env) if process_id_env else 0
-        process_count = int(process_count_env) if process_count_env else 1
-        coord_port = int(coord_port_env) if coord_port_env else 1234
-
-        if not coord_addr:
-            return False
-
+        # jax.distributed.initialize takes one "host:port" string.
+        port = os.environ.get("DKX_COORDINATOR_PORT", "").strip() or "1234"
         _jax_distributed.initialize(
-            coordinator_address=coord_addr,
-            coordinator_port=coord_port,
-            num_processes=process_count,
-            process_id=process_id,
+            coordinator_address=coord_addr if ":" in coord_addr else f"{coord_addr}:{port}",
+            num_processes=int(os.environ.get("DKX_PROCESS_COUNT", "").strip() or 1),
+            process_id=int(os.environ.get("DKX_PROCESS_ID", "").strip() or 0),
         )
         _distributed_runtime_initialized = True
         return True
-    except Exception:
-        # Best-effort: avoid hard failures when distributed runtime is unavailable.
+    except Exception as exc:  # the run continues on one process, and says so
+        import warnings  # noqa: PLC0415
+
+        warnings.warn(f"DKX_DISTRIBUTED=1 but distributed JAX did not start: {exc}", stacklevel=2)
+        return False
+
+
+def _is_writable_dir(path: str) -> bool:
+    """Whether a file can be created in ``path``, by a probe no other process shares.
+
+    A fixed probe name raced between the tasks of one Slurm step starting
+    together: one task removed the file another had just written, that task read
+    the cache as unwritable and fell back to a private node-local directory
+    (7 of 16 tasks of a two-node Perlmutter job).
+    """
+    try:
+        with tempfile.NamedTemporaryFile(dir=path, prefix=".dkx_write_test"):
+            return True
+    except OSError:
         return False
 
 
@@ -175,10 +187,11 @@ def configure(*, jax_x64: bool | None = None) -> None:
     ``jax_x64`` overrides the ``DKX_NO_X64_SETUP`` environment variable: pass
     ``False`` to leave JAX precision alone entirely.
     """
-    global _configured
+    global _configured, _ENV_AT_START
     if _configured:
         return
     _configured = True
+    _ENV_AT_START = dict(os.environ)
 
     _check_numpy()
 
@@ -244,16 +257,6 @@ def configure(*, jax_x64: bool | None = None) -> None:
     _disable_cache = os.environ.get("DKX_DISABLE_COMPILATION_CACHE", "").strip().lower()
     if _disable_cache not in {"1", "true", "yes", "on"}:
         if not os.environ.get("JAX_COMPILATION_CACHE_DIR", "").strip():
-            def _is_writable_dir(path: str) -> bool:
-                try:
-                    test_path = os.path.join(path, ".dkx_write_test")
-                    with open(test_path, "wb") as f:
-                        f.write(b"")
-                    os.remove(test_path)
-                    return True
-                except OSError:
-                    return False
-
             # The cache is not size-capped (see the note after the jax config
             # update below), so entries accumulate here until the directory is
             # deleted; deleting it loses only compile time.

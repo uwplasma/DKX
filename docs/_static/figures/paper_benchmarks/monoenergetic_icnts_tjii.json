@@ -290,5 +290,14 @@
    }
   }
  ],
- "fortran_crosscheck_note": "Matched decks at the scan resolution; e_star = 1e-4 serves as the quasi-zero field (same convention as the W7-X case).  The runs pass PETSc options '-mat_mumps_cntl_1 0.1 -mat_mumps_icntl_10 10': with the default pivot threshold the upstream factorized preconditioner is inaccurate on this deck and the Krylov solve reports preconditioned-residual convergence while the true residual stagnates at the 10-percent level."
+ "fortran_crosscheck_note": "Matched decks at the scan resolution; e_star = 1e-4 serves as the quasi-zero field (same convention as the W7-X case).  The runs pass PETSc options '-mat_mumps_cntl_1 0.1 -mat_mumps_icntl_10 10': with the default pivot threshold the upstream factorized preconditioner is inaccurate on this deck and the Krylov solve reports preconditioned-residual convergence while the true residual stagnates at the 10-percent level.",
+ "provenance": {
+  "command": "python tools/paper_benchmarks/monoenergetic_icnts_tjii.py",
+  "dkx_commit": null,
+  "last_changed_in": "2fc30dae9eb26cac4deecefaeb67998a3f3f8674",
+  "last_changed_on": "2026-10-24",
+  "hardware": null,
+  "jax": null,
+  "solvax": null
+ }
 }

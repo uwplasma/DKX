@@ -94,7 +94,7 @@ jobs:
       - name: Tool cache for self-hosted runners
         if: runner.environment == 'self-hosted'
         run: echo "AGENT_TOOLSDIRECTORY=$RUNNER_TOOL_CACHE" >> "$GITHUB_ENV"
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.11"
           enable-cache: false
@@ -142,7 +142,7 @@ jobs:
       - name: Tool cache for self-hosted runners
         if: runner.environment == 'self-hosted'
         run: echo "AGENT_TOOLSDIRECTORY=$RUNNER_TOOL_CACHE" >> "$GITHUB_ENV"
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.11"
           enable-cache: false
@@ -214,7 +214,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.10"
           enable-cache: false
@@ -237,7 +237,9 @@ jobs:
             tests/test_run_transport.py \
             tests/test_transport_limits.py \
             tests/test_sensitivity.py \
-            tests/test_scan_survives_a_failing_point.py
+            tests/test_scan_survives_a_failing_point.py \
+            "tests/test_coarse_precond_constants.py::test_the_lazy_projection_first_applied_inside_a_jit_builds_on_every_jax" \
+            "tests/test_phi1.py::test_phi1_output_gradient_matches_finite_difference"
 
   coverage:
     needs: changes
@@ -265,7 +267,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.11"
           enable-cache: false
@@ -348,7 +350,7 @@ jobs:
       - name: Tool cache for self-hosted runners
         if: runner.environment == 'self-hosted'
         run: echo "AGENT_TOOLSDIRECTORY=$RUNNER_TOOL_CACHE" >> "$GITHUB_ENV"
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.11"
           enable-cache: false
@@ -393,7 +395,7 @@ jobs:
       - name: Tool cache for self-hosted runners
         if: runner.environment == 'self-hosted'
         run: echo "AGENT_TOOLSDIRECTORY=$RUNNER_TOOL_CACHE" >> "$GITHUB_ENV"
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.11"
           enable-cache: false
@@ -433,7 +435,7 @@ jobs:
       - name: Tool cache for self-hosted runners
         if: runner.environment == 'self-hosted'
         run: echo "AGENT_TOOLSDIRECTORY=$RUNNER_TOOL_CACHE" >> "$GITHUB_ENV"
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.11"
           enable-cache: false
@@ -565,7 +567,7 @@ jobs:
       - name: Tool cache for self-hosted runners
         if: runner.environment == 'self-hosted'
         run: echo "AGENT_TOOLSDIRECTORY=$RUNNER_TOOL_CACHE" >> "$GITHUB_ENV"
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.11"
           enable-cache: false

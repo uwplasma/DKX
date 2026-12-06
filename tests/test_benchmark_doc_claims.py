@@ -265,6 +265,36 @@ def test_testing_docs_coverage_gate_matches_ci_workflow() -> None:
     assert f"CI fail-under gate is ``{fail_under}%``" in contributing
 
 
+def test_yancc_speed_ratios_are_computed_from_the_recorded_runs() -> None:
+    """The DKX/YANCC warm and cold ratios quoted in prose follow the table's own JSON.
+
+    The page once said 7x (the cold ratio) for the warm W7-X solve, and that
+    YANCC was faster on HSX, where the table has DKX faster.
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "cross_code_speed", REPO_ROOT / "tools" / "benchmarks" / "cross_code_speed.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    records = json.loads(
+        (DOCS_ROOT / "_static" / "figures" / "benchmarks" / "cross_code_speed.json").read_text()
+    )["records"]
+    cpu = {(row["case"], row["code"]): row["cpu"] for row in module.summary(records)}
+
+    def ratio(case: str, key: str) -> float:
+        return cpu[(case, "yancc")][key] / cpu[(case, "dkx")][key]
+
+    wins = PERFORMANCE_PAGE.read_text(encoding="utf-8").split("**Where DKX wins.**", 1)[1]
+    wins = wins.split("\n\n", 1)[0]
+    assert f"{ratio('W7-X', 'warm'):.0f}× faster than YANCC's on W7-X" in wins
+    assert f"{ratio('HSX', 'warm'):.1f}× faster on HSX" in wins
+    assert f"cold start is {ratio('W7-X', 'cold'):.0f}× and {ratio('HSX', 'cold'):.1f}× faster" in wins
+    decisions = (DOCS_ROOT / "design_decisions.md").read_text(encoding="utf-8")
+    assert f"DKX is {ratio('W7-X', 'warm'):.0f}× faster\nwarm than yancc" in decisions
+
+
 def test_coarse_truncation_table_matches_its_named_generator() -> None:
     """The coarse-chain truncation table must be reproducible from the script it names.
 

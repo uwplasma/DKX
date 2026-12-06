@@ -45,7 +45,8 @@ dependencies = [
   # inverse once per Krylov iteration instead of twice (SOLVAX #101), and every
   # published DKX Krylov timing since 2026-09-12 was measured with that
   # behaviour.
-  # 0.35.0 added `shard_batch(check_vma=...)`, which the multi-device batch uses.
+  # 0.35.0 added `shard_batch(check_vma=...)`, under the `chunk_map(mesh=...)` the
+  # multi-device batch uses.
   # 0.35.3 excludes 0.35.2, whose right-side Schur coupling made the dense and
   # reusable structured routes disagree beyond rounding on ill-conditioned decks.
   "solvax>=0.35.3",
