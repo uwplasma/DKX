@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import os
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
@@ -341,7 +342,9 @@ def _resolve_devices(
     """Resolve the ``devices`` argument to a multi-device list, or ``None``.
 
     ``None`` keeps the single-device path.  ``"auto"`` selects every local
-    device of the default backend when more than one is visible.  An explicit
+    device of the default backend when more than one is visible, or the first
+    ``N`` of them when ``DKX_DEVICES=N`` (the ``--devices`` flag) is set: ``1``
+    keeps a shared machine's batch on one GPU.  An explicit
     non-empty sequence must contain distinct devices. Fewer than two
     devices — or a batch smaller than the device count, which would leave
     devices idle — returns ``None`` so the caller degrades to the
@@ -356,6 +359,11 @@ def _resolve_devices(
                 "explicit sequence of jax.Device objects."
             )
         devs = list(jax.local_devices())
+        limit = os.environ.get("DKX_DEVICES", "").strip()
+        if limit:
+            if not limit.isdigit() or int(limit) < 1:
+                raise ValueError(f"DKX_DEVICES={limit!r}: give a positive number of devices.")
+            devs = devs[: int(limit)]
     else:
         devs = list(devices)
         if not devs:

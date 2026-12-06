@@ -9,9 +9,14 @@ solverTolerance 1e-10 against Fortran MUMPS, measured differences below 2e-11),
 stellarator-asymmetric VMEC (each Fourier sum gains its complementary-parity
 partner), and the alternative speed grids and xDot schemes.
 
-Every case embeds the deck verbatim, compares geometry and scalars at rounding
-level, and compares the solution-derived moments at 1e-8. ``uHat`` uses 1e-8:
-it is built from long transcendental reductions, O(1e-9) apart on scheme 4.
+Every case embeds the deck verbatim and compares geometry and scalars at rounding
+level. ``uHat`` uses 1e-8: it is built from long transcendental reductions,
+O(1e-9) apart on scheme 4. The solution-derived moments of the canonical route
+(fluxes, flows, NTV) are compared relatively, ``rtol = 1e-5``: they range from
+4e-12 to 5e-3, so an absolute tolerance of 1e-8 would pass a zeroed flux. The
+largest measured relative difference is 5.6e-7 (magneticDriftScheme 8,
+``momentumFlux_vm_psiHat``, Krylov at 1e-10 against MUMPS); entries the geometry
+forces to zero sit at roundoff, below 4e-17, under ``atol = 1e-15``.
 """
 
 from __future__ import annotations
@@ -73,6 +78,7 @@ TRANSPORT = [
     "momentumFlux_vm_psiHat", "particleFlux_vm0_psiHat", "heatFlux_vm0_psiHat",
     "NTV", "FSABFlow_vs_x",
 ]  # fmt: skip
+FLUX_RTOL, FLUX_ATOL = 1e-5, 1e-15
 DRIVES = ["Delta", "alpha", "nu_n", "Er"]
 GEOMETRY_ECHO = ["coordinateSystem", "rippleScale", "gpsiHatpsiHat", "diotadpsiHat", "EParallelHat"]
 
@@ -164,22 +170,22 @@ _XGRID_CASES = [
 PROFILE_CASES = {
     **{
         cs: Case(f"fp_1species_FPCollisions_noEr_tiny_{cs}", f"fp_1species_FPCollisions_noEr_tiny_{cs}",
-                 PROFILE_STRICT, loose={1e-8: [*TRANSPORT, "uHat"]})
+                 PROFILE_STRICT, loose={1e-8: ["uHat"]})
         for cs in ("cs3", "cs4")
     },
     **{
         f"magdrift{n}": Case(f"magdrift_1species_tiny_scheme{n}", f"magdrift_1species_tiny_scheme{n}",
-                             _MAGDRIFT_STRICT, loose={5e-10: ["gpsiHatpsiHat"], 1e-8: TRANSPORT},
+                             _MAGDRIFT_STRICT, loose={5e-10: ["gpsiHatpsiHat"]},
                              echoes_deck=False)
         for n in range(2, 10)
     },
     "nonstelsym_vmec_scheme5": Case(
         "nonstelsym_vmec_tiny_scheme5", "nonstelsym_vmec_tiny_scheme5", _NONSTELSYM_STRICT,
-        strict_atol=1e-10, loose={1e-8: TRANSPORT},
+        strict_atol=1e-10,
     ),
     **{
         tag: Case(f"pas_1species_PAS_Er_tiny_{tag}", f"pas_1species_PAS_Er_tiny_{tag}",
-                  _XGRID_STRICT, loose={1e-8: TRANSPORT})
+                  _XGRID_STRICT)
         for tag, _, _ in _XGRID_CASES
     },
 }  # fmt: skip
@@ -229,6 +235,9 @@ def test_profile_output_matches_fortran(tag: str, tmp_path: Path, monkeypatch) -
     assert run.solve_result.converged
     assert run.output_path is not None
     _check(case, out, tag)
+    a, b = read_sfincs_h5(out), read_sfincs_h5(REF / f"{case.golden}.sfincsOutput.h5")
+    for key in TRANSPORT:
+        np.testing.assert_allclose(a[key], b[key], rtol=FLUX_RTOL, atol=FLUX_ATOL, err_msg=f"{tag}: {key}")
 
 
 def test_write_output_shapes(tmp_path: Path) -> None:

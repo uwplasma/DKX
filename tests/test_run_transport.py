@@ -201,7 +201,7 @@ def test_run_rejects_rhsmode1() -> None:
         run_transport_matrix(REF / "pas_1species_PAS_noEr_tiny_scheme1.input.namelist", emit=None)
 
 
-def test_residual_at_floor_accepts_rounding_and_rejects_real_error(monkeypatch):
+def test_residual_at_floor_accepts_rounding_and_rejects_real_error(monkeypatch, capsys):
     import numpy as np
     from types import SimpleNamespace
 
@@ -211,8 +211,10 @@ def test_residual_at_floor_accepts_rounding_and_rejects_real_error(monkeypatch):
     op = SimpleNamespace(total_size=4)
     x = np.ones((4, 1))
     rhs = 2.0 * np.ones((4, 1))
-    assert sc._residual_at_floor(op, x, rhs, np.array([1e-15]))
-    assert not sc._residual_at_floor(op, x, rhs, np.array([1e-3]))
+    assert sc._residual_at_floor(op, x, rhs, np.array([1e-15]), tol=1e-18)
+    assert "||r||/||b|| = 2.5e-16 > tol 1e-18, backward error 1.3e-16" in capsys.readouterr().out
+    assert not sc._residual_at_floor(op, x, rhs, np.array([1e-3]), tol=1e-18)
+    assert capsys.readouterr().out == ""
 
 
 def test_a_profile_inside_its_rounding_floor_is_accepted_with_unchanged_moments() -> None:

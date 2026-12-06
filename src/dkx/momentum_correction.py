@@ -45,8 +45,9 @@ convolution done on DKX's speed grid), ``p`` the response to the friction of
 an ``(N S) x (N S)`` solve.  Every moment -- ``<j.B>``, particle and heat
 fluxes, flows -- is read off the corrected state with the ordinary moment table,
 so the radial fluxes carry their back-substituted correction.  The ``1 + N S``
-right-hand sides of the first PAS solve share one elimination; ``p`` is one
-more.  The route is traceable and differentiable.
+right-hand sides of the first PAS solve share one elimination, which ``p``
+reuses wherever the route stores it; the solves keep only the modes ``l <= 2``.
+The route is traceable and differentiable.
 
 Scope.  The radial electric field enters only through the PAS operator, valid
 for ``E* << 1`` (Maassberg et al. 2009); and Mollen et al. (Phys. Plasmas 22,
@@ -77,7 +78,7 @@ def __getattr__(name: str) -> Any:
         raise AttributeError(
             f"dkx.momentum_correction.{name} was removed: use momentum_corrected_solve("
             "pas_operator, fp_operator). The single-moment database correction lacked the "
-            "heat-flow moment and so the temperature-gradient bootstrap drive (CHANGELOG)."
+            "heat-flow moment and so the temperature-gradient bootstrap drive."
         )
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -179,17 +180,22 @@ def friction_drives(pas_operator: Any, fp_operator: Any, n_sonine: int = 3) -> j
     return d[:, :, :, 1, 0, 0]
 
 
-def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int) -> jnp.ndarray:
-    """``K_PAS^-1 cols`` with ``refine`` steps of iterative refinement, ``(n, m)``."""
+def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int, factors: Any = None):
+    """``K_PAS^-1 cols`` with ``refine`` refinement steps; ``((n, m), factors)``.
+
+    ``factors`` from an earlier call are reused: every later solve is a substitution.
+    """
     from .solve import solve  # noqa: PLC0415
 
-    result = solve(op, cols, **kw)
-    x = result.x.reshape(cols.shape)
-    reuse = {} if result.factors is None else {"factors": result.factors}
-    for _ in range(refine):
+    result = solve(op, cols, **kw, **({} if factors is None else {"factors": factors}))
+    x, factors = result.x.reshape(cols.shape), result.factors
+    reuse = {} if factors is None else {"factors": factors}
+    # The truncated route returns only l <= 2, exactly; every other route returns the
+    # full state a residual needs (a Krylov route met only the loosened tolerance).
+    for _ in range(0 if result.method == "block_tridiagonal_truncated" else refine):
         residual = cols - jax.vmap(op.apply, in_axes=1, out_axes=1)(x)
         x = x + solve(op, residual, **kw, **reuse).x.reshape(cols.shape)
-    return x
+    return x, factors
 
 
 def momentum_corrected_solve(
@@ -215,9 +221,12 @@ def momentum_corrected_solve(
             3 the ``j_x = 2`` moment technique of Maassberg et al.
         tol, differentiable: passed to :func:`dkx.solve.solve`.
         refine: iterative-refinement steps on the PAS solves, default 1 for a
-            non-differentiable call and 0 otherwise (the electron Sonine drives
-            are steep in speed; the structured elimination meets them to ~1e-4
-            at low collisionality, and refinement moves ``<j.B>`` by ~1e-7).
+            non-differentiable call (whose solves stop at 1e-3) and 0 otherwise
+            (the electron Sonine drives are steep in speed; the elimination meets
+            them to ~1e-4 at low collisionality, and refinement moves ``<j.B>``
+            by ~1e-7).  The truncated route keeps only the modes ``l <= 2``, which
+            it returns exactly, and is not refined (W7-X at ``nu_n = 8.3e-5``:
+            ``<j.B>`` within 4e-8 of the refined full-recovery solve).
     """
     from .run import profile_moments_from_operator  # noqa: PLC0415
 
@@ -228,14 +237,15 @@ def momentum_corrected_solve(
     # low collisionality; refinement, not a many-column Krylov fallback, closes it.
     refine = (0 if differentiable else 1) if refine is None else int(refine)
     loose = tol if differentiable or refine == 0 else max(tol, 1e-3)
-    kw = dict(method="auto", tol=loose, differentiable=differentiable,
-              tier1_keep_lowest=op.n_xi, emit=None)  # fmt: skip
+    # Every drive and every moment lives on Legendre modes l <= 2, which the
+    # truncated elimination returns exactly: no route needs to keep all of them.
+    kw = dict(method="auto", tol=loose, differentiable=differentiable, emit=None)
     b2 = _fsa(op, op.b_hat**2)
     # One column per unit B-shaped Sonine flow, alpha_bk = B / <B^2>.
     unit = jnp.eye(s_n * n_sonine).reshape(-1, s_n, n_sonine)[..., None, None] * op.b_hat / b2
     rhs0 = op.rhs() if rhs is None else jnp.asarray(rhs)
     cols = jnp.concatenate([rhs0[:, None], _drive(op, d_phi, unit).T], axis=1)
-    sol = _refined_solve(op, cols, kw, refine)
+    sol, factors = _refined_solve(op, cols, kw, refine)
     g0, h = sol[:, 0], sol[:, 1:].T
 
     test = _projection(op, n_sonine)
@@ -247,7 +257,7 @@ def momentum_corrected_solve(
     # the corrected state shares g0's; its friction is a known drive.
     alpha0 = _sonine_coefficients(op, g0, test)
     alpha_ps = alpha0 - op.b_hat * flow(g0)[..., None, None] / b2
-    p = _refined_solve(op, _drive(op, d_phi, alpha_ps)[:, None], kw, refine)[:, 0]
+    p = _refined_solve(op, _drive(op, d_phi, alpha_ps)[:, None], kw, refine, factors)[0][:, 0]
     w = flow(h).reshape(len(h), -1).T  # W_ij = <B alpha_i(h_j)>
     a = jnp.linalg.solve(jnp.eye(len(h)) - w, (flow(g0) + flow(p)).reshape(-1))
     f = g0 + p + a @ h

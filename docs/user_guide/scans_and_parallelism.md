@@ -106,7 +106,7 @@ residual matters; chunk sizing then includes the larger working set.
 
 ### Memory budget
 
-There are no sharding environment variables on this path. The batch runs in
+The batch runs in
 `jax.lax.map` chunks sized from the per-solve footprint of the route that
 `auto` will take and the available device (or host) memory. A solve that routes
 to the memory-bounded structured kernel is charged its truncated working set,
@@ -120,7 +120,10 @@ across chunks: measure a gradient's peak memory separately.
 ### Devices
 
 `devices="auto"` uses every local device of the selected backend; a sequence
-selects distinct devices. JAX `shard_map` runs the memory-budgeted map on each
+selects distinct devices. On a shared machine, `DKX_DEVICES=N` (or
+`dkx --devices N`) limits `"auto"` to the first `N` local devices, and `1`
+keeps every batch on one; `CUDA_VISIBLE_DEVICES` chooses which cards JAX sees
+at all. JAX `shard_map` runs the memory-budgeted map on each
 device's share of the batch, including inside `jax.jit` and `jax.grad`. With
 fewer than two devices, or fewer cases than devices, the single-device path
 runs. The batch is padded by repeating its last case to equal shares and
@@ -190,7 +193,10 @@ Defaults: one solve on one device, the first of JAX's default backend; a batch s
 | Setting | Default | Change it when |
 | --- | --- | --- |
 | `DKX_CORES` / `--cores` | XLA `min(8, cores)`, BLAS `min(4, cores)` | Several processes share a node: give each its share |
-| `devices=` | `"auto"`: every local device | A batch should stay on one device (`None`) or on chosen devices (a sequence) |
+| `devices=`, `DKX_DEVICES` / `--devices` | `"auto"`: every local device | Other people use the machine's GPUs: `DKX_DEVICES=1` keeps a batch on one; `devices=None` or a sequence in Python |
+| `CUDA_VISIBLE_DEVICES` | every card | Choose which GPUs this process sees at all (one task per GPU under Slurm) |
+| `memory_budget_gb=`, `max_batch=` | a fraction of the device memory, or of the RAM | A batch should leave room for something else, or a chunk should stay small |
+| `DKX_TIER1_MEMORY_BUDGET_GB`, `DKX_KRYLOV_MEMORY_BUDGET_GB` | 8 GB for the direct route; a quarter of the free memory for the Krylov basis | A single solve should take a different route or restart length |
 | `XLA_PYTHON_CLIENT_PREALLOCATE` | `false` for the CLI, JAX default in Python | Python processes share a GPU: set `false` |
 | `XLA_PYTHON_CLIENT_MEM_FRACTION` | `0.9` for the CLI, JAX's `0.75` in Python | A large deck in Python: set `0.9` (W7-X drifts, 1.52M unknowns, 40 GB A100: out of memory at 0.75) |
 | `DKX_COMPILATION_CACHE_DIR`, `DKX_DISABLE_COMPILATION_CACHE` | cache on | The home filesystem is slow or small, or a cluster needs a shared path |

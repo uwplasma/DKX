@@ -301,8 +301,8 @@ def test_host_memory_is_readable_here():
 # on the singular deck would measure the conditioning rather than the code.  The
 # equivalence is therefore stated twice: directly on the preconditioner outputs
 # where the chain is well conditioned, and as a solve *residual* everywhere,
-# which is well posed on every deck.  ``tests/test_multigrid.py`` and
-# ``tests/test_sparse_precond.py`` split their equivalences the same way.
+# which is well posed on every deck.  ``tests/test_sparse_precond.py`` splits
+# its equivalences the same way.
 # ---------------------------------------------------------------------------
 
 AGREEMENT_CASES = {
