@@ -35,8 +35,7 @@ def test_initialize_distributed_runtime_from_env(monkeypatch: pytest.MonkeyPatch
     assert dkx.initialize_distributed_runtime_from_env() is True
     assert len(calls) == 1
     assert calls[0] == {
-        "coordinator_address": "127.0.0.1",
-        "coordinator_port": 2345,
+        "coordinator_address": "127.0.0.1:2345",
         "num_processes": 2,
         "process_id": 1,
     }
