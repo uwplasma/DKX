@@ -46,5 +46,15 @@
       0.06399420811794698,
       0.06285562505945563
     ]
+  },
+  "provenance": {
+    "command": null,
+    "dkx_commit": null,
+    "last_changed_in": "7ab4183b21ee6a7d7c52a2272185674f54e7492b",
+    "last_changed_on": "2026-02-16",
+    "hardware": null,
+    "jax": null,
+    "solvax": null,
+    "source": "no checked-in script writes this file"
   }
 }

@@ -12,7 +12,7 @@ Runtime/memory bars (``tier1_hsx_runtime_memory.png``):
   at Ntheta=25, Nzeta=51, Nxi=100, Nx=5 (744,610 unknowns), RHSMode=1.
   - dkx truncated structured direct Legendre elimination (canonical stack), warm
     solve: 27.2 s with the Nxi-for-x ramp discretization (0.93 GB peak RSS) and
-    44.3 s with uniform Nxi (1.16 GB), MacBook M4 CPU, JAX x64.
+    44.3 s with uniform Nxi (1.16 GB), Apple M4 CPU, JAX x64.
   - dkx on an RTX A4000 GPU: 45.0 s (the L-scan is serial and the A4000
     runs FP64 at 1/32 rate, so GPU ~= M4 CPU for this case).
   - SFINCS Fortran v3 (conda PETSc 3.23 + MUMPS 5.8.2), same deck, same
@@ -22,7 +22,9 @@ Runtime/memory bars (``tier1_hsx_runtime_memory.png``):
 Parity chart (``canonical_parity.png``):
   Deletion-pass referee tests that gated each canonical-stack slice:
   - RHSMode=1 output tables vs the Fortran-parity legacy writer: max scaled
-    difference 8e-14 (``tests/test_run_rhsmode1.py``).
+    difference 8e-14. This compares DKX with its own earlier writer, not with
+    SFINCS; ``tests/test_run_rhsmode1.py`` checks the output against the
+    Fortran golden at rtol 1e-8.
   - Structured direct state vectors vs recorded reference state vectors: 1e-11
     (``tests/test_run_transport.py``, frozen Fortran/legacy state fixtures).
   - RHSMode=2/3 transport matrices vs Fortran golden data: 6e-13 .. 9e-9

@@ -75,6 +75,8 @@ _configure_runtime()
 import jax  # noqa: E402
 import jax.numpy as jnp  # noqa: E402
 
+from .solve_common import _admit, _is_traced  # noqa: E402
+
 __all__ = ["MomentumCorrectionResult", "friction_drives", "momentum_corrected_solve"]
 
 _REMOVED = ("ParallelViscosity", "momentum_corrected_bootstrap", "parallel_friction_matrix",
@@ -190,10 +192,12 @@ def friction_drives(pas_operator: Any, fp_operator: Any, n_sonine: int = 3) -> j
     return d[:, :, :, 1, 0, 0]
 
 
-def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int, factors: Any = None):
+def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int, tol: float, factors: Any = None):
     """``K_PAS^-1 cols`` with ``refine`` refinement steps; ``((n, m), factors)``.
 
     ``factors`` from an earlier call are reused: every later solve is a substitution.
+    The result is held to ``tol`` per column (the rule of ``solve``'s own flag): a
+    miss raises, or returns NaN under tracing.
     """
     from .solve import solve  # noqa: PLC0415
 
@@ -205,7 +209,16 @@ def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int, factors: A
     for _ in range(0 if result.method == "block_tridiagonal_truncated" else refine):
         residual = cols - jax.vmap(op.apply, in_axes=1, out_axes=1)(x)
         x = x + solve(op, residual, **kw, **reuse).x.reshape(cols.shape)
-    return x, factors
+    if result.method == "block_tridiagonal_truncated":
+        return x, factors  # held to tol by solve() on its retained rows
+    residual = cols - jax.vmap(op.apply, in_axes=1, out_axes=1)(x)
+    ok, (res, b_norm, _) = _admit(x, residual, cols, (tol, 0.0, 1.0))
+    if not _is_traced(ok) and not bool(jnp.all(ok)):
+        raise RuntimeError(
+            f"momentum-corrected PAS solve missed tol={tol:g}: relative residuals "
+            f"{(res / b_norm).tolist()}"
+        )
+    return x * jnp.where(ok, 1.0, jnp.nan), factors  # NaN gradient too, not zero
 
 
 def momentum_corrected_solve(
@@ -230,7 +243,9 @@ def momentum_corrected_solve(
         friction: cached :func:`friction_drives` (same ``n_sonine``).
         n_sonine: Sonine terms; 2 is the 13-moment method of Sugama & Nishimura,
             3 the ``j_x = 2`` moment technique of Maassberg et al.
-        tol, differentiable: passed to :func:`dkx.solve.solve`.
+        tol, differentiable: passed to :func:`dkx.solve.solve`. Each refined PAS
+            solve must meet ``tol``, or ``loose**(refine + 1)`` when the eager
+            solves are loosened; a miss raises (NaN under tracing).
         refine: iterative-refinement steps on the PAS solves, default 1 for a
             non-differentiable call (whose solves stop at 1e-3) and 0 otherwise
             (the electron Sonine drives are steep in speed; the elimination meets
@@ -259,12 +274,14 @@ def momentum_corrected_solve(
     # Every drive and every moment lives on Legendre modes l <= 2, which the
     # truncated elimination returns exactly: no route needs to keep all of them.
     kw = dict(method="auto", tol=loose, differentiable=differentiable, emit=None)
+    # Each refinement step squares a loosened solve's relative residual.
+    held = tol if loose == tol else max(tol, loose ** (refine + 1))
     b2 = _fsa(op, op.b_hat**2)
     # One column per unit B-shaped Sonine flow, alpha_bk = B / <B^2>.
     unit = jnp.eye(s_n * n_sonine).reshape(-1, s_n, n_sonine)[..., None, None] * op.b_hat / b2
     rhs0 = op.rhs() if rhs is None else jnp.asarray(rhs)
     cols = jnp.concatenate([rhs0[:, None], _drive(op, d_phi, unit).T], axis=1)
-    sol, factors = _refined_solve(op, cols, kw, refine)
+    sol, factors = _refined_solve(op, cols, kw, refine, held)
     g0, h = sol[:, 0], sol[:, 1:].T
 
     test = _projection(op, n_sonine)
@@ -284,7 +301,7 @@ def momentum_corrected_solve(
 
     def step(carry, surface, ps, kw_step):
         f, drive, a = carry
-        q = _refined_solve(op, _drive(op, d_phi, ps)[:, None], kw_step, refine, factors)[0][:, 0]
+        q = _refined_solve(op, _drive(op, d_phi, ps)[:, None], kw_step, refine, held, factors)[0][:, 0]
         da = jnp.linalg.solve(lhs, (surface + flow(q)).reshape(-1))
         return f + q + da @ h, drive + ps + op.b_hat * da.reshape(s_n, n_sonine)[..., None, None] / b2, a + da
 

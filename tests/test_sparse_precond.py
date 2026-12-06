@@ -95,7 +95,8 @@ MAP_CASES = sorted(set(WELL_CONDITIONED) - {"magnetic_drifts"})
 # ~9e5 between its two terms there.  Round-off then reaches 1.4e-8 on some CPUs
 # (3e-9 with the older ``x = a_inv(r_x - B y)``), while a sparse floor 10% too
 # large already moves the map by 3.5e-7.  The other cases agree to 4e-13.
-# The Phi1 dense route stores its factors in float32 (cond 1e5 on this deck).
+# The Phi1 dense route stores its factors in float32 (cond 1e5 on this deck);
+# its products run at float32 precision, not TF32, on a GPU (test below).
 AGREEMENT_BOUND = {"pas": 1e-7, "phi1_in_collision": 2e-3}
 
 
@@ -114,6 +115,42 @@ def test_sparse_preconditioner_is_the_same_map_as_the_coarse_one(case: str) -> N
 def test_sparse_speed_triangle_matches_the_dense_map(case: str) -> None:
     """Both directions and batched border solves; PAS/Phi1-only remain inert."""
     assert _agreement(CASES[case](), triangle=True) < AGREEMENT_BOUND.get(case, 1e-8)
+
+
+def _float32_product_precisions(fn, v) -> list:
+    """``precision`` of every ``dot_general`` with a float32 operand in ``fn``'s program."""
+    found: list = []
+
+    def walk(jaxpr) -> None:
+        for eqn in jaxpr.eqns:
+            if eqn.primitive.name == "dot_general" and any(
+                x.aval.dtype == jnp.float32 for x in eqn.invars
+            ):
+                found.append(eqn.params["precision"])
+            for param in eqn.params.values():
+                for sub in param if isinstance(param, (tuple, list)) else (param,):
+                    if hasattr(sub, "eqns") or hasattr(sub, "jaxpr"):
+                        walk(getattr(sub, "jaxpr", sub))
+
+    walk(jax.make_jaxpr(fn)(v).jaxpr)
+    return found
+
+
+def test_float32_factors_are_applied_at_float32_precision() -> None:
+    """The Phi1 factors are stored in float32 and must be multiplied in float32.
+
+    At XLA's default precision an A100 rounds float32 operands to TF32, and the
+    ``phi1_in_collision`` map moved by 0.33 from the sparse one, against 3e-4 when
+    the products run in float32.  The program is the same on every backend, so
+    this is checked on the CPU through the precision the products request.
+    """
+    op = CASES["phi1_in_collision"]()
+    v = jnp.ones(op.total_size)
+    highest = (jax.lax.Precision.HIGHEST, jax.lax.Precision.HIGHEST)
+    for fn in build_coarse_preconditioner(op):
+        fn(v)  # the transposed map builds its border on the first call; not inside the trace
+        found = _float32_product_precisions(fn, v)
+        assert found and all(p == highest for p in found), found
 
 
 def test_sparse_keeps_the_magnetic_drift_diagonals_the_coarse_route_keeps() -> None:
@@ -179,6 +216,22 @@ def test_sparse_preconditioner_does_not_change_the_answer(case: str) -> None:
     if case != "er_xdot":
         span = max(1.0, float(jnp.max(jnp.abs(reference.x))))
         assert float(jnp.max(jnp.abs(sparse.x - reference.x))) / span < 1e-6
+
+
+@pytest.mark.parametrize("kind", ["coarse", "sparse"])
+def test_preconditioner_keeps_the_x0_source_row(kind: str) -> None:
+    """With a speed node at ``x = 0`` and ``constraintScheme = 2`` the ``x = 0``
+    constraint row reads its own source (``KineticOperator.apply``), so the border
+    block ``D`` is not zero.  Without it ``C A^-1 B`` has a zero row and column
+    and the preconditioner returns ``nan`` on the first iteration.  The
+    reference is the assembled sparse direct solve, which dropped ``D`` as well.
+    """
+    op = _load_op("pas_1species_PAS_Er_tiny_xgrid2")
+    rhs = op.rhs()
+    exact = solve(op, rhs, method="direct", max_dense_size=0, emit=None).x
+    result = solve(op, rhs, method="gmres", tol=1e-10, preconditioner=kind, emit=None)
+    assert result.converged
+    np.testing.assert_allclose(result.x, exact, rtol=0.0, atol=1e-8 * float(jnp.max(jnp.abs(exact))))
 
 
 def test_assembly_keeps_the_angular_stencils_sparse() -> None:

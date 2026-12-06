@@ -778,11 +778,23 @@ def coupled_preconditioner(op: KineticOperator, keep: int, f32: bool = False) ->
 _TIER1_BUDGET_GB_DEFAULT = 8.0
 _TIER1_BUDGET_ENV = "DKX_TIER1_MEMORY_BUDGET_GB"
 
-# RHSMode 1/2/3 drives (radial gradient on L=0,2; inductive E_parallel on L=1)
-# and every RHSMode 1/2/3 output moment (fluxes, flows, sources, FSA
-# constraints) live on the lowest three Legendre modes, so keeping three
-# solution blocks is exact for the standard transport quantities.
-_TIER1_KEEP_LOWEST_DEFAULT = 3
+# ``None``: the truncated kernel keeps as many Legendre blocks as the written
+# outputs need (:func:`_keep_lowest`).
+_TIER1_KEEP_LOWEST_DEFAULT = None
+
+
+def _keep_lowest(op: KineticOperator, keep: int | None) -> int:
+    """Legendre blocks the truncated structured direct kernel keeps, at most ``Nxi``.
+
+    The RHSMode 1/2/3 drives (radial gradients on L=0,2; inductive E_parallel on
+    L=1) live on L <= 2, and so does every written output moment except the
+    RHSMode 1 vm momentum flux, which contracts L=1 and L=3
+    (``moments.rhsmode1_moments``).  The default keeps four blocks for RHSMode 1
+    and three otherwise.
+    """
+    if keep is None:
+        keep = 4 if int(op.rhs_mode) == 1 else 3
+    return min(int(keep), int(op.n_xi))
 
 
 def _is_traced(*arrays: Any) -> bool:
@@ -895,7 +907,7 @@ def tier1_peak_memory_bytes(op: KineticOperator) -> float:
 
 def tier1_truncated_peak_memory_bytes(
     op: KineticOperator,
-    keep_lowest: int = _TIER1_KEEP_LOWEST_DEFAULT,
+    keep_lowest: int | None = _TIER1_KEEP_LOWEST_DEFAULT,
     subsystem_batch: int | str = "auto",
 ) -> float:
     """Working-set estimate of :func:`_solve_tier1_truncated` (structured direct).
@@ -917,9 +929,10 @@ def tier1_truncated_peak_memory_bytes(
       (the batched ``jax.lax.map(..., batch_size=w)`` elimination in
       :func:`_solve_tier1_truncated`): per subsystem the LU carry, the
       assembled ``(L, D, U)`` block triple, elimination temporaries, and the
-      stacked ``keep`` head factors — ``w * (2 * keep + 8) * m^2`` entries,
-      doubled for the ``jax.lax.map`` pipeline (one batch in flight while the
-      next is staged; ``w = 1`` is the fully serial sweep);
+      stacked ``keep`` head factors — ``w * (2 * keep + 8) * m^2`` entries
+      (``jax.lax.map`` with ``batch_size=w`` scans over vmapped chunks, so one
+      chunk of ``w`` sweeps is live at a time; ``w = 1`` is the fully serial
+      sweep);
     * the state buffers (zero-padded full-shape solution, its RHS reshape,
       and the assembly/concat copies) — ``4 * total_size`` entries.
 
@@ -928,29 +941,30 @@ def tier1_truncated_peak_memory_bytes(
     memory-budgeted :func:`tier1_truncated_subsystem_width` on accelerators);
     an integer models that fixed width (clamped to ``[1, B]``).  The sum is
     doubled as a safety margin for allocator slack and XLA fusion
-    temporaries.  Validated against measured process peaks on the profiling
-    deck ladder (production 1.27M / mid 337k / small 41k DOFs): the estimate
-    lands within about 1.1-1.5x of measurement, on the high side.
+    temporaries.  On the 1.27M-DOF production shape (``m = 1275``,
+    ``B = 10``) the estimate is 0.83 GB at ``w = 1`` against a 0.45 GB A100
+    device peak and a 0.64 GB CPU resident-set increase, and 3.9 GB at
+    ``w = 10`` against a 1.7 GB A100 device peak.
     """
     m = float(op.n_theta * op.n_zeta)
     mm_bytes = m * m * 8.0
     n_s = float(op.n_species)
     batch = n_s * float(op.n_x)
-    keep = float(min(int(keep_lowest), int(op.n_xi)))
+    keep = float(_keep_lowest(op, keep_lowest))
     if isinstance(subsystem_batch, str):
         width = float(_resolve_subsystem_batch(op, subsystem_batch, int(keep)))
     else:
         width = float(max(1, min(int(subsystem_batch), int(batch))))
     coeff_bytes = (5.0 + n_s) * mm_bytes
     stream_broadcast_bytes = batch * mm_bytes
-    sweep_bytes = 2.0 * width * (2.0 * keep + 8.0) * mm_bytes
+    sweep_bytes = width * (2.0 * keep + 8.0) * mm_bytes
     state_bytes = 4.0 * float(op.total_size) * 8.0
     return 2.0 * (coeff_bytes + stream_broadcast_bytes + sweep_bytes + state_bytes)
 
 
 def tier1_truncated_subsystem_width(
     op: KineticOperator,
-    keep_lowest: int = _TIER1_KEEP_LOWEST_DEFAULT,
+    keep_lowest: int | None = _TIER1_KEEP_LOWEST_DEFAULT,
     memory_budget_gb: float | None = None,
 ) -> int:
     """Largest subsystem batch width whose modeled footprint fits the budget.
@@ -1023,10 +1037,9 @@ def _truncation_supported(op: KineticOperator, keep: int) -> tuple[bool, str]:
     """Structural check that the truncated structured direct kernel applies.
 
     Assumes :func:`tier1_available` already passed (PAS/DKES family,
-    constraintScheme in {0, 2}, no point_at_x0).  Additionally every closed
-    (species, x) subsystem must retain at least ``keep`` Legendre blocks,
-    unless full recovery (``keep == n_xi``) is requested. Full recovery retains
-    each chain's own ``Nxi_for_x[ix]`` blocks and pads only inactive DOFs.
+    constraintScheme in {0, 2}, no point_at_x0).  Each closed (species, x)
+    subsystem retains ``min(keep, Nxi_for_x[ix])`` Legendre blocks, so a chain
+    with fewer than ``keep`` active blocks is solved in full.
     """
     if op.constraint_scheme not in (0, 2):
         return (
@@ -1037,11 +1050,6 @@ def _truncation_supported(op: KineticOperator, keep: int) -> tuple[bool, str]:
         return False, "point_at_x0 x-grids are not handled by the truncated kernel"
     if keep > op.n_xi:
         return False, f"keep_lowest={keep} exceeds Nxi={op.n_xi}"
-    if keep != op.n_xi and int(np.min(np.asarray(op.n_xi_for_x))) < keep:
-        return (
-            False,
-            f"min Nxi_for_x={int(np.min(np.asarray(op.n_xi_for_x)))} < keep_lowest={keep}",
-        )
     return True, ""
 
 
@@ -1055,7 +1063,7 @@ def _rhs_confined_to_lowest_blocks(
     The truncated kernel computes exactly the lowest ``keep`` Legendre blocks
     and zero-pads the rest, so it is exact iff both the drive and the requested
     output moments live on ``l < keep`` — true for the RHSMode 1/2/3 transport
-    drives and their fluxes/flows/sources, which touch only ``l <= 2``.
+    drives (``l <= 2``) and their output moments (``l <= 3``).
     """
     if _is_traced(rhs2d):
         return None

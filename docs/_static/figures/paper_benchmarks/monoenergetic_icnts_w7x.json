@@ -319,5 +319,14 @@
    }
   }
  ],
- "fortran_crosscheck_note": "Matched decks at the scan resolution; e_star = 1e-4 serves as the quasi-zero field (D11* differs from EStar = 0 by < 0.1% on this surface) because the upstream Krylov solve at exactly EStar = 0 returns an Onsager-violating matrix at this problem size."
+ "fortran_crosscheck_note": "Matched decks at the scan resolution; e_star = 1e-4 serves as the quasi-zero field (D11* differs from EStar = 0 by < 0.1% on this surface) because the upstream Krylov solve at exactly EStar = 0 returns an Onsager-violating matrix at this problem size.",
+ "provenance": {
+  "command": "python tools/paper_benchmarks/monoenergetic_icnts_w7x.py",
+  "dkx_commit": null,
+  "last_changed_in": "2fc30dae9eb26cac4deecefaeb67998a3f3f8674",
+  "last_changed_on": "2026-10-24",
+  "hardware": null,
+  "jax": null,
+  "solvax": null
+ }
 }

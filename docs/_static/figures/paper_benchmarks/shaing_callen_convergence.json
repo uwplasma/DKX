@@ -347,5 +347,14 @@
   }
  ],
  "fortran_crosscheck_note": "Matched decks at the scan resolution of each point; e_star = 1e-4 serves as the quasi-zero field (at exactly EStar = 0 the upstream Krylov solve returns an Onsager-violating matrix at this problem size).  The runs pass PETSc options '-mat_mumps_cntl_1 0.1 -mat_mumps_icntl_10 10' (MUMPS pivot threshold + iterative refinement; see the TJ-II script docstring for the upstream solver reproducibility note).",
- "finding": "|D31*| grows toward the Shaing-Callen value as nuPrime drops, crosses the asymptote near the recorded nuPrime, and at EStar = 0 keeps deepening below it through nuPrime = 3e-4: the 1/nu-regime offset does not decay without orbit precession.  The small finite EStar = 3e-3 curve detaches from the EStar = 0 curve below nuPrime ~ 1e-3 and flattens back toward the asymptote (ExB precession); the dropped exploratory 1e-4 point continues both trends."
+ "finding": "|D31*| grows toward the Shaing-Callen value as nuPrime drops, crosses the asymptote near the recorded nuPrime, and at EStar = 0 keeps deepening below it through nuPrime = 3e-4: the 1/nu-regime offset does not decay without orbit precession.  The small finite EStar = 3e-3 curve detaches from the EStar = 0 curve below nuPrime ~ 1e-3 and flattens back toward the asymptote (ExB precession); the dropped exploratory 1e-4 point continues both trends.",
+ "provenance": {
+  "command": "python tools/paper_benchmarks/shaing_callen_convergence.py",
+  "dkx_commit": null,
+  "last_changed_in": "2fc30dae9eb26cac4deecefaeb67998a3f3f8674",
+  "last_changed_on": "2026-10-24",
+  "hardware": null,
+  "jax": null,
+  "solvax": null
+ }
 }

@@ -81,19 +81,9 @@ def test_cache_directory_fallbacks(env, monkeypatch, tmp_path) -> None:
         clean.clear()
         clean["DKX_COMPILATION_CACHE_DIR"] = str(tmp_path / "ro")
         runtime._configured = False
-        real_open = open
-        calls = []
-
-        def picky_open(path, *a, **k):
-            if str(path).endswith(".dkx_write_test"):
-                calls.append(path)
-                if not (writable_after and len(calls) > 1):
-                    raise OSError("read-only")
-            return real_open(path, *a, **k)
-
-        monkeypatch.setattr("builtins.open", picky_open)
+        answers = iter((False, writable_after))
+        monkeypatch.setattr(runtime, "_is_writable_dir", lambda path: next(answers))
         runtime.configure()
-        monkeypatch.setattr("builtins.open", real_open)
         assert ("JAX_COMPILATION_CACHE_DIR" in clean) == expect
 
 
@@ -111,3 +101,20 @@ def test_precision_switch_bad_thresholds_and_a_missing_jax(env, monkeypatch) -> 
     monkeypatch.setitem(sys.modules, "jax", None)  # configure on a machine without JAX
     runtime.configure()
     assert runtime.is_configured()
+
+
+def test_the_cache_probe_does_not_race_between_processes_starting_together(tmp_path) -> None:
+    """Tasks of one Slurm step probe the shared cache directory at the same moment.
+
+    With one fixed probe name a task removed the file another had just written, and
+    that task fell back to a private directory: 7 of 16 tasks of a two-node job.
+    Threads reproduce the interleaving; every probe of a writable directory must
+    answer yes.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(8) as pool:
+        answers = list(pool.map(lambda _: runtime._is_writable_dir(str(tmp_path)), range(4000)))
+    assert all(answers)
+    assert list(tmp_path.iterdir()) == []
+    assert not runtime._is_writable_dir(str(tmp_path / "missing"))

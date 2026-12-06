@@ -1,0 +1,130 @@
+&general
+  RHSMode = 3
+/
+&geometryParameters
+  geometryScheme = 13
+  inputRadialCoordinate = 3
+  rN_wish = 4.4721359549995793e-01
+  Nperiods = 5
+  iota = 8.6156196295589071e-01
+  GHat = 1.4087600000000000e+01
+  IHat = -0.0000000000000000e+00
+  psiAHat = 3.0319016659006065e-01
+  aHat = 5.1268064157998394e-01
+  boozer_bmnc(0,0) = 2.431100e+00
+  boozer_bmnc(0,1) = 1.114900e-01
+  boozer_bmnc(1,1) = -9.422800e-02
+  boozer_bmnc(1,0) = -4.077600e-02
+  boozer_bmnc(0,4) = 6.098200e-03
+  boozer_bmnc(1,-1) = 5.455300e-03
+  boozer_bmnc(2,0) = -3.708600e-03
+  boozer_bmnc(1,-2) = 3.558600e-03
+  boozer_bmnc(1,2) = 3.247700e-03
+  boozer_bmnc(1,3) = -2.945400e-03
+  boozer_bmnc(3,2) = -2.770500e-03
+  boozer_bmnc(2,-1) = -2.418800e-03
+  boozer_bmnc(2,1) = 2.023800e-03
+  boozer_bmnc(0,3) = 1.617400e-03
+  boozer_bmnc(1,-3) = -1.608000e-03
+  boozer_bmnc(0,5) = 1.488100e-03
+  boozer_bmnc(3,3) = 1.232400e-03
+  boozer_bmnc(2,3) = 1.199200e-03
+  boozer_bmnc(1,4) = 8.913000e-04
+  boozer_bmnc(1,5) = -6.836000e-04
+  boozer_bmnc(3,1) = 6.644900e-04
+  boozer_bmnc(2,5) = 5.580100e-04
+  boozer_bmnc(2,-5) = -5.392400e-04
+  boozer_bmnc(2,-3) = 4.919300e-04
+  boozer_bmnc(4,3) = 4.151200e-04
+  boozer_bmnc(4,0) = 4.101500e-04
+  boozer_bmnc(3,-2) = -3.858300e-04
+  boozer_bmnc(4,1) = 3.809200e-04
+  boozer_bmnc(3,4) = -3.689500e-04
+  boozer_bmnc(3,-1) = -3.582300e-04
+  boozer_bmnc(2,6) = -3.137900e-04
+  boozer_bmnc(4,2) = 2.679500e-04
+  boozer_bmnc(0,6) = -2.575200e-04
+  boozer_bmnc(5,2) = 2.412000e-04
+  boozer_bmnc(2,2) = -2.406900e-04
+  boozer_bmnc(6,2) = 2.406200e-04
+  boozer_bmnc(3,0) = 2.167400e-04
+  boozer_bmnc(5,1) = 1.958700e-04
+  boozer_bmnc(2,-6) = -1.821800e-04
+  boozer_bmnc(3,6) = 1.788300e-04
+  boozer_bmnc(0,2) = 1.715500e-04
+  boozer_bmnc(6,3) = 1.570700e-04
+  boozer_bmnc(1,-5) = 1.458400e-04
+  boozer_bmnc(5,3) = 1.370600e-04
+  boozer_bmnc(4,4) = -1.246500e-04
+  boozer_bmnc(1,-4) = 1.177800e-04
+  boozer_bmnc(4,5) = -1.115900e-04
+  boozer_bmnc(3,-4) = -1.114700e-04
+  boozer_bmnc(2,4) = 1.043300e-04
+  boozer_bmnc(3,-3) = -1.043000e-04
+  boozer_bmnc(5,4) = 1.032300e-04
+  boozer_bmnc(4,-1) = -1.011900e-04
+  boozer_bmnc(6,1) = 9.924100e-05
+  boozer_bmnc(2,-4) = 9.448500e-05
+  boozer_bmnc(7,3) = 9.345800e-05
+  boozer_bmnc(6,0) = -9.321500e-05
+  boozer_bmnc(4,-4) = -8.053800e-05
+  boozer_bmnc(0,7) = 7.441800e-05
+  boozer_bmnc(5,0) = 6.773200e-05
+  boozer_bmnc(4,6) = -6.628800e-05
+  boozer_bmnc(5,5) = 6.267200e-05
+  boozer_bmnc(6,4) = 5.910200e-05
+  boozer_bmnc(7,4) = 5.806800e-05
+  boozer_bmnc(5,-1) = -5.367500e-05
+  boozer_bmnc(4,-5) = -5.346600e-05
+  boozer_bmnc(5,6) = 5.204600e-05
+  boozer_bmnc(7,5) = 5.168700e-05
+  boozer_bmnc(7,2) = 4.678100e-05
+  boozer_bmnc(3,-5) = -3.742300e-05
+  boozer_bmnc(2,8) = -3.711600e-05
+  boozer_bmnc(8,3) = 3.624700e-05
+  boozer_bmnc(1,-6) = -3.584800e-05
+  boozer_bmnc(2,-2) = 3.516300e-05
+  boozer_bmnc(3,-6) = -3.319700e-05
+  boozer_bmnc(6,-1) = -2.896100e-05
+  boozer_bmnc(3,7) = -2.767200e-05
+  boozer_bmnc(3,8) = 2.411300e-05
+  boozer_bmnc(8,1) = -2.374200e-05
+  boozer_bmnc(7,1) = 2.197500e-05
+  boozer_bmnc(3,9) = -2.098400e-05
+  boozer_bmnc(6,5) = -2.080100e-05
+  boozer_bmnc(8,4) = 2.045400e-05
+  boozer_bmnc(6,6) = -1.701200e-05
+  boozer_bmnc(1,-7) = -1.693000e-05
+  boozer_bmnc(2,9) = 1.622900e-05
+  boozer_bmnc(7,0) = -1.510800e-05
+  boozer_bmnc(8,2) = -1.369900e-05
+  boozer_bmnc(5,-5) = -1.363800e-05
+  boozer_bmnc(3,-7) = -1.336600e-05
+  boozer_bmnc(5,-4) = 1.208200e-05
+  boozer_bmnc(1,7) = 1.205500e-05
+  boozer_bmnc(4,9) = 1.134400e-05
+  boozer_bmnc(3,10) = 1.038500e-05
+  boozer_bmnc(0,9) = -9.717400e-06
+  boozer_bmnc(2,-7) = 9.075000e-06
+  boozer_bmnc(4,10) = -8.880200e-06
+  boozer_bmnc(8,0) = -8.467100e-06
+  boozer_bmnc(1,-8) = -8.241300e-06
+  boozer_bmnc(0,8) = -8.209400e-06
+  boozer_bmnc(8,6) = 8.094900e-06
+/
+&speciesParameters
+/
+&physicsParameters
+  collisionOperator = 1
+/
+&resolutionParameters
+  Ntheta = 31
+  Nzeta = 61
+  Nxi = 160
+  Nx = 1
+  solverTolerance = 1d-10
+/
+&otherNumericalParameters
+/
+&preconditionerOptions
+/

@@ -445,15 +445,24 @@ def test_truncated_batch_retains_selected_tail_upper_bound(tmp_path: Path) -> No
     ) > batch_mod.solve_footprint_bytes(prob.operator, memory_budget_gb=1e-6)
 
 
-def test_solve_footprint_models_the_truncated_route(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("backend", "width", "measured_gb", "max_gb", "min_chunk"),
+    [("cpu", 1, 1.08, 3.0, 8), ("gpu", 10, 1.68, 5.0, 4)],
+)
+def test_solve_footprint_models_the_truncated_route(
+    tmp_path: Path, monkeypatch, backend, width, measured_gb, max_gb, min_chunk
+) -> None:
     """A production-shaped op is charged the truncated working set, not the bands.
 
     At (S=2, X=5, L=100, T=25, Z=51) — the 1.27M-DOF production shape — the
-    full-band factorization peak is ~53 GB, far above the structured direct budget, so
-    ``method="auto"`` routes to the truncated block-Thomas kernel whose
-    measured working set is ~1.2 GB.  The footprint model must follow that
-    route: charging the full-band peak caps batched scans at ``chunk=1`` and
-    silently serializes them.
+    full-band factorization peak is ~90 GB, far above the structured direct budget,
+    so ``method="auto"`` routes to the truncated block-Thomas kernel.  Its
+    subsystem width is 1 on CPU and all ``B = 10`` subsystems on a 40 GB
+    accelerator.  Measured peaks of one solve: 1.08 GB resident set on CPU
+    (width 1) and 1.68 GB device memory on an A100 (width 10).  The footprint
+    must stay above the measurement and within 3x of it: charging the
+    full-band peak, or a sweep that grows faster with width than the solve
+    does, caps batched scans at a few solves per chunk.
     """
     import jax
 
@@ -463,19 +472,22 @@ def test_solve_footprint_models_the_truncated_route(tmp_path: Path) -> None:
     solve_mod = solve_modules
     from dkx.drift_kinetic import kinetic_operator_from_namelist
     from dkx.inputs import load_sfincs_input
+    from dkx.structured_direct import _resolve_subsystem_batch
 
     deck = _pas_deck(n_theta=25, n_zeta=51, n_xi=100, n_x=5)
     raw = load_sfincs_input(_write(tmp_path, deck, "production_shape.namelist")).raw
     op = kinetic_operator_from_namelist(raw)
 
     gb = 2.0**30
-    # The auto-router would take the truncated kernel (full-band peak >> budget).
+    monkeypatch.setattr(jax, "default_backend", lambda: backend)
+    monkeypatch.setattr(batch_mod, "_resident_memory_bytes", lambda *_: 40.0 * gb)
+    assert _resolve_subsystem_batch(op, "auto", 3) == width
     assert solve_mod._auto_route_structural(op) == "block_tridiagonal_truncated"
     assert solve_mod.tier1_peak_memory_bytes(op) > 40.0 * gb
-    # The footprint follows the truncated route: ~1.7 GB, not ~53 GB.
-    assert batch_mod.solve_footprint_bytes(op) < 3.0 * gb
-    # Chunk arithmetic at a 19.2 GB budget batches at least 8 solves per chunk.
-    assert batch_mod.auto_chunk_size(op, 64, memory_budget_gb=19.2) >= 8
+    footprint = batch_mod.solve_footprint_bytes(op)
+    assert measured_gb * gb < footprint < max_gb * gb
+    # Chunk arithmetic at a 19.2 GB budget.
+    assert batch_mod.auto_chunk_size(op, 64, memory_budget_gb=19.2) >= min_chunk
 
 
 def test_chunked_batch_matches_single_chunk(tmp_path: Path) -> None:
@@ -898,6 +910,7 @@ def test_two_forced_cpu_devices_identity(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[1]
     env = dict(os.environ)
     env["DKX_CPU_DEVICES"] = "2"
+    env["JAX_PLATFORMS"] = "cpu"  # on a GPU host the default backend is the GPU
     env.pop("XLA_FLAGS", None)  # derive the forced-device flag fresh
     env["JAX_ENABLE_X64"] = "True"
     env["PYTHONPATH"] = os.pathsep.join(

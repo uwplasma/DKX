@@ -163,3 +163,16 @@ def test_solves_on_the_reusable_route_release_their_factors():
 
     first = live_bytes_after_solve()
     assert live_bytes_after_solve() <= first
+
+
+def test_the_lazy_projection_first_applied_inside_a_jit_builds_on_every_jax():
+    # The transposed bordered projection maps over its border columns; built lazily
+    # under ``ensure_compile_time_eval`` that raised "Evaluation rule for 'empty'
+    # not implemented" on jax 0.6.2-0.7.2 and failed every Phi1 gradient there.
+    def build():
+        columns = jax.lax.map(lambda j: jnp.arange(3.0) * j, jnp.arange(4.0))
+        return lambda r: r + columns.sum(axis=0)
+
+    precond = cp._lazy_projected_precond(jnp.ones(2), build)
+    out = jax.jit(precond)(jnp.ones(3))
+    assert jnp.allclose(out, 1.0 + jnp.arange(3.0) * 6.0)
