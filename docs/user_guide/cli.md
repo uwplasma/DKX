@@ -54,11 +54,12 @@ full-width pool on a many-core host slower than 8 threads
 ### `dkx doctor`
 
 ```console
-dkx doctor [--format table|json]
+dkx doctor [DECK] [--format text|json] [--show-host]
 ```
 
-Checks Python, DKX, SOLVAX and the required packages, whether JAX arrays
-actually materialize in float64, and which devices JAX sees
+Reports the install, the machine (cores, memory, devices), the environment,
+what `auto` chooses here (and, given a deck, its route), and runs a
+solve-plus-gradient self-test on each device
 ({doc}`../getting_started/installation`). Exits 1 on a blocking failure.
 
 ### `dkx template`
