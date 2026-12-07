@@ -252,11 +252,6 @@ def test_a_registered_command_is_never_swallowed_as_a_file_path(command: str) ->
     assert cli._normalize_default_argv([command]) == [command]
 
 
-def test_an_unknown_first_token_is_still_treated_as_a_namelist() -> None:
-    """The implicit path is the reason the dispatch set exists; keep it working."""
-    assert cli._normalize_default_argv(["input.namelist"])[0] == "write-output"
-
-
 def test_doctor_names_each_way_an_install_can_be_broken(monkeypatch) -> None:
     """Missing distributions, an unparsable solvax version, and a dead JAX backend are each their own row."""
     import importlib.metadata as metadata

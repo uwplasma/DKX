@@ -7,7 +7,7 @@ Importing this package is inert: it reads no environment, writes none, creates
 no directory, imports no JAX backend, and chooses no thread count. The runtime
 those things configure lives in :mod:`dkx.runtime` and is applied by
 :func:`dkx.runtime.configure`, which the CLI and every solve entry point call
-for you. See plan.md section 6.4.
+for you.
 """
 
 from __future__ import annotations
