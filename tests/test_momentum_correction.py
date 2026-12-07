@@ -227,26 +227,22 @@ def test_e_star_follows_landreman_and_flags_a_strong_field() -> None:
 
     Phys. Plasmas 21, 042503 (2014), :func:`dkx.validity.normalized_radial_electric_field`;
     the operator's version takes the surface average of ``1/B`` for ``1/B0``
-    (here ``B0 <1/B> = 1.015``).  The correction warns above
+    (here ``B0 <1/B> = 1.015``).  The correction flags fields above
     ``E_STAR_TRAJECTORY_AGREEMENT`` (1/3), or above 0.05 with a single split.
     """
     from dkx.momentum_correction import _e_star, _fsa, friction_drives, momentum_corrected_solve
     from dkx.validity import normalized_radial_electric_field
 
-    for er, warns in ((10.0, False), (60.0, True)):
+    for er, iterations in ((10.0, 0), (60.0, 1)):
         pas, fp = _operators({**_P_E, "Er = 0.0d+0": f"Er = {er}"})
         expected = normalized_radial_electric_field(
             alpha=1.0, delta=4.5694e-3, g_hat=1.0, iota=1.31, b0_over_bbar=1.0,
             dphi_hat_dpsi_hat=pas.dphi_hat_dpsi_hat_kinetic, t_hat=pas.t_hat, m_hat=pas.m_hat)  # fmt: skip
         np.testing.assert_allclose(_e_star(pas), expected * _fsa(pas, 1.0 / pas.b_hat), rtol=1e-12)
-        if warns:
-            with pytest.warns(UserWarning, match="E\\* << 1"):  # iterated (one pass: cheaper)
-                momentum_corrected_solve(pas, friction=friction_drives(pas, fp, 1), n_sonine=1,
-                                         iterations=1)
-        else:  # E* = 0.09: fine iterated, measurably off as a single split
-            with pytest.warns(UserWarning, match="iterations=0"):
-                momentum_corrected_solve(pas, friction=friction_drives(pas, fp, 1), n_sonine=1,
-                                         iterations=0)
+        result = momentum_corrected_solve(pas, friction=friction_drives(pas, fp, 1),
+                                          n_sonine=1, iterations=iterations)
+        assert bool(result.strong_field)
+        np.testing.assert_allclose(result.e_star, _e_star(pas))
 
 
 def test_radial_current_stays_ambipolar_with_a_radial_electric_field() -> None:
@@ -387,5 +383,6 @@ def test_a_cancelling_current_is_flagged() -> None:
     text = deck.read_text().split("&export_f")[0]
     pas, fp = (kinetic_operator_from_namelist(parse_sfincs_input_text(
         text.replace("collisionOperator = 0", f"collisionOperator = {c}"))) for c in (1, 0))  # fmt: skip
-    with pytest.warns(UserWarning, match="largest species current"):
-        momentum_corrected_solve(pas, friction=friction_drives(pas, fp), differentiable=False)
+    result = momentum_corrected_solve(pas, friction=friction_drives(pas, fp), differentiable=False)
+    assert bool(result.cancelling_current)
+    assert not bool(result.strong_field)

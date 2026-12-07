@@ -273,12 +273,14 @@ $\sum_a Z_a\Gamma_a/\Gamma_i = 0.59$ and an ion flux 130 % above FP; iterated (s
 more passes) it gives $-5.5\times10^{-4}$ and $-2.0$ %. Limits: the radial electric field enters
 only through the PAS operator, so $E^* \ll 1$ is assumed (Maassberg et al.): the
 result carries $E^*$ per species (`e_star`, the normalization of Landreman et al., Phys.
-Plasmas 21, 042503, 2014) and the solve warns above 1/3, or above 0.05 with a single
+Plasmas 21, 042503, 2014) and sets `strong_field` above 1/3, or above 0.05 with a single
 split (`iterations=0`), which is measurably off from $E^* \approx 0.09$; PAS on the
 $\ell \ne 1$ part leaves a few-percent residual in the tokamak banana regime that more
 Sonine terms do not remove; and Mollén et al. (Phys. Plasmas 22, 112508, 2015) report a
 low-collisionality inter-species coefficient at $E_r = 0$ that no moment correction
-reproduces.
+reproduces. The result sets `cancelling_current` when the net current magnitude is below
+one quarter of the largest species current. In that regime, small errors in individual
+flows can produce a much larger relative error in the net current.
 
 ## Local validity flags
 
