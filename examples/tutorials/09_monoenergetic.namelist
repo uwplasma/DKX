@@ -20,7 +20,7 @@
 /
 &resolutionParameters
   Nzeta = 1
-  Nxi = 8
+  Nxi = 80
   Nx = 6
 /
 &otherNumericalParameters
