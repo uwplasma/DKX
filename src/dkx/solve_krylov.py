@@ -738,7 +738,7 @@ def _solve_tier2(
         method="gcrot",
         iterations=total_iters,
         residual_norms=residual_norms,
-        converged=_converged_flag(residual_norms, rhs2d, tol, atol, op, x_stacked),
+        converged=_converged_flag(residual_norms, rhs2d, tol, atol),
         recycle=recycle,
         timings={"build": t1 - t0, "solve": t2 - t1},
         adjoint=diagnostics,

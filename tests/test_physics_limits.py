@@ -228,6 +228,48 @@ def _transport_matrix(
     return np.asarray(run_transport_matrix(deck, emit=None).transport_matrix, dtype=float)
 
 
+def test_rounding_floor_rejects_a_perturbed_pas_tokamak_state(monkeypatch) -> None:
+    """The weak singular direction hides state error from the residual norm."""
+    import jax
+    import jax.numpy as jnp
+
+    import dkx.solve_direct as direct
+    from dkx.drift_kinetic import KineticOperator
+    from dkx.namelist import parse_sfincs_input_text
+    from dkx.solve import solve
+    from dkx.solve_common import _backward_error_floor, _operator_norm_estimate, _pinned_matvecs
+
+    text = TRANSPORT_DECK.format(
+        collision_operator=1, epsilon_h=0.0, er=0.0, g_hat=3.7481,
+        full=".false.", dkes=".true.", n_theta=5, n_zeta=1, n_xi=6, n_x=4,
+    )
+    op = KineticOperator.from_namelist(parse_sfincs_input_text(text))
+    rhs = op.rhs(1)[:, None]
+    tol = 1e-12
+    stable = solve(op, rhs, method="direct", tol=tol, emit=None)
+    assert stable.converged
+
+    action = _pinned_matvecs(op)[0]
+    apply = jax.vmap(action, in_axes=1, out_axes=1)
+    _, _, right_vectors = np.linalg.svd(np.asarray(apply(jnp.eye(op.total_size))))
+    perturbation = right_vectors[-1, :, None] * (5e-8 * np.linalg.norm(stable.x))
+    refine = direct._direct_refine
+
+    def perturb_state(operator, factors, b, **kwargs):
+        state, _ = refine(operator, factors, b, **kwargs)
+        state += perturbation
+        return state, b - np.asarray(apply(jnp.asarray(state)))
+
+    monkeypatch.setattr(direct, "_direct_refine", perturb_state)
+    result = solve(op, rhs, method="direct", tol=tol, emit=None)
+    residual = float(result.residual_norms[0])
+    floor = _backward_error_floor(
+        _operator_norm_estimate(action, op.total_size), np.linalg.norm(result.x), np.linalg.norm(rhs),
+    )
+    assert tol * np.linalg.norm(rhs) < residual < float(floor)
+    assert not result.converged
+
+
 def _asymmetry(matrix: np.ndarray, i: int, j: int) -> float:
     return abs(matrix[i, j] - matrix[j, i]) / max(abs(matrix[i, j]), abs(matrix[j, i]))
 
