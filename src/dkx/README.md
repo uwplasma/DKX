@@ -23,6 +23,7 @@ one-level packages exist: `validation/` and `workflows/`.
 | `operator_build.py` | Builds a `KineticOperator` from a v3 namelist: geometry and radial conventions, species, grids, external Phi1; re-exported by `drift_kinetic.py`. |
 | `solve.py` | Three-route policy (structured direct block elimination, preconditioned recycled Krylov, sparse direct referee) on the `solvax` library (a core dependency): routing, device choice and `solve()`. Each route lives in its own module below; `solve.py` re-exports their public names. |
 | `solve_structured.py` | Structured direct route (`tier1`): block Thomas factors, truncated and generated-full variants, implicit derivatives. |
+| `memory_model.py` | Peak memory estimates for the coupled preconditioner and recycled Krylov solve. |
 | `solve_krylov.py` | Recycled Krylov route (`tier2`): preconditioner choice, GCROT with recycling, escalation to sparse direct on a stall. |
 | `solve_direct.py` | Sparse direct route (`tier3`): CSR assembly, SuperLU/MUMPS factors, refinement and the factor-reuse memory budget. |
 | `solve_common.py` | `SolveResult`, `AdjointDiagnostics`, residual guards and the restart budget shared by every route. |

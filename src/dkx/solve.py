@@ -445,7 +445,12 @@ def solve(
             — e.g. columns of :meth:`KineticOperator.rhs` for RHSMode 2/3.
         method: ``"auto"`` | ``"block_tridiagonal"`` | ``"gmres"`` |
             ``"direct"``.  Explicit route requests raise if unsupported.
-        tol: relative residual tolerance (on ``||rhs||``, per column).
+        tol: relative residual tolerance (on ``||rhs||``, per column). A
+            column is converged when ``||r|| <= max(atol, tol ||b||, floor)``,
+            where the rounding floor ``min(32 eps (||A|| ||x|| + ||b||),
+            1e-6 ||b||)`` admits what a backward-stable solve leaves and is
+            reported when used (``dkx.solve_common._backward_error_floor``);
+            ``tol = 0`` asks for that floor.
         atol: absolute residual floor.
         x0: warm-start solution (recycled Krylov), same shape as ``rhs``.
         recycle: GCROT recycle pair from a previous :class:`SolveResult`
@@ -467,15 +472,14 @@ def solve(
             rather than trusting the Krylov method's internal estimate.
             ``False`` skips it.
         record_adjoint: (default off) also record those residuals in
-            :attr:`SolveResult.adjoint`, which costs a host callback and
-            norm probes per solve.
+            :attr:`SolveResult.adjoint`, which costs a host callback per
+            solve.
         adjoint_residual_factor: how far over its residual a differentiable
             solve may land before ``check_adjoint`` calls it a failure
-            (default 1). The accepted residual is
-            ``factor * max(atol, tol*||b||)``. The recorded backward-error
-            scale never widens this gate. Homogeneous equations require
-            entrywise zero defect. Raising the factor is an explicit
-            relaxation, not an observable-accuracy certificate.
+            (default 1). The accepted residual is ``factor`` times the limit
+            given under ``tol``. A column whose limit is zero (``b = 0``,
+            ``atol = 0``) requires entrywise zero defect. Raising the factor
+            is an explicit relaxation, not an observable-accuracy certificate.
 
 
     Operators with a truncated Legendre resolution (non-uniform ``Nxi_for_x``)
@@ -541,8 +545,9 @@ def solve(
             factors runs five of them, then two cycles of 100, then continues
             from its iterate at the longest restart, at most 1,000 and at most
             ``total_size``, whose
-            GCROT basis (``restart * total_size * 8`` bytes: DKX's fixed
-            preconditioners let SOLVAX keep only ``V``) fits ``krylov_memory_budget_gb``.
+            GCROT basis fits ``krylov_memory_budget_gb``. The coupled
+            preconditioner keeps both the Arnoldi and preconditioned bases.
+            Its GPU budget also covers XLA workspace copies.
             Probe and wide cycles together use at most ``30 * max_restarts``
             inner steps per RHS (the remainder rounded down to whole wide
             cycles), and the escalation ladder's larger-budget rung uses the
@@ -557,9 +562,10 @@ def solve(
             FGMRES basis of the ``restart=None`` policy may take. ``None`` reads
             the ``DKX_KRYLOV_MEMORY_BUDGET_GB`` environment variable, else a
             quarter of the memory available when the solve widens (256 MiB
-            where available memory cannot be read). It bounds the basis
-            estimate, not the solver's total memory. Ignored with an integer
-            ``restart``.
+            where available memory cannot be read). With automatic
+            preconditioner selection this value also caps the coupled peak
+            estimate for the initial restart. On a GPU, available memory
+            refers to the JAX allocator pool on the selected device.
         tier1_memory_budget_gb: budget (GB) above which ``method="auto"``
             prefers the memory-lean truncated structured direct kernel over
             the full-band factorization.  ``None`` reads the ``DKX_TIER1_MEMORY_BUDGET_GB``
@@ -858,7 +864,7 @@ def solve(
                 if x is not result.x:
                     res = jnp.linalg.norm(low_residual(x), axis=0)
                     result = replace(result, x=x, residual_norms=res,
-                                     converged=_converged_flag(res, rhs2d, tol, atol))
+                                     converged=_converged_flag(res, rhs2d, tol, atol, op, x, emit))
         if method == "auto" and not result.converged and not differentiable:
             # Structured elimination has no pivoting across blocks: on
             # near-singular systems (e.g. a nu_n=0 collisionless deck, whose
@@ -866,9 +872,10 @@ def solve(
             # ~1e18) its residual can miss the tolerance even though the
             # system is consistent.  Mirror the recycled-Krylov -> sparse-direct
             # pattern and fall through to the preconditioned Krylov route.
+            relative = np.asarray(result.residual_norms) / np.linalg.norm(np.asarray(rhs2d), axis=0)
             print(
-                "[dkx.solve] the structured direct solve missed the "
-                f"tolerance (residuals={np.asarray(result.residual_norms)}); "
+                "[dkx.solve] the structured direct solve missed the tolerance "
+                f"(relative residuals={relative}, tol={tol:.1e}); "
                 "falling back to the recycled Krylov route.",
                 flush=True,
             )
@@ -881,7 +888,10 @@ def solve(
         pass  # structured direct result stands.
     elif chosen == "gmres":
         first_kind = (
-            _auto_preconditioner(op, krylov_memory_budget_gb)
+            _auto_preconditioner(
+                op, krylov_memory_budget_gb, restart=restart, recycle_dim=recycle_dim,
+                device=target_device or _single_device_of(rhs2d), emit=emit,
+            )
             if method == "auto" and preconditioner is None and use_preconditioner
             and not differentiable and precond is None
             else _resolve_preconditioner(preconditioner, use_preconditioner)

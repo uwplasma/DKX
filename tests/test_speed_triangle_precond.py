@@ -13,7 +13,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -424,29 +426,45 @@ def test_the_truncated_coupled_factorization_preconditions_krylov(tmp_path) -> N
 
 def test_auto_picks_coupled_only_when_its_peak_fits(tmp_path) -> None:
     S = solve_modules
-    from dkx.structured_direct import coupled_precond_peak_bytes
+    from dkx.memory_model import coupled_precond_peak_bytes
 
     op = _two_species_operator(tmp_path, nx=4)
-    peak = coupled_precond_peak_bytes(op, S._COUPLED_PRECOND_KEEP) / 2.0**30
+    peak = coupled_precond_peak_bytes(
+        op, S._COUPLED_PRECOND_KEEP, gpu=jax.default_backend() == "gpu"
+    ) / 2.0**30
     assert S._auto_preconditioner(op, peak * 1.01) == "coupled"
     assert S._auto_preconditioner(op, peak * 0.99) == "coarse"
     assert S._auto_preconditioner(_operator(tmp_path, collision=1), 1e3) == "coarse"  # PAS
 
 
+def test_the_dense_coupled_factors_are_float64() -> None:
+    """Their condition numbers reach 2e12 (NCSX H + e, E_r = 0); float32 factors took
+    60-64 GCROT iterations on an A100 and 23 on a CPU against 14, with the answer
+    moving with the kernels."""
+    import inspect
+
+    import dkx.structured_direct as sd
+
+    assert "f32" not in inspect.signature(sd.coupled_preconditioner).parameters
+    assert "float32" not in inspect.getsource(sd._factor).split("def dense_lu")[1].split("def ")[0]
+
+
 def test_the_coupled_choice_follows_physical_memory_until_it_cannot_fit(tmp_path, monkeypatch) -> None:
     """Another process's memory does not change the choice unless the build would not fit beside it."""
     S = solve_modules
-    from dkx.structured_direct import coupled_precond_peak_bytes
+    from dkx.memory_model import coupled_precond_peak_bytes
 
     op = _two_species_operator(tmp_path, nx=4)
     peak = coupled_precond_peak_bytes(op, S._COUPLED_PRECOND_KEEP)
+    cpu = SimpleNamespace(platform="cpu")
     monkeypatch.delenv("DKX_KRYLOV_MEMORY_BUDGET_GB", raising=False)
+    monkeypatch.setattr(S, "_device_memory_stats", lambda device: None)
     monkeypatch.setattr(S, "_host_memory_bytes", lambda: 4.0 * peak)
     for available, kind in ((64.0 * peak, "coupled"), (1.5 * peak, "coupled"), (0.9 * peak, "coarse")):
         monkeypatch.setattr(S, "_available_memory_bytes", lambda a=available: a)
-        assert S._auto_preconditioner(op, None) == kind
+        assert S._auto_preconditioner(op, None, device=cpu) == kind
     monkeypatch.setattr(S, "_host_memory_bytes", lambda: 1.5 * peak)  # half of it is too little
-    assert S._auto_preconditioner(op, None) == "coarse"
+    assert S._auto_preconditioner(op, None, device=cpu) == "coarse"
 
 
 def test_auto_takes_the_triangle_when_the_er_terms_are_active(tmp_path, monkeypatch) -> None:
@@ -461,7 +479,7 @@ def test_auto_takes_the_triangle_when_the_er_terms_are_active(tmp_path, monkeypa
     )
     assert S._auto_preconditioner(with_er, 1e3) == "coarse_triangle"
     assert S._auto_preconditioner(replace(with_er, dphi_hat_dpsi_hat_kinetic=jnp.asarray(0.0)), 1e3) == "coupled"
-    monkeypatch.setattr(S, "_coarse_bands_fit", lambda _op, itemsize=8: False)
+    monkeypatch.setattr(S, "_coarse_bands_fit", lambda _op, **_kwargs: False)
     assert S._auto_preconditioner(with_er, 1e3) == "coupled"
 
 
@@ -474,3 +492,90 @@ def test_auto_keeps_the_coarse_preconditioner_on_magnetic_drift_decks(tmp_path) 
     op = _two_species_operator(tmp_path, nx=4)
     assert S._auto_preconditioner(op, 1e3) == "coupled"
     assert S._auto_preconditioner(replace(op, with_magnetic_drifts=True), 1e3) == "coarse"
+
+
+@pytest.mark.parametrize("drifts, reason", [(False, "memory limit"), (True, "magnetic drifts")])
+def test_solve_reports_coarse_step_down_and_accepts_manual_override(
+    tmp_path, monkeypatch, capsys, drifts, reason,
+) -> None:
+    from dkx.solve import solve
+    from dkx.solve_common import SolveResult
+
+    S = solve_modules
+    op = replace(_two_species_operator(tmp_path, nx=4), with_magnetic_drifts=drifts)
+    rhs = jnp.ones(op.total_size)
+    chosen = []
+
+    def fake_solve(_op, rhs2d, *, preconditioner, **_kwargs):
+        chosen.append(preconditioner)
+        return SolveResult(rhs2d, "gcrot", 1, jnp.zeros(1), True, None, {})
+
+    monkeypatch.setattr(S, "_coupled_route_fits", lambda *_args: False)
+    monkeypatch.setattr(S, "_solve_tier2", fake_solve)
+    solve(op, rhs, krylov_memory_budget_gb=32.0 if drifts else 0.0)
+    line = next(
+        line for line in capsys.readouterr().out.splitlines()
+        if "auto selected the coarse preconditioner" in line
+    )
+    assert reason in line
+    assert "Estimated coupled peak " in line and "available " in line
+    assert "preconditioner='coupled'" in line
+
+    solve(op, rhs, krylov_memory_budget_gb=0.0, preconditioner="coupled")
+    assert chosen == ["coarse", "coupled"]
+    assert "auto selected the coarse preconditioner" not in capsys.readouterr().out
+
+
+def test_gpu_coupled_memory_counts_padded_tail_and_gcrot_copies(monkeypatch) -> None:
+    from dkx.memory_model import coupled_precond_peak_bytes
+
+    op = SimpleNamespace(n_theta=100, n_zeta=1, n_species=2, f_size=100, extra_size=2, total_size=102)
+    rows = [6, 6, 4, 2]
+    monkeypatch.setattr("dkx.structured_direct._layout", lambda _op: [range(p) for p in rows])
+
+    # Low-L storage and elimination count full float64 angular blocks. When
+    # the final tail row loses a pair, its padded scan allocation stays put.
+    peak = coupled_precond_peak_bytes(op, 2, gpu=True)
+    rows[-1] = 4
+    assert coupled_precond_peak_bytes(op, 2, gpu=True) == peak
+    rows[0] += 2
+    dense_growth = 5 * 8 * (800**2 - 600**2)
+    pair_workspace_growth = 2 * 16 * 100**2
+    pivot_growth = 2 * 4 * 100
+    assert (
+        coupled_precond_peak_bytes(op, 2, gpu=True) - peak
+        == dense_growth + pair_workspace_growth + pivot_growth
+    )
+
+    # With large restarts the GCROT phase sets the peak. Each additional step
+    # needs one column in each of V and Z and room for XLA's working copies.
+    step = 4 * 8 * op.total_size
+    narrow = coupled_precond_peak_bytes(op, 2, gpu=True, restart=20_000)
+    wide = coupled_precond_peak_bytes(op, 2, gpu=True, restart=20_001)
+    assert wide - narrow == step
+
+
+def test_gpu_coupled_restart_respects_the_free_device_pool(monkeypatch) -> None:
+    S = solve_modules
+    size = 10_000
+    device = SimpleNamespace(platform="gpu")
+    rhs = SimpleNamespace(shape=(size, 1), dtype=np.dtype("float64"), devices=lambda: [device])
+    step = 4 * size * 8
+    monkeypatch.setattr(S, "_device_memory_stats", lambda dev: (2**30, 4 * 67 * step))
+    assert S._wide_restart_for_preconditioner(rhs, "coupled", 1.0) == 67
+    assert S._wide_restart_for_preconditioner(rhs, "coupled", 42 * step / 2**30) == 42
+
+
+def test_gpu_auto_uses_selected_allocator_headroom(tmp_path, monkeypatch) -> None:
+    S = solve_modules
+    op = _two_species_operator(tmp_path, nx=4)
+    monkeypatch.delenv("DKX_KRYLOV_MEMORY_BUDGET_GB", raising=False)
+    selected = SimpleNamespace(
+        platform="gpu", memory_stats=lambda: {"bytes_limit": 16 * 2**30, "bytes_in_use": 15.9 * 2**30}
+    )
+    notices = []
+    assert S._auto_preconditioner(op, 10.0, device=selected, emit=notices.append) == "coarse"
+    assert "available JAX pool 0.10 GiB" in notices[-1]
+    selected.memory_stats = lambda: None
+    assert S._auto_preconditioner(op, None, device=selected, emit=notices.append) == "coarse"
+    assert "available JAX pool unknown" in notices[-1]

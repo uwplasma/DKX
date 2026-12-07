@@ -151,18 +151,21 @@ def coarse_preconditioner_band_bytes(op: KineticOperator) -> float:
     n_s, n_x, n_xi, n_t, n_z = op.f_shape
     return 3.0 * n_s * n_x * n_xi * (n_t * n_z) ** 2 * 8.0
 
-def _device_memory_stats() -> tuple[float, float] | None:
-    """``(pool, free)`` bytes of the default accelerator, ``None`` on a CPU or where
-    the backend does not report them.
+def _device_memory_stats(device: jax.Device | None = None) -> tuple[float, float] | None:
+    """``(pool, free)`` bytes in the selected accelerator's JAX allocator.
+    The default accelerator is used when no device is specified. Returns
+    ``None`` on a CPU or when the backend does not report its pool.
 
     The pool is ``bytes_limit``, or ``pool_bytes`` when XLA preallocated a smaller
     one: on JAX 0.12.1 with preallocation an A4000 reports a 15.60 GiB limit and an
     11.70 GiB pool, and a 13 GiB array does not fit.
     """
-    if jax.default_backend() == "cpu":
+    platform = jax.default_backend() if device is None else device.platform
+    if platform == "cpu":
         return None
     try:
-        stats = jax.devices()[0].memory_stats() or {}
+        card = jax.devices()[0] if device is None else device
+        stats = card.memory_stats() or {}
     except Exception:  # noqa: BLE001 - backends without memory_stats
         return None
     sizes = [stats.get("bytes_limit")]
@@ -283,7 +286,10 @@ def _coarse_generated_peak_bytes(op: KineticOperator) -> float:
     cs = math.isqrt(n_xi - 1) + 1 if n_xi > 1 else 1
     return (-(-n_xi // cs) + 3 * cs) * (n_t * n_z) ** 2 * 8.0
 
-def _coarse_bands_fit(op: KineticOperator, itemsize: int = 8) -> bool:
+def _coarse_bands_fit(
+    op: KineticOperator, itemsize: int = 8, *, indexed_in_loop: bool = False,
+    gpu_krylov_memory: tuple[float, int] | None = None,
+) -> bool:
     """Whether the coarse preconditioner's dense bands fit this machine.
 
     Measured on the 2026-08-01 upstream campaign: five decks were killed by the OS
@@ -297,13 +303,23 @@ def _coarse_bands_fit(op: KineticOperator, itemsize: int = 8) -> bool:
     :func:`_available_memory_bytes` for the six-hour thrash that measuring
     against physical RAM admits.
     """
+    bands = coarse_preconditioner_band_bytes(op) * itemsize / 8
+    build_peak = bands * _COARSE_BAND_RESIDENT_OVERHEAD
+    if gpu_krylov_memory is not None:
+        budget, krylov_workspace = gpu_krylov_memory
+        solve_storage = bands + 4 * op.f_size
+        if indexed_in_loop:
+            # XLA copies the stored rows into the layout used by the speed loop.
+            _, counts = _coarse_row_layout(op)
+            angles = op.n_theta * op.n_zeta
+            solve_storage += sum(counts) * (3 * angles**2 * itemsize + 4 * angles)
+        return max(build_peak, solve_storage + krylov_workspace) <= budget
     budget = _coarse_memory_budget()
-    return budget is None or (
-        coarse_preconditioner_band_bytes(op) * itemsize / 8 * _COARSE_BAND_RESIDENT_OVERHEAD
-        <= _TIER2_GUARD_FRACTION * budget
-    )
+    return budget is None or build_peak <= _TIER2_GUARD_FRACTION * budget
 
-def _coarse_factors_fit(op: KineticOperator) -> bool:
+def _coarse_factors_fit(
+    op: KineticOperator, *, gpu_krylov_memory: tuple[float, int] | None = None,
+) -> bool:
     """Whether the reusable Schur-LU-only factors fit where the bands did not.
 
     Same guard, same fraction, one third of the arrays --- so a deck that misses
@@ -317,21 +333,30 @@ def _coarse_factors_fit(op: KineticOperator) -> bool:
     for the life of the preconditioner, so a set that does not fit does not get
     killed, it thrashes (:func:`_available_memory_bytes`).
     """
+    factors = coarse_preconditioner_factor_bytes(op)
+    build_peak = factors * _COARSE_RESIDENT_OVERHEAD
+    if gpu_krylov_memory is not None:
+        budget, krylov_workspace = gpu_krylov_memory
+        # XLA keeps one copy alongside the indexed substitution scan.
+        return max(build_peak, 2 * factors + krylov_workspace) <= budget
     budget = _coarse_memory_budget()
-    return budget is None or (
-        coarse_preconditioner_factor_bytes(op)
-        * _COARSE_RESIDENT_OVERHEAD
-        <= _TIER2_GUARD_FRACTION * budget
-    )
+    return budget is None or build_peak <= _TIER2_GUARD_FRACTION * budget
 
-def _coarse_route_preamble(op: KineticOperator) -> str:
+def _coarse_route_preamble(
+    op: KineticOperator, gpu_krylov_memory: tuple[float, int] | None = None,
+) -> str:
     """Report allocation estimates in the units used by the guard."""
-    budget = _coarse_memory_budget()
+    if gpu_krylov_memory is None:
+        budget = _coarse_memory_budget()
+        krylov_note = ""
+    else:
+        budget, workspace = gpu_krylov_memory
+        krylov_note = f" ({workspace / 2**30:.2f} GiB GCROT workspace during the solve)"
     return (
         f"coarse dense-band estimate {coarse_preconditioner_band_bytes(op) / 2**30:.1f} GiB "
         f"({op.n_theta}x{op.n_zeta} angular grid, Nxi={op.n_xi}, "
         f"{op.n_species} species, Nx={op.n_x}); memory guard budget "
-        f"{'unknown' if budget is None else format(budget / 2**30, '.1f')} GiB. "
+        f"{'unknown' if budget is None else format(budget / 2**30, '.1f')} GiB{krylov_note}. "
     )
 
 def _coarse_memory_scope() -> str:
@@ -341,10 +366,12 @@ def _coarse_memory_scope() -> str:
         "Use more available memory or reduce Ntheta/Nzeta or Nxi and recheck resolution."
     )
 
-def _coarse_reusable_fallback_message(op: KineticOperator) -> str:
+def _coarse_reusable_fallback_message(
+    op: KineticOperator, gpu_krylov_memory: tuple[float, int] | None = None,
+) -> str:
     """Describe retained factors and the extra work per substitution."""
     return (
-        f"{_coarse_route_preamble(op)}Keeping Schur LU factors with "
+        f"{_coarse_route_preamble(op, gpu_krylov_memory)}Keeping Schur LU factors with "
         f"solvax block_thomas_factor_fn(store_offdiagonals=False): "
         f"{coarse_preconditioner_factor_bytes(op) / 2**30:.1f} GiB at "
         f"float64. Factors are reused across Krylov applications; "
@@ -352,10 +379,12 @@ def _coarse_reusable_fallback_message(op: KineticOperator) -> str:
         f"{_coarse_memory_scope()}"
     )
 
-def _coarse_generated_fallback_message(op: KineticOperator) -> str:
+def _coarse_generated_fallback_message(
+    op: KineticOperator, gpu_krylov_memory: tuple[float, int] | None = None,
+) -> str:
     """Describe checkpointed recomputation without promising completion."""
     return (
-        f"{_coarse_route_preamble(op)}"
+        f"{_coarse_route_preamble(op, gpu_krylov_memory)}"
         f"Schur LU estimate {coarse_preconditioner_factor_bytes(op) / 2**30:.1f} GiB "
         f"at float64 also fails admission. Using solvax "
         f"block_thomas_checkpointed_fn, estimated dense-factor storage "
@@ -1342,6 +1371,7 @@ def _apply_reusable_coarse_factors(facs, gen, v, *, transpose, n_xi, lengths, ba
 def build_coarse_preconditioner(
     op: KineticOperator, *, drop_l_coupling: bool = False,
     retain_speed_triangle: bool | int = False,
+    gpu_krylov_memory: tuple[float, int] | None = None,
 ) -> tuple[Callable[[jnp.ndarray], jnp.ndarray], Callable[[jnp.ndarray], jnp.ndarray]]:
     """Structured direct solve of the SFINCS-simplified coarse operator.
 
@@ -1396,6 +1426,9 @@ def build_coarse_preconditioner(
     ``x`` where the default is one batched solve, so it stays opt-in until that
     is measured.  Only the dense-band route implements it.
 
+    ``gpu_krylov_memory`` carries the selected GPU's available bytes and the
+    GCROT workspace when built for a solve.
+
     Returns:
         ``(precond, precond_t)`` — approximate inverses of ``K`` and ``K^T`` on flat
         ``(total_size,)`` vectors.  The dense and Schur-LU routes share one
@@ -1438,15 +1471,17 @@ def build_coarse_preconditioner(
     )
     factors = None  # the one-shot checkpointed route keeps none
 
-    dense = _coarse_bands_fit(op)
+    memory = {} if gpu_krylov_memory is None else {"gpu_krylov_memory": gpu_krylov_memory}
+    bands_memory = dict(memory, indexed_in_loop=bool(retain_speed_triangle)) if memory else memory
+    dense = _coarse_bands_fit(op, **bands_memory)
     # Where float64 bands do not fit but float32 ones do, keep the bands and store
     # them in float32, as the Phi1 border does: the elimination runs in float64 and
     # only the kept rows are rounded, which keeps float64's iteration count.
     # Rounding before the Schur update instead lost the HSX Nx = 16 chains.
-    f32 = not dense and not retain_speed_triangle and _coarse_bands_fit(op, itemsize=4)
+    f32 = not dense and not retain_speed_triangle and _coarse_bands_fit(op, itemsize=4, **memory)
     if f32:
         warnings.warn(
-            f"{_coarse_route_preamble(op)}Storing the coarse factors in float32.",
+            f"{_coarse_route_preamble(op, gpu_krylov_memory)}Storing the coarse factors in float32.",
             RuntimeWarning, stacklevel=2,
         )
     if dense or f32:
@@ -1537,10 +1572,10 @@ def build_coarse_preconditioner(
         # can be applied tens of times per solve or has to be rebuilt each time.
         gen_data = (list(zip(*subs)), floor, gamma)
         pinned = _coarse_pinned_block_fns(coef, n_xi, *gen_data, drop_l_coupling)
-        reusable = _coarse_factors_fit(op)
+        reusable = _coarse_factors_fit(op, **memory)
         warnings.warn(
-            _coarse_reusable_fallback_message(op) if reusable
-            else _coarse_generated_fallback_message(op),
+            _coarse_reusable_fallback_message(op, gpu_krylov_memory) if reusable
+            else _coarse_generated_fallback_message(op, gpu_krylov_memory),
             RuntimeWarning, stacklevel=2,
         )  # fmt: skip
 

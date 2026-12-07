@@ -18,7 +18,6 @@ import numpy as np
 
 from ..io import localize_equilibrium_file_in_place
 from ..run import run_from_namelist
-from ..solve_common import _residual_at_floor
 from ..namelist import Namelist, read_sfincs_input
 from ..paths import repository_root
 
@@ -287,6 +286,8 @@ def _run_er_scan_batched(
         )
         states = np.asarray(batch.states, dtype=np.float64)
         residuals = np.asarray(batch.residual_norms, dtype=np.float64).reshape((-1,))
+        relative = np.asarray(batch.relative_residual_norms, dtype=np.float64).reshape((-1,))
+        accepted = np.asarray(batch.algebraic_converged).reshape((-1,))
         batch_seconds = float(time.perf_counter() - batch_t0)
         moment_arrays = {
             key: np.asarray(value, dtype=np.float64)
@@ -318,19 +319,13 @@ def _run_er_scan_batched(
             state = states[batch_index]
             residual = float(residuals[batch_index])
             rhs_norm = float(np.linalg.norm(np.asarray(op.rhs(), dtype=np.float64)))
-            converged = bool(
-                np.isfinite(residual)
-                and (
-                    residual <= tolerance * rhs_norm
-                    or _residual_at_floor(op, state, op.rhs(), residual, tol=tolerance)
-                )
-            )
-            if not converged:
+            if not accepted[batch_index]:
                 failures.append(
                     (
                         float(value),
-                        f"batched solve did not converge (residual={residual:.6g}, "
-                        f"target={tolerance * rhs_norm:.6g})",
+                        "batched solve did not converge (relative residual="
+                        f"{relative[batch_index]:.6g}, "
+                        f"tol={tolerance:.6g})",
                     )
                 )
                 continue

@@ -583,11 +583,20 @@ def test_n_xi_for_x_ramp_options(option: int) -> None:
                 4, n_l, min(int(n_xi * (0.1 + 0.9 * ((x[j] / 2.0) ** 2))), n_xi)
             )
     else:
-        # dkx extension: the same linear ramp, uncapped, lower floor.
+        # dkx extension: the same linear ramp, lower floor, capped at Nxi.
         for j in range(7):
-            ref[j] = max(3, n_l, int(n_xi * (0.1 + 0.9 * x[j] / 2.0)))
+            ref[j] = min(n_xi, max(3, n_l, int(n_xi * (0.1 + 0.9 * x[j] / 2.0))))
     out = phase_space.n_xi_for_x_ramp(x=x, n_xi=n_xi, n_l=n_l, option=option)
     assert out.tolist() == ref.tolist()
+    # The state has Nxi Legendre blocks per speed: a longer chain indexes past them.
+    assert out.max() <= n_xi
+
+
+@pytest.mark.parametrize(("n_xi", "n_l"), [(4, 6), (2, 1), (1, 1), (2, 6)])
+def test_n_xi_for_x_option_3_caps_the_floor(n_xi: int, n_l: int) -> None:
+    x = np.array([0.0, 1.0, 2.0, 5.0])
+    out = phase_space.n_xi_for_x_ramp(x=x, n_xi=n_xi, n_l=n_l, option=3)
+    np.testing.assert_array_equal(out, np.full(x.shape, n_xi))
 
 
 def test_make_grids_accepts_shape_stable_explicit_pitch_allocation() -> None:

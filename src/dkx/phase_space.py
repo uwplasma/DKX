@@ -259,10 +259,10 @@ def n_xi_for_x_ramp(
             out[j] = max(4, n_l, min(int(temp), n_xi))
     elif option == 3:
         # dkx extension (``version3/createGrids.F90`` stops at 2): the same
-        # linear ramp, uncapped and with the lower floor.
+        # linear ramp with a lower floor and at most Nxi modes per speed.
         for j in range(n_x):
             temp = n_xi * (0.1 + 0.9 * x_np[j] / 2.0)
-            out[j] = max(3, n_l, int(temp))
+            out[j] = min(n_xi, max(3, n_l, int(temp)))
     else:
         raise ValueError(f"Invalid Nxi_for_x_option={option}")
     return out

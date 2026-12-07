@@ -199,8 +199,12 @@ operator; the $L$-diagonal drift half is kept at $L \le 2$, as in the coarse rou
 The tail is eliminated and swept by `lax.scan`, padded with identity blocks
 where `Nxi_for_x` truncates; its bands are two scalars per $L$ over shared
 streaming and mirror blocks. The dense $L < 2$ Schur step is formed one column
-pair at a time, never as the full $W = S^{-1} L_o$. All its factors are float32
-(`dkx.solve_krylov._COUPLED_PRECOND_F32`); production HSX FP keeps 17 iterations.
+pair at a time, never as the full $W = S^{-1} L_o$. The tail factors are float32
+and the dense $L < 2$ factors float64 on every backend: their condition numbers
+reach 2e12 on the NCSX H + e deck at $E_r = 0$, where float32 factors took an
+A100 60-64 GCROT iterations and a CPU 23 against 14, and left the electron flow
+2.2e-5 off at tolerance 1e-7; in float64 both backends agree to 1e-13. The CPU
+pays for it in build time on that deck (101 s to 140 s).
 
 `method="auto"` takes `coupled` instead of `coarse` for Fokker–Planck and
 Sugama decks without magnetic drifts when `coupled_precond_peak_bytes` fits `krylov_memory_budget_gb`
@@ -311,6 +315,12 @@ and below ({doc}`../benchmarks/analytic_limits`).
 
 ## Recycled Krylov
 
+On a GPU, the dense-band and reusable coarse guards check both the build
+peak and the solve peak. The latter includes the retained factors, any
+additional factor copy used inside substitution loops, and the GCROT workspace
+for the initial restart and recycle dimensions. Both estimates are compared
+with available JAX allocator memory on the selected device.
+
 When the operator is not block tridiagonal in $L$ (full Fokker–Planck or
 improved Sugama collisions, full-trajectory $E_r$ terms, magnetic drifts,
 $\Phi_1$), the route runs matrix-free GCROT-recycled flexible GMRES on
@@ -398,7 +408,10 @@ escalation rung.
 3. **Factorization and one defect correction.** SuperLU is the default. The
    solution is corrected once against the original operator, and each
    right-hand-side column is accepted against its own norm,
-   `max(atol, tol * ||b_j||)`.
+   `max(atol, tol * ||b_j||)`, or inside the rounding floor
+   `min(32 eps (||A|| ||x_j|| + ||b_j||), 1e-6 ||b_j||)`, which the run reports.
+   The first sweep of the truncated route is judged on `tol * ||b_j||` alone and
+   defect-corrected on a miss.
 
 The collaborator grid solves to a relative residual of `1.3e-14` in 846 s. Cost
 grows as the 2.8 power of the unknowns in time and the 1.6 power in memory, so

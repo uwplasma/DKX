@@ -60,7 +60,7 @@ from solvax import chunk_map
 
 from .coarse_precond import _host_memory_bytes, _resident_memory_bytes
 from .drift_kinetic import KineticOperator
-from .solve_common import _backward_error_floor, _operator_norm_estimate, _pinned_matvecs
+from .solve_common import _admit, _operator_norm_estimate, _pinned_matvecs
 from .solve import (
     _auto_route_structural,
     _TIER1_KEEP_LOWEST_DEFAULT,
@@ -510,26 +510,16 @@ def batched_solve(
         # Solver diagnostics may cover only the retained low-order rows.
         # Certify the returned state against the original equation instead.
         defect = op_i.apply(state) - rhs.reshape((-1,))
-        residual_norm = jnp.linalg.norm(defect)
-        rhs_norm = jnp.linalg.norm(rhs)
+        ok, (residual_norm, rhs_norm, _) = _admit(
+            state[:, None], defect[:, None], rhs.reshape((-1, 1)), (tol, 0.0, 1.0),
+            _operator_norm_estimate(_pinned_matvecs(op_i)[0], op.total_size),
+        )
+        residual_norm, rhs_norm = residual_norm[0], rhs_norm[0]
         zero_defect = jnp.all(defect == 0)
         relative = jnp.where(rhs_norm > 0, residual_norm / jnp.where(rhs_norm > 0, rhs_norm, 1),
                              jnp.where(zero_defect, 0.0, jnp.inf))
         relative = jnp.where(jnp.isfinite(rhs_norm) & jnp.isfinite(residual_norm), relative, jnp.inf)
-        # Exact equations must not be admitted by an underflowed squared norm.
-        # A direct solve cannot beat its backward-error floor, which a very
-        # tight tolerance sits inside.
-        floor = _backward_error_floor(
-            _operator_norm_estimate(_pinned_matvecs(op_i)[0], op.total_size),
-            jnp.linalg.norm(state), rhs_norm,
-        )
-        within_tolerance = jnp.where(
-            (tol == 0) | jnp.all(rhs == 0), zero_defect,
-            residual_norm <= jnp.maximum(tol * rhs_norm, floor),
-        )
-        accepted = (jnp.isfinite(rhs_norm) & jnp.isfinite(residual_norm)
-                    & jnp.all(jnp.isfinite(state)) & (residual_norm >= 0)
-                    & within_tolerance)
+        accepted = ok[0]
         tail_bound = jnp.zeros((op.n_x, op.n_species), dtype=jnp.float64)
         if retain_selected_tail:
             from .moments import (  # noqa: PLC0415

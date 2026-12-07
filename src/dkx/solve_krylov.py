@@ -29,12 +29,17 @@ except ImportError:
 from dkx.coarse_precond import (  # noqa: E402
     _available_memory_bytes,
     _coarse_bands_fit,
+    _device_memory_stats,
     _host_memory_bytes,
-    _resident_memory_bytes,
     build_coarse_preconditioner,
 )
 from dkx.drift_kinetic import (  # noqa: E402
     KineticOperator,
+)
+from dkx.memory_model import (  # noqa: E402
+    _GPU_GCROT_BASIS_ARRAYS,
+    coupled_precond_peak_bytes,
+    gpu_gcrot_workspace_bytes,
 )
 from dkx.profiling import (  # noqa: E402
     make_emit,
@@ -46,10 +51,13 @@ from dkx.solve_common import (  # noqa: E402
     SolveResult,
     _AUTO_RESTART_MIDDLE,
     _AUTO_RESTART_MIDDLE_CYCLES,
+    _AUTO_RESTART_PROBE,
     _AUTO_RESTART_PROBE_CYCLES,
+    _KRYLOV_BASIS_MEMORY_FRACTION,
     _KRYLOV_BUDGET_ENV,
     _as_columns,
     _auto_wide_restart,
+    _converged_flag,
     _guarded_solve,
     _implicit_solve,
     _krylov_basis_budget_bytes,
@@ -70,12 +78,35 @@ from dkx.structured_direct import (  # noqa: E402
 # ``"coarse"`` is the historical default (block-Thomas over L with dense
 # ``Ntheta*Nzeta`` blocks); ``"sparse"`` eliminates in a fill-reducing order on
 # the host (:mod:`dkx.sparse_precond`), which is what the Fortran reference does.
-# Legendre blocks the "coupled" preconditioner factors with full speed coupling.
+# Legendre blocks the "coupled" preconditioner factors with full speed coupling, in
+# float64: their Schur complements reach cond 2e12 (NCSX H + e, E_r = 0), where float32
+# took 60-64 GCROT iterations on an A100 and 23 on a CPU against 14, and left the
+# electron flow 2.2e-5 off at tol 1e-7 (float64: 1e-13; CPU 101 -> 140 s).
 _COUPLED_PRECOND_KEEP = 2
 
-_COUPLED_PRECOND_F32 = True  # float32 dense L < keep factors too (same iterations on HSX FP)
-
 _TIER2_PRECONDITIONERS = ("coarse", "coarse_triangle", "coupled", "sparse", "sparse_triangle", "none")
+
+def _wide_restart_for_preconditioner(
+    rhs2d: jnp.ndarray, preconditioner: str, budget_gb: float | None
+) -> int:
+    size = rhs2d.shape[0]
+    itemsize = rhs2d.dtype.itemsize
+    if preconditioner != "coupled":
+        return _auto_wide_restart(size, itemsize, budget_gb)
+    devices = rhs2d.devices()
+    device = next(iter(devices)) if len(devices) == 1 else None
+    if device is not None and device.platform == "gpu":
+        itemsize *= _GPU_GCROT_BASIS_ARRAYS
+        wide = _auto_wide_restart(size, itemsize, budget_gb)
+        memory = _device_memory_stats(device)
+        if memory is not None:
+            # Leave room for the factor apply and recycled directions. Even an
+            # explicit basis budget cannot exceed the device's remaining pool.
+            basis_budget = _KRYLOV_BASIS_MEMORY_FRACTION * max(0, memory[1])
+            wide = min(wide, int(basis_budget // (size * itemsize)))
+        return wide
+    return _auto_wide_restart(size, 2 * itemsize, budget_gb)
+
 
 def _escalate_after_tier2_stall(
     op: KineticOperator,
@@ -110,13 +141,17 @@ def _escalate_after_tier2_stall(
         (f"{preconditioner} preconditioner", stalled)
     ]
 
+    b_norm = float(np.linalg.norm(np.asarray(rhs2d)[:, -1]))
+
     def _residual(result: SolveResult) -> float:
+        """``||r|| / ||b||`` of the last column; ``inf`` for a miss on ``b = 0``."""
         norms = np.asarray(result.residual_norms)
-        return float(norms[-1]) if norms.size else float("inf")
+        r = float(norms[-1]) if norms.size else float("inf")
+        return r / b_norm if b_norm > 0 else (0.0 if r == 0 else float("inf"))
 
     print(
         f"[dkx.solve] recycled Krylov solve stalled with the {preconditioner} "
-        f"preconditioner (iterations={stalled.iterations}, residual="
+        f"preconditioner (iterations={stalled.iterations}, relative residual="
         f"{_residual(stalled):.3e}); escalating rather than giving up.",
         flush=True,
     )
@@ -204,18 +239,16 @@ def _escalate_after_tier2_stall(
     # (2026-09-23 restart-and-direct-reach study), which more
     # short cycles do not cure.
     widened = max(max_restarts * 4, max_restarts + 1)
-    rung_restart = restart
-    if auto_restart:
-        wide = _auto_wide_restart(
-            op.total_size, rhs2d.dtype.itemsize, krylov_memory_budget_gb
-        )
-        if wide > restart:
-            rung_restart = wide
-            widened = max(1, restart * widened // wide)
     best_label_so_far, best_so_far = max(attempts, key=lambda item: -_residual(item[1]))
     best_kind = best_label_so_far.split()[0]
     if best_kind not in _TIER2_PRECONDITIONERS:
         best_kind = preconditioner
+    rung_restart = restart
+    if auto_restart:
+        wide = _wide_restart_for_preconditioner(rhs2d, best_kind, krylov_memory_budget_gb)
+        if wide > restart:
+            rung_restart = wide
+            widened = max(1, restart * widened // wide)
     # Continue from whichever rung came closest, for the same reason.
     warm = _warm_start(best_so_far, warm)
     try:
@@ -282,7 +315,8 @@ def _escalate_after_tier2_stall(
     raise RuntimeError(
         f"the linear solve did not converge at total_size={op.total_size}.\n"
         f"Tried: {'; '.join(label for label, _ in attempts)}.\n"
-        f"Best final residual {_residual(best):.3e} ({best_label}), tolerance {tol:.1e}.\n"
+        f"Best final relative residual {_residual(best):.3e} ({best_label}), "
+        f"tolerance {tol:.1e}.\n"
         f"{direct_refusal}\n"
         "Nonconvergence alone does not identify under-resolution, an ill-conditioned "
         "operator, or a preconditioner problem, and does not establish that the "
@@ -295,7 +329,15 @@ def _escalate_after_tier2_stall(
         "Pass solver=SolverOptions(...) to control the solver directly."
     )
 
-def _auto_preconditioner(op: KineticOperator, budget_gb: float | None) -> str:
+def _auto_preconditioner(
+    op: KineticOperator,
+    budget_gb: float | None,
+    *,
+    restart: int = _AUTO_RESTART_PROBE,
+    recycle_dim: int = 8,
+    device: jax.Device | None = None,
+    emit: Callable[[str], None] | None = None,
+) -> str:
     """``"coupled"`` for Fokker-Planck/Sugama decks whose coupled build fits, else ``"coarse"``.
 
     With the E_r xiDot/xDot terms active and nonzero, a deck whose dense coarse bands fit
@@ -312,36 +354,59 @@ def _auto_preconditioner(op: KineticOperator, budget_gb: float | None) -> str:
     on a GPU at mid size, compilation: at 193k unknowns CPU peak RSS 2.4 -> 4.1 GB,
     and an A4000 cold solve 41.5 -> 62 s while the warm one goes 4.6 -> 2.0 s.
 
-    The coupled estimate is a whole-process peak, so it is held against
-    ``krylov_memory_budget_gb`` (or ``DKX_KRYLOV_MEMORY_BUDGET_GB``) when given,
-    and otherwise against half the physical memory, capped by the memory available
-    now: the program trades memory for speed (17 vs 46 iterations, 508 vs 1,100 s
-    on HSX FP).  Physical memory makes the choice, so other processes change it
-    only when the build would not fit beside them.
+    The initial peak must fit the user budget, which defaults to half the
+    device capacity. The available memory also caps that budget.
+    On a GPU this is headroom in the JAX allocator pool. Automatic restart
+    recovery sizes wider GCROT windows after it builds the factors.
     """
-    from dkx.structured_direct import coupled_precond_peak_bytes  # noqa: PLC0415
-
     if not isinstance(op, KineticOperator):  # stand-ins in policy tests
         return "coarse"
     base = replace(op, with_er_xidot=False, with_er_xdot=False, with_magnetic_drifts=False)
     if _is_traced(*jax.tree_util.tree_leaves(op)) or not coupled_available(base)[0]:
         return "coarse"
+    gpu = device.platform == "gpu" if device is not None else jax.default_backend() == "gpu"
+    memory = _device_memory_stats(device)
+    coarse_memory = {}
+    if gpu and memory is not None:
+        coarse_memory["indexed_in_loop"] = True
+        coarse_memory["gpu_krylov_memory"] = (
+            memory[1], gpu_gcrot_workspace_bytes(op.total_size, restart, recycle_dim),
+        )
     if (
         (op.with_er_xidot or op.with_er_xdot)
         and float(jnp.abs(op.dphi_hat_dpsi_hat_kinetic)) != 0.0
-        and _coarse_bands_fit(op)
+        and _coarse_bands_fit(op, **coarse_memory)
     ):
         return "coarse_triangle"
-    if op.with_magnetic_drifts:
-        return "coarse"
-    if budget_gb is not None or os.environ.get(_KRYLOV_BUDGET_ENV) not in (None, ""):
-        budget = _krylov_basis_budget_bytes(budget_gb)
+    if memory is not None:
+        physical, available = memory
+    elif gpu:
+        physical = available = None
     else:
-        physical = _resident_memory_bytes(_host_memory_bytes, 0)
-        available = _resident_memory_bytes(_available_memory_bytes, 1)
-        budget = 0.5 * physical if physical is not None else 0.0
-        budget = budget if available is None else min(budget, available)
-    return "coupled" if coupled_precond_peak_bytes(op, _COUPLED_PRECOND_KEEP) <= budget else "coarse"
+        physical, available = _host_memory_bytes(), _available_memory_bytes()
+    if budget_gb is not None or os.environ.get(_KRYLOV_BUDGET_ENV) not in (None, ""):
+        limit = _krylov_basis_budget_bytes(budget_gb)
+    else:
+        limit = 0.5 * physical if physical is not None else 0.0
+    budget = limit if available is None else min(limit, available)
+    peak = coupled_precond_peak_bytes(
+        op, _COUPLED_PRECOND_KEEP, restart=restart, recycle_dim=recycle_dim,
+        gpu=gpu,
+    )
+    if not op.with_magnetic_drifts and peak <= budget:
+        return "coupled"
+    if emit is not None:
+        reason = "magnetic drifts" if op.with_magnetic_drifts else "memory limit"
+        free = "unknown" if available is None else f"{available / 2.0**30:.2f} GiB"
+        scope = "JAX pool" if gpu or memory is not None else "host memory"
+        emit(
+            f"[dkx.solve] auto selected the coarse preconditioner ({reason}). "
+            f"Estimated coupled peak {peak / 2.0**30:.2f} GiB, available {scope} {free}, "
+            f"auto limit {budget / 2.0**30:.2f} GiB. "
+            "To override, set preconditioner='coupled'."
+        )
+    return "coarse"
+
 
 def _resolve_preconditioner(
     preconditioner: str | None, use_preconditioner: bool
@@ -363,7 +428,8 @@ def _resolve_preconditioner(
     return name
 
 def build_tier2_preconditioner(
-    op: KineticOperator, kind: str, *, drop_l_coupling: bool = False
+    op: KineticOperator, kind: str, *, drop_l_coupling: bool = False,
+    gpu_krylov_memory: tuple[float, int] | None = None,
 ) -> tuple[Callable[[jnp.ndarray], jnp.ndarray], Callable[[jnp.ndarray], jnp.ndarray]]:
     """``(precond, precond_t)`` for the requested Krylov preconditioner.
 
@@ -380,16 +446,16 @@ def build_tier2_preconditioner(
     none changes the solution: they change how fast the Krylov route gets
     there.
     """
-    if kind == "coarse":
-        return build_coarse_preconditioner(op, drop_l_coupling=drop_l_coupling)
-    if kind == "coarse_triangle":
+    if kind in ("coarse", "coarse_triangle"):
         return build_coarse_preconditioner(
-            op, drop_l_coupling=drop_l_coupling, retain_speed_triangle=True
+            op, drop_l_coupling=drop_l_coupling,
+            retain_speed_triangle=kind == "coarse_triangle",
+            gpu_krylov_memory=gpu_krylov_memory,
         )
     if kind == "coupled":
         from dkx.structured_direct import coupled_preconditioner  # noqa: PLC0415
 
-        return coupled_preconditioner(op, _COUPLED_PRECOND_KEEP, _COUPLED_PRECOND_F32)
+        return coupled_preconditioner(op, _COUPLED_PRECOND_KEEP)
     from dkx.sparse_precond import build_sparse_preconditioner  # noqa: PLC0415
 
     return build_sparse_preconditioner(
@@ -451,8 +517,18 @@ def _solve_tier2(
             emit(f"[dkx.solve] building the {preconditioner} preconditioner ...")
         if profiler is not None:
             profiler.mark("preconditioner_build.start")
+        coarse_memory = {}
+        if not traced and isinstance(rhs2d, jax.Array) and preconditioner in ("coarse", "coarse_triangle"):
+            devices = rhs2d.devices()
+            device = next(iter(devices)) if len(devices) == 1 else None
+            if device is not None and device.platform == "gpu":
+                memory = _device_memory_stats(device)
+                if memory is not None:
+                    coarse_memory["gpu_krylov_memory"] = (
+                        memory[1], gpu_gcrot_workspace_bytes(op.total_size, restart, recycle_dim),
+                    )
         precond, precond_t = build_tier2_preconditioner(
-            op, preconditioner, drop_l_coupling=drop_l_coupling_in_precond
+            op, preconditioner, drop_l_coupling=drop_l_coupling_in_precond, **coarse_memory,
         )
         # Force asynchronous construction to complete so the "build" timing is
         # real compute, not JAX dispatch latency.  The coarse routes synchronize
@@ -494,19 +570,17 @@ def _solve_tier2(
     # the memory available after the preconditioner is built, within the
     # original inner-step cap ``restart * max_restarts``.
     windows_after_probe: list[tuple[int, int]] = []
-    # The float32 coupled apply is a fixed map only to single precision: reconstructing
+    # The coupled apply (float32 tail) is a fixed map only to single precision: reconstructing
     # M^{-1}(V y) from V alone amplifies that error, and the first wide cycle ended at 80x
     # ||b|| on the HSX QHS 66,004-unknown deck at |E_r| >= 15 (stalled after 892 to 1,253
     # iterations; with Z stored it converges in 487 to 572). Its wide window keeps Z.
-    keeps_z = preconditioner == "coupled" and _COUPLED_PRECOND_F32
+    keeps_z = preconditioner == "coupled"
     if (
         auto_restart_recovery and not differentiable and not traced
         and prebuilt_precond is None and restart > 0
         and max_restarts > _AUTO_RESTART_PROBE_CYCLES
     ):
-        wide = _auto_wide_restart(
-            op.total_size, rhs2d.dtype.itemsize * (2 if keeps_z else 1), krylov_memory_budget_gb
-        )
+        wide = _wide_restart_for_preconditioner(rhs2d, preconditioner, krylov_memory_budget_gb)
         steps = restart * (max_restarts - _AUTO_RESTART_PROBE_CYCLES)
         if restart < _AUTO_RESTART_MIDDLE < wide:
             middle = min(_AUTO_RESTART_MIDDLE_CYCLES, steps // _AUTO_RESTART_MIDDLE)
@@ -524,7 +598,6 @@ def _solve_tier2(
     fixed_precond = prebuilt_precond is None and not keeps_z
     cols: list[jnp.ndarray] = []
     total_iters: int | None = 0
-    converged = True
     res_norms: list[jnp.ndarray] = []
     if emit is not None:
         emit(
@@ -609,7 +682,7 @@ def _solve_tier2(
             x_col, aux = _implicit_solve(
                 matvec, matvec_t, b, fwd_solve, t_solve, has_aux=True
             )
-            recycle, iterations, col_converged, residual_norm = aux
+            recycle, iterations, _, residual_norm = aux
         else:
             # Host-controlled restart policy with factors built for this exact
             # operator: a few short cycles, then the longest restart whose basis
@@ -641,12 +714,11 @@ def _solve_tier2(
                 guess = sol.x if finite else None
                 recycle = recycle if finite else None
             x_col = sol.x
-            col_converged, residual_norm = sol.converged, sol.residual_norm
+            residual_norm = sol.residual_norm
         if traced:
             total_iters = None  # iteration counts are tracers under jit/grad
         else:
             total_iters += int(iterations)
-            converged = converged and bool(col_converged)
         res_norms.append(residual_norm)
         cols.append(x_col)
     x_stacked = jax.block_until_ready(
@@ -666,7 +738,7 @@ def _solve_tier2(
         method="gcrot",
         iterations=total_iters,
         residual_norms=residual_norms,
-        converged=converged,
+        converged=_converged_flag(residual_norms, rhs2d, tol, atol, op, x_stacked),
         recycle=recycle,
         timings={"build": t1 - t0, "solve": t2 - t1},
         adjoint=diagnostics,

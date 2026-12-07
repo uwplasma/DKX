@@ -25,7 +25,6 @@ from types import SimpleNamespace
 import jax
 import jax.numpy as jnp
 import dataclasses
-import re
 
 import numpy as np
 import pytest
@@ -1520,6 +1519,7 @@ def test_adjoint_residual_is_recorded_on_the_solve_result() -> None:
     assert diag.records == [] and diag.worst_relative_residual == 0.0
 
 
+# ||A|| = 1, ||x|| = 1e6, tol = 1e-10: rounding scale 7.1e-9, cap 32 tol ||b|| = 3.2e-9.
 @pytest.mark.parametrize("residual,rhs,factor,accepted", [
     (1e-9, 1., 1., False),  # Below the diagnostic scale, above requested tol.
     (1e-9, 1., 20., True),  # Explicit expert relaxation still works.
@@ -2131,31 +2131,57 @@ def test_zero_rhs_requires_the_explicit_absolute_tolerance() -> None:
     assert _converged_flag(np.array([1e-12]), rhs, tol=1e-10, atol=1e-12)
 
 
-def test_the_rounding_floor_never_admits_a_first_truncated_sweep() -> None:
-    """A truncated sweep that misses ``tol`` is corrected, even inside the floor.
+def test_rounding_residual_is_accepted_at_every_rhs_scale_and_a_miss_is_not() -> None:
+    """``solve`` accepts what rounding leaves, for a tiny and a normal column alike.
 
-    Two species (Z = 6, m = 6, n = 0.01 added), nu_n = 0.1, 9x40x4: the first
-    sweep leaves relative residual 1.7e-9 at backward error 5e-16, inside the
-    rounding floor (2.3e-8), with its l <= 2 blocks 9.5e-7 off the full
-    solve. Only the defect correction makes them agree.
+    ``A (c x) = c b``: scaling the drive scales the answer, so the relative
+    residual of a direct solve does not depend on ``c``. At ``tol = 1e-18``
+    (below eps) the 111-unknown tokamak deck leaves about 7e-18 relative, which
+    is rounding; main reported it unconverged at every scale. One short GMRES
+    cycle on the same columns is a real miss and stays rejected.
     """
+    op = _load_op("output_scheme1_tokamak_1species_tiny")
+    b = op.rhs()
+    rhs = jnp.stack([1e-10 * b, b], axis=1)
+    direct = solve(op, rhs, method="block_tridiagonal", tol=1e-18)
+    relative = np.asarray(direct.residual_norms) / np.linalg.norm(np.asarray(rhs), axis=0)
+    assert direct.converged and np.all(relative < 1e-13)  # rounding: 7e-18 here, 8e-15 on another BLAS
+    np.testing.assert_allclose(direct.x[:, 0], 1e-10 * direct.x[:, 1], rtol=0,
+                               atol=1e-12 * float(jnp.max(jnp.abs(1e-10 * direct.x[:, 1]))))
+    stalled = solve(op, rhs, method="gmres", tol=1e-10, use_preconditioner=False,
+                    restart=2, max_restarts=1)
+    assert not stalled.converged
+    zero = solve(op, jnp.zeros_like(b), method="block_tridiagonal", tol=1e-10)
+    assert zero.converged and not np.any(np.asarray(zero.x))
+    assert solve(op, rhs, method="block_tridiagonal", tol=0.0).converged  # tol = 0: the rounding floor
+
+
+def test_the_truncated_first_sweep_is_always_corrected() -> None:
+    """The rounding floor never stands in for the truncated route's defect correction.
+
+    With a Z = 6 impurity at nu_n = 0.1 the first sweep's retained blocks are
+    1e-6 off while its normwise backward error is a few eps, inside the floor;
+    one correction brings them to rounding. ``tol = 0`` asks for that floor.
+    """
+    import re
+
+    from dkx.solve_structured import _solve_tier1_truncated
+
     text = _load_text("pas_1species_PAS_noEr_tiny_scheme1")
-    for key, value in dict(
-        Zs="1 6", mHats="1.0d+0 6.0d+0", nHats="1.0d+0 0.01d+0", THats="0.5d+0 0.5d+0",
-        dNHatdrHats="-6.0d+0 -6.0d-2", dTHatdrHats="-3.0d+0 -3.0d+0", nu_n="0.1",
-        includeXDotTerm=".false.", includeElectricFieldTermInXiDot=".false.",
-        Ntheta="9", Nxi="40", Nx="4",
-    ).items():
-        text, count = re.subn(rf"(?mi)^(\s*{key}\s*=).*$", rf"\g<1> {value}", text)
-        assert count == 1, key
+    for key, value in dict(Zs="1 6", mHats="1.0d+0 6.0d+0", nHats="1.0d+0 0.01d+0", THats="0.5d+0 0.5d+0",
+                           dNHatdrHats="-6.0d+0 -6.0d-2", dTHatdrHats="-3.0d+0 -3.0d+0", nu_n="0.1",
+                           Ntheta="11", Nxi="60", Nx="4").items():
+        text = re.sub(rf"(?mi)^(\s*{key}\s*=).*$", rf"\g<1> {value}", text)
     op = KineticOperator.from_namelist(parse_sfincs_input_text(text))
-
-    def low(result):
-        return np.asarray(result.x)[: op.f_size].reshape(*op.f_shape[:3], -1)[:, :, :3]
-
-    full = low(solve(op, op.rhs(), method="block_tridiagonal", tol=1e-10, emit=None))
-    truncated = low(solve(op, op.rhs(), method="block_tridiagonal_truncated", tol=1e-10, emit=None))
-    assert np.linalg.norm(truncated - full) <= 1e-10 * np.linalg.norm(full)
+    rhs = op.rhs()[:, None]
+    low = lambda x: np.asarray(x)[: op.f_size].reshape(*op.f_shape, -1)[:, :, :3]  # noqa: E731
+    ref = low(solve(op, rhs, method="block_tridiagonal", emit=None).x)
+    err = lambda x: np.linalg.norm(low(x) - ref) / np.linalg.norm(ref)  # noqa: E731
+    first = _solve_tier1_truncated(op, rhs, keep=3, tol=1e-10, atol=0.0)
+    assert not first.converged and err(first.x) > 1e-7
+    for tol in (1e-10, 0.0):
+        result = solve(op, rhs, method="block_tridiagonal_truncated", tol=tol, emit=None)
+        assert result.converged and err(result.x) < 1e-12
 
 
 def test_invalid_residual_or_rhs_norm_is_rejected() -> None:
