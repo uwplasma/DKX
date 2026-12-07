@@ -52,7 +52,9 @@ CASE = {
 }
 
 # 3. Run
-result = dkx.run(dkx.Case.from_mapping(CASE))
+print("DKX species profile: preparing the first solve (includes compilation)")
+result = dkx.run(dkx.Case.from_mapping(CASE), emit=print)
+print("DKX species profile: solve complete")
 
 # 4. Plot, save and print
 OUT.mkdir(parents=True, exist_ok=True)

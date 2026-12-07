@@ -8,14 +8,14 @@ It becomes ``dkx/constants.py`` at the v2 purge.
 
 Fortran correspondence (all paths relative to ``sfincs/fortran/version3``):
 
-- ``globalVariables.F90`` — reference constants and input defaults:
+- ``globalVariables.F90`` - reference constants and input defaults:
   ``pi``/``sqrtpi`` (lines 16-17), ``Delta``/``alpha``/``nu_n`` (lines 133-135),
   ``nuPrime``/``EStar`` (line 155), adiabatic-species defaults (line 97).
-- ``radialCoordinates.F90`` — flux-surface labels ``psiHat = psiAHat*rN**2``,
+- ``radialCoordinates.F90`` - flux-surface labels ``psiHat = psiAHat*rN**2``,
   ``psiN = rN**2``, ``rHat = aHat*rN`` (lines 143-145) and the six derivative
   conversion factors to/from ``d/dpsiHat`` (lines 157-164) plus the
   ``inputRadialCoordinateForGradients`` select block (lines 167-224).
-- ``sfincs_main.F90`` — the RHSMode=3 (monoenergetic) overwrite of ``nu_n`` and
+- ``sfincs_main.F90`` - the RHSMode=3 (monoenergetic) overwrite of ``nu_n`` and
   ``dPhiHatdpsiHat`` from ``nuPrime`` and ``EStar`` (lines 151-154).
 
 SFINCS normalization conventions: barred quantities (``BBar``, ``RBar``, ``nBar``,

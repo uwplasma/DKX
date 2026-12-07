@@ -440,7 +440,7 @@ def _truncated_coefficients(op: KineticOperator) -> dict[str, jnp.ndarray]:
         (op.n_species, op.n_x, op.n_xi), dtype=jnp.float64
     )  # (S, X, L)
     # Conditioning-friendly rank-one scale per (S, X) (any nonzero value is
-    # algebraically exact) — identical recipe to the benchmark's TruncatedTier1.
+    # algebraically exact) - identical recipe to the benchmark's TruncatedTier1.
     exb_diag_mean = jnp.mean(jnp.abs(jnp.diagonal(exb)))
     scale = jnp.mean(jnp.abs(pas_coef), axis=2) + exb_diag_mean  # (S, X)
     scale = jnp.where(scale > 0.0, scale, 1.0)
@@ -460,8 +460,8 @@ def _truncated_blocks(
 ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """Analytic ``(L_k, D_k, U_k)`` as a pure function of ``(params, k)``.
 
-    ``params`` carries every differentiable array entering the blocks —
-    ``(stream, mirror, pas_row, x_val, gamma, exb, b0, c0, cl, cu)`` — so the
+    ``params`` carries every differentiable array entering the blocks
+    (``(stream, mirror, pas_row, x_val, gamma, exb, b0, c0, cl, cu)``) so the
     same function serves both the legacy closure form (via
     :func:`_truncated_block_fn`) and solvax's structure-preserving
     ``params``/``adjoint_window`` custom VJP, which requires the
@@ -508,7 +508,7 @@ def _truncated_block_fn(
     *,
     shift_border: bool,
 ) -> Callable[[jnp.ndarray], tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]]:
-    """Analytic ``(L_k, D_k, U_k)`` for one (species, x) subsystem — as legendre_blocks.
+    """Analytic ``(L_k, D_k, U_k)`` for one (species, x) subsystem - as legendre_blocks.
 
     With ``shift_border`` the rank-one border ``gamma * outer(b0, c0)`` is added
     to the ``l=0`` diagonal block (the exact ``A~ = A + gamma B C`` absorption);
@@ -531,8 +531,8 @@ def _dense_collision_diagonal(mat: jnp.ndarray) -> jnp.ndarray:
     (``op.sugama.mat``, ``collisionOperator=3``) operators.  Keeping only
     ``mat[s, s, l, x, x]`` is the Fortran ``preconditioner_species=1`` +
     ``preconditioner_x=1`` simplification: it drops the cross-species and
-    off-x-diagonal coupling — for the improved Sugama operator this discards the
-    field-particle (momentum/energy-restoring) back-reaction entirely — leaving
+    off-x-diagonal coupling - for the improved Sugama operator this discards the
+    field-particle (momentum/energy-restoring) back-reaction entirely - leaving
     a PAS-like coefficient (diagonal in everything but L).  The dropped terms
     only degrade the *preconditioner*; the full operator GCROT solves keeps
     them, so the recycled Krylov iteration corrects the approximation.
@@ -577,7 +577,7 @@ def _materialize_borders(op: KineticOperator) -> tuple[jnp.ndarray, jnp.ndarray]
     """Exact border columns ``B`` (f_size, extra) and rows ``C`` (extra, f_size).
 
     Probed from the operator itself (``extra_size`` matvecs + ``extra_size``
-    transposed matvecs — cheap: the border is tiny).
+    transposed matvecs - cheap: the border is tiny).
     """
     n, fs, ex = op.total_size, op.f_size, op.extra_size
     basis = jnp.zeros((n, ex), dtype=jnp.float64)
@@ -1380,7 +1380,7 @@ def build_coarse_preconditioner(
     Mirrors the Fortran ``preconditionerOptions`` defaults: collisions become
     self-species and x-diagonal (the dense (species, x)-coupled Fokker-Planck
     ``op.fp`` and improved-Sugama ``op.sugama`` operators reduce to their
-    PAS-like L-diagonal — for Sugama this drops the field-particle
+    PAS-like L-diagonal - for Sugama this drops the field-particle
     momentum/energy-restoring coupling, kept only in the full operator GCROT
     solves), the Er L±2 xDot/xiDot terms and the tangential magnetic-drift
     L±2 terms are dropped (Fortran's ``preconditioner_xi=1``, unconditional here);
@@ -1417,7 +1417,7 @@ def build_coarse_preconditioner(
     the coarse chain is singular without all three pins and a route that reproduced
     only two would return ``nan`` rather than a worse preconditioner.
 
-    ``retain_speed_triangle`` additionally keeps the collision operator's
+    ``retain_speed_triangle`` also keeps the collision operator's
     strictly upper speed coupling, Fortran ``preconditioner_x = 2``.  The bands
     and their factorization are unchanged; the apply becomes a back-substitution
     over ``x``, ``y_x = D_x^-1 (r_x - sum_{x' > x} U_{x,x'} y_{x'})``, reusing
@@ -1430,7 +1430,7 @@ def build_coarse_preconditioner(
     GCROT workspace when built for a solve.
 
     Returns:
-        ``(precond, precond_t)`` — approximate inverses of ``K`` and ``K^T`` on flat
+        ``(precond, precond_t)`` - approximate inverses of ``K`` and ``K^T`` on flat
         ``(total_size,)`` vectors.  The dense and Schur-LU routes share one
         factorization between the forward and transposed applications; the one-shot
         route shares the pins and the row generator instead.

@@ -1,4 +1,4 @@
-"""Batched multi-surface / multi-``E_r`` kinetic solves (``jax.vmap`` productized).
+"""Batched kinetic solves over surfaces or ``E_r`` values.
 
 Single ``dkx`` solves are CPU/GPU parity on the direct routes; the GPU win
 comes from **batching** many solves that share a discretization but differ in
@@ -6,12 +6,11 @@ their physics leaves.  Because :class:`dkx.drift_kinetic.KineticOperator`
 is a registered, jit-safe pytree, ``jax.vmap`` maps cleanly over its varying
 leaves, and the implicit-differentiation solve composes with the batch axis.
 
-This module turns that into a first-class API around the two canonical batch
-axes:
+The API supports two batch axes:
 
-* an **``E_r`` scan** — a vector of radial-electric-field values on one geometry
+* an **``E_r`` scan** - a vector of radial-electric-field values on one geometry
   (:func:`batched_er_scan`); only the two ExB/Er drive scalars vary; and
-* a **surface scan** — a batch of geometries sharing grids/layout
+* a **surface scan** - a batch of geometries sharing grids/layout
   (:func:`batched_surface_scan`); the geometry, species, collision and drive
   leaves vary while the discretization leaves stay shared.
 
@@ -37,7 +36,7 @@ Design constraints honoured here:
 * differentiable end to end (``jax.grad`` of a scalar over the batch flows
   through the implicit solve) and jit-safe (``jax.jit(batched_solve)`` compiles);
 * automatic memory budgeting with only a simple optional ``max_batch`` /
-  ``memory_budget_gb`` override — no advanced user knobs, no env-var switches.
+  ``memory_budget_gb`` override - no advanced user knobs, no env-var switches.
 """
 
 from __future__ import annotations
@@ -148,7 +147,7 @@ class BatchedSolveResult:
             to ``block_tridiagonal``, ``block_tridiagonal_truncated``, or
             ``gmres`` rather than presenting the request as the route.
         radial_current: ``J_r = sum_a Z_a Gamma_a`` per element, shape
-            ``(batch,)`` — populated by :func:`batched_er_scan`, ``None``
+            ``(batch,)`` - populated by :func:`batched_er_scan`, ``None``
             otherwise.
         residual_norms: independently recomputed ``||A x - b||`` for the
             returned state. A truncated, zero-padded moment-only state generally
@@ -213,8 +212,8 @@ def solve_footprint_bytes(
     Follows the auto-router's own decision via
     :func:`dkx.solve.auto_solve_peak_memory_bytes`: a solve that routes to the
     truncated block-Thomas kernel (ramped ``Nxi_for_x`` or a full-band peak
-    above the structured direct budget) is charged its truncated working set —
-    ``O(keep * m^2)`` per subsystem plus the compact coefficient buffers — not
+    above the structured direct budget) is charged its truncated working set
+    (``O(keep * m^2)`` per subsystem plus the compact coefficient buffers) not
     the full-band factorization peak, which that route never allocates and
     which overstates a production-shaped solve by ~46x (silently serializing
     batched scans through ``chunk=1``).  Full-band and recycled Krylov routes
@@ -345,10 +344,9 @@ def _resolve_devices(
     device of the default backend when more than one is visible, or the first
     ``N`` of them when ``DKX_DEVICES=N`` (the ``--devices`` flag) is set: ``1``
     keeps a shared machine's batch on one GPU.  An explicit
-    non-empty sequence must contain distinct devices. Fewer than two
-    devices — or a batch smaller than the device count, which would leave
-    devices idle — returns ``None`` so the caller degrades to the
-    single-device path unchanged.
+    non-empty sequence must contain distinct devices. Return ``None`` for a single-device solve
+    if fewer than two devices are available or the batch has fewer points
+    than devices.
     """
     if devices is None:
         return None
@@ -408,9 +406,9 @@ def batched_solve(
     and chunked using an estimated memory budget. Reverse-mode residual storage
     across chunks must be measured separately.
 
-    Only ``op``'s varying leaves are mapped; every other leaf — crucially the
-    discretization grids — is closed over and stays concrete, which keeps the
-    host-side solver auto-route and the footprint estimate well defined.
+    The map takes the varying leaves of ``op``. The remaining leaves, including
+    the discretization grids, stay concrete for host-side solver selection
+    and memory estimation.
 
     With two or more resolved devices, JAX's ``shard_map`` distributes
     contiguous batch slices on a JAX mesh, including under ``jit`` and ``grad``.
@@ -428,7 +426,7 @@ def batched_solve(
             :class:`~dkx.drift_kinetic.KineticOperator` leaves (no
             discretization leaf; see :data:`_DISCRETIZATION_FIELDS`).
         solve_method: forwarded to :func:`dkx.solve.solve` (``"auto"``
-            routes host-side on the shared ``op`` — well defined because the
+            routes host-side on the shared ``op`` - well defined because the
             discretization is concrete).
         tol: relative residual tolerance forwarded to the solve.
         differentiable: use the implicit-differentiation solve so ``jax.grad``
@@ -592,14 +590,14 @@ def batched_er_scan(
 
     Each ``E_r`` sets both ExB/Er drive scalars to ``dphi_per_er * E_r`` (the
     ``ambipolarSolver.F90`` ``updateEr`` relation, exactly
-    :func:`dkx.er.operator_at_er`); every other leaf — geometry, species,
-    collisions, grids — is shared, so the scan is one vmapped solve over the
+    :func:`dkx.er.operator_at_er`); geometry, species, collisions, and
+    grids are shared. The scan is one vmapped solve over the
     single varying drive.  The result's ``radial_current`` is
     ``J_r = sum_a Z_a Gamma_a`` per ``E_r``.
 
     Args:
         problem: a prepared :class:`dkx.er.ErProblem`
-            (:func:`dkx.er.prepare`) — carries the base operator with the
+            (:func:`dkx.er.prepare`) - carries the base operator with the
             ExB/Er term flags active, the ``dphi_per_er`` conversion, and ``z_s``.
         er_values: the ``E_r`` scan values, shape ``(batch,)``.
         solve_method, tol: forwarded to the solve (default to the problem's).
@@ -656,9 +654,8 @@ def _stack_varying_leaves(operators: Sequence[KineticOperator]) -> dict[str, Any
 
     Discretization leaves stay shared (kept from the template and validated
     equal by :func:`_check_shared_discretization`); ``None`` leaves are shared
-    structurally.  Every other leaf — geometry, species, drive scalars, and the
-    collision sub-pytrees — is stacked with a leading batch axis, tree-aware so
-    the ``pas``/``fp`` operator pytrees stack leaf by leaf.
+    structurally.  Geometry, species, drive scalars, and collision sub-pytrees
+    gain a leading batch axis. We stack the ``pas``/``fp`` pytrees leaf by leaf.
     """
     template = operators[0]
     batch_leaves: dict[str, Any] = {}

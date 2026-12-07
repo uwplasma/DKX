@@ -764,7 +764,7 @@ def _cmd_ambipolar(args: argparse.Namespace) -> int:
 def _apply_cores_setting(cores: int | None) -> None:
     """Record the requested solver thread count in the process environment.
 
-    ``cores > 0`` pins the XLA host threadpool (``NPROC`` — the variable XLA
+    ``cores > 0`` pins the XLA host threadpool (``NPROC`` - the variable XLA
     actually reads when its CPU backend initializes), and the host BLAS pools
     default to one thread (:func:`dkx.runtime._default_single_thread_blas`
     explains why); ``cores ==

@@ -9,9 +9,9 @@ moments (:mod:`dkx.moments`), emit the Fortran-parity stdout blocks
 (:mod:`dkx.writer`).  No legacy ``problems``/``operators``/``outputs``
 modules are imported.
 
-- :func:`run_transport_matrix` — RHSMode=2/3, the whichRHS transport-matrix
+- :func:`run_transport_matrix` - RHSMode=2/3, the whichRHS transport-matrix
   loop (structured direct for the PAS/DKES family).
-- :func:`run_profile` — RHSMode=1, the single-RHS profile-gradient solve with
+- :func:`run_profile` - RHSMode=1, the single-RHS profile-gradient solve with
   the full per-species diagnostic table (structured direct for PAS, recycled
   Krylov for Fokker-Planck).  The validateInput.F90 RHSMode=3 monoenergetic
   forcing adapter is *not* applied here.
@@ -174,10 +174,9 @@ def _resolve_run_input(source: str | Path | SfincsInput) -> tuple[SfincsInput, P
     """Normalize a run input to ``(validated input, source path or None, display name)``.
 
     A path is loaded exactly as before (``load_sfincs_input``).  An in-memory
-    :class:`SfincsInput` runs without touching disk: when it carries no
-    parsed ``raw`` deck — or its typed sections have been ``replace``d away
-    from the deck ``raw`` was parsed from — a raw namelist is synthesized
-    from :meth:`SfincsInput.to_namelist` (so the operator builder and the
+    :class:`SfincsInput` runs without touching disk. If it has no parsed
+    ``raw`` deck or its typed sections differ from that deck, DKX rebuilds
+    the namelist with :meth:`SfincsInput.to_namelist` (so the operator builder and the
     output writers see exactly the typed values, and the ``input.namelist``
     provenance dataset stores the serialized text).
     """
@@ -507,8 +506,8 @@ def profile_moments_from_operator(
     on the operator's own containers; every output is a jax array traced from
     ``op``'s species/geometry fields and ``state_vector``, so ``jax.grad`` of
     any entry (for example ``FSABjHat``) flows through both the moment
-    integrals and — when the state comes from a ``differentiable=True``
-    :func:`dkx.solve.solve` — the implicit solve.
+    integrals. With ``differentiable=True`` in :func:`dkx.solve.solve`, it
+    also flows through the implicit solve.
 
     Args:
         op: the canonical operator (defines layout, grids, geometry, species).

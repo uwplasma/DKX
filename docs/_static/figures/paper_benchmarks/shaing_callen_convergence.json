@@ -210,7 +210,7 @@
   "e_star": 0.0,
   "kept_lowest_point": true,
   "gate_rel_dev": 0.02,
-  "note": "Split per dimension group (pitch grid at 1.33x, angular grid at ~1.14x, each against the production point): a joint 1.3x re-solve would need a 30 GB band factorization on this machine.  Angular convergence is additionally supported by the nuPrime = 1e-3 check (29x55 vs 31x59x144: 5e-5 relative).",
+  "note": "Each refinement uses the production grid as its reference. The pitch grid grows by 1.33x and the angular grid by about 1.14x in separate runs. A joint 1.3x refinement would need a 30 GB band factorization. At nuPrime = 1e-3, the 29x55 and 31x59x144 grids differ by 5e-5 relative.",
   "nxi_1p29x": {
    "resolution": [
     29,

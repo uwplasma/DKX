@@ -2,10 +2,10 @@
 
 Fortran counterparts (``../sfincs/fortran/version3``):
 
-- ``readInput.F90``   — namelist group membership and species-array handling.
-- ``globalVariables.F90`` (``gV`` in comments below) — the default value of
+- ``readInput.F90``   - namelist group membership and species-array handling.
+- ``globalVariables.F90`` (``gV`` in comments below) - the default value of
   every input parameter; each typed field cites the line declaring it.
-- ``validateInput.F90``  — option-range checks and the RHSMode=3
+- ``validateInput.F90``  - option-range checks and the RHSMode=3
   (monoenergetic transport matrix) hard overrides.
 
 The low-level parser is the proven hand-rolled one from
@@ -212,7 +212,7 @@ def _convert(value: Any, default: Any) -> Any:
 
 @dataclass(frozen=True)
 class GeneralParams:
-    """&general — readInput.F90:23."""
+    """&general - readInput.F90:23."""
 
     rhs_mode: int = _f(1, "RHSMode")  # gV:33 (1 solve, 2/3 transport matrix, 4/5 adjoint)
     save_matlab_output: bool = _f(False, "saveMatlabOutput")  # gV:27
@@ -230,7 +230,7 @@ class GeneralParams:
 
 @dataclass(frozen=True)
 class GeometryParams:
-    """&geometryParameters — readInput.F90:31."""
+    """&geometryParameters - readInput.F90:31."""
 
     geometry_scheme: int = _f(1, "geometryScheme")  # gV:53
     g_hat: float = _f(3.7481, "GHat")  # gV:54
@@ -262,7 +262,7 @@ class GeometryParams:
 
 @dataclass(frozen=True)
 class SpeciesParams:
-    """&speciesParameters — readInput.F90:40.
+    """&speciesParameters - readInput.F90:40.
 
     The Fortran arrays default to a ``speciesNotInitialized`` sentinel
     (readInput.F90:103-114); the number of species is the count of
@@ -297,7 +297,7 @@ class SpeciesParams:
 
 @dataclass(frozen=True)
 class PhysicsParams:
-    """&physicsParameters — readInput.F90:57."""
+    """&physicsParameters - readInput.F90:57."""
 
     delta: float = _f(4.5694e-3, "Delta")  # rho* at reference parameters, gV:133
     alpha: float = _f(1.0, "alpha")  # e Phi / T at reference parameters, gV:134
@@ -328,7 +328,7 @@ class PhysicsParams:
 
 @dataclass(frozen=True)
 class ResolutionParams:
-    """&resolutionParameters — readInput.F90:73."""
+    """&resolutionParameters - readInput.F90:73."""
 
     force_odd_ntheta_and_nzeta: bool = _f(True, "forceOddNthetaAndNzeta")  # gV:195
     n_theta: int = _f(15, "Ntheta")  # gV:186
@@ -343,7 +343,7 @@ class ResolutionParams:
 
 @dataclass(frozen=True)
 class OtherNumericalParams:
-    """&otherNumericalParameters — readInput.F90:83."""
+    """&otherNumericalParameters - readInput.F90:83."""
 
     use_iterative_linear_solver: bool = _f(True, "useIterativeLinearSolver")  # gV:201
     theta_derivative_scheme: int = _f(2, "thetaDerivativeScheme")  # gV:171 (0 spectral, 1/2 FD)
@@ -364,7 +364,7 @@ class OtherNumericalParams:
 
 @dataclass(frozen=True)
 class PreconditionerOptions:
-    """&preconditionerOptions — readInput.F90:90. Defaults gV:208-212."""
+    """&preconditionerOptions - readInput.F90:90. Defaults gV:208-212."""
 
     preconditioner_x: int = _f(1, "preconditioner_x")
     preconditioner_x_min_l: int = _f(0, "preconditioner_x_min_L")
@@ -501,7 +501,7 @@ class SfincsInput:
     """Typed SFINCS input, grouped by namelist section.
 
     ``export_f`` and anything not (yet) typed remain reachable through
-    ``raw`` (the full parsed namelist) — the ``.raw`` fallback contract.
+    ``raw`` (the full parsed namelist) - the ``.raw`` fallback contract.
 
     Build one from a file with :func:`load_sfincs_input`, or programmatically
     with :meth:`from_params` using the flat Fortran parameter names

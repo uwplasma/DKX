@@ -1,5 +1,5 @@
 {
-  "claim_boundary": "This is a VMEC equilibrium diagnostic generated from vmex QA_optimization.py outputs. The current profile is VMEC jdotb/sqrt(bdotb), not a completed high-fidelity dkx kinetic bootstrap-current claim.",
+  "claim_boundary": "The VMEC equilibrium diagnostic uses output from QA_optimization.py. It reports VMEC jdotb/sqrt(bdotb).",
   "comparison": {
     "current_reduction_fraction": null,
     "reason": "No --comparison-result-dir was supplied.",
@@ -17,7 +17,7 @@
       "python examples/optimization/qa_nfp2_bootstrap_current_comparison.py --vmex-root /path/to/vmex"
     ],
     "required_gates": [
-      "preserve finite target iota and target aspect in the VMEC wout, not just in optimizer history",
+      "verify finite target iota and target aspect in the VMEC wout",
       "if a current-aware VMEC candidate is supplied, require smaller VMEC jdotb/sqrt(bdotb) RMS without failing iota/aspect gates",
       "run completed dkx scan-er calculations on accepted equilibria",
       "check radial and velocity-space convergence of FSABjHatOverRootFSAB2",

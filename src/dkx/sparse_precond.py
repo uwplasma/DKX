@@ -340,7 +340,7 @@ def assemble_simplified(
 def build_sparse_f_inverse(
     op: KineticOperator, *, drop_l_coupling: bool = False, retain_speed_triangle: bool = False
 ) -> tuple[Callable, Callable, SparseSimplified]:
-    """``(a_inv, a_inv_t, assembled)`` — host sparse-LU inverse of the f-block.
+    """``(a_inv, a_inv_t, assembled)`` - host sparse-LU inverse of the f-block.
 
     Each subsystem is factored once with SuperLU and applied through
     ``jax.pure_callback``; the rank-one ``l = 0`` pin is applied exactly by
@@ -349,7 +349,7 @@ def build_sparse_f_inverse(
     ``(A + u v^T)^{-1} r = A^{-1} r - A^{-1} u (v^T A^{-1} r) / (1 + v^T A^{-1} u)``,
 
     which needs one extra triangular solve per subsystem, done once at build
-    time for ``A^{-1} u``. ``retain_speed_triangle=True`` additionally retains
+    time for ``A^{-1} u``. ``retain_speed_triangle=True`` also retains
     the self-species collision operator's strict upper speed triangle. The
     existing factors then solve each speed once by back-substitution; the
     transposed inverse traverses the speeds in the opposite order.
@@ -453,9 +453,9 @@ def build_sparse_preconditioner(
     """Drop-in sparse replacement for :func:`dkx.coarse_precond.build_coarse_preconditioner`.
 
     Same simplified operator, same regularization, same exact elimination of the
-    bordered constraint / ``Phi1`` rows — only the inner f-block inverse changes
+    bordered constraint / ``Phi1`` rows - only the inner f-block inverse changes
     from a dense block-Thomas factorization to a host sparse LU. The opt-in
-    ``retain_speed_triangle`` additionally keeps upper speed coupling, matching
+    ``retain_speed_triangle`` also keeps upper speed coupling. This matches
     the dense ``coarse_triangle`` map without allocating its angular bands.
 
     Requires a host CPU device: the sparse LU runs on the host through

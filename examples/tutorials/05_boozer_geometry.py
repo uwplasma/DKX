@@ -33,7 +33,9 @@ OUT = Path(__file__).resolve().parents[1] / "output" / Path(__file__).stem
 # 3. Run
 case = dkx.Case.from_file(CASE_FILE)
 case = replace(case, resolution=replace(case.resolution, **RESOLUTION))
-result = dkx.run(case)
+print("DKX Boozer geometry: preparing the first solve (includes compilation)")
+result = dkx.run(case, emit=print)
+print("DKX Boozer geometry: solve complete")
 
 # 4. Plot, save and print
 OUT.mkdir(parents=True, exist_ok=True)

@@ -454,7 +454,7 @@ def run_representative(
         plasma=plasma, plasma_source=plasma_source,
         resolutions={"monoenergetic": mono_resolution,
                      "profiles": profile_resolution},
-        title=f"DKX representative run — {equilibrium.name}",
+        title=f"DKX representative run - {equilibrium.name}",
     )  # fmt: skip
     # Always leave the numbers behind, not only the picture: a figure cannot be
     # re-plotted, re-scaled or checked against another code.

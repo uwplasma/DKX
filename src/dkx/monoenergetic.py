@@ -315,7 +315,7 @@ def monoenergetic_dstar_from_transport_matrix(
     physical ``L^B`` -> monoenergetic ``D_ij`` (single-node de-convolution)
     -> normalized ``D*``.  Pure ``jnp``; safe under ``jit``/``grad``.
 
-    Orientation robustness: the conversion and the reference values use the
+    The conversion and the reference values use the
     unsigned orientation factors ``|GHat|``, ``|GHat + iota IHat|``,
     ``|iota|``, ``|B0OverBBar|`` (Beidler's ``R0``, ``eps_t`` and the
     plateau/banana/collisional references are positive lengths and rates by
@@ -479,10 +479,9 @@ def monoenergetic_database_from_operator(
     collisionality and ExB coefficients are replaced per point
     (:func:`_operator_at`).  With ``differentiable=True`` and an operator
     whose geometry fields are traced JAX values (e.g. via
-    ``FluxSurfaceGeometry.from_fourier`` + ``dataclasses.replace``), the
-    returned coefficient arrays are traced end to end, enabling
-    ``jax.grad`` of any database entry (or of an
-    :func:`energy_convolution` output) with respect to geometry inputs.
+    ``FluxSurfaceGeometry.from_fourier`` and ``dataclasses.replace``),
+    ``jax.grad`` differentiates any database entry or :func:`energy_convolution`
+    output with respect to geometry inputs.
 
     Args:
         op: RHSMode=3 operator built from the deck (PAS collisions).
@@ -658,12 +657,11 @@ def monoenergetic_database(
 ) -> MonoenergeticDatabase:
     """Build a monoenergetic database from a SFINCS input namelist.
 
-    The deck provides the geometry, resolution, and numerics; it does not
-    need ``RHSMode = 3`` itself — the v3 monoenergetic forcing (``Nx = 1``,
-    pitch-angle scattering, DKES ExB drift, no ``xDot``/Er-``xiDot`` terms)
-    is applied automatically, exactly as ``validateInput.F90`` does for
-    RHSMode=3 decks.  Each grid point then re-solves the same discretization
-    with the (nuPrime, EStar) coefficient overwrites only.
+    The deck provides the geometry, resolution, and numerical settings.
+    DKX applies the same monoenergetic settings as ``validateInput.F90`` for
+    RHSMode=3 decks (``Nx = 1``, pitch-angle scattering, DKES ExB drift, no
+    ``xDot`` or Er-``xiDot`` terms). Each grid point uses the same discretization
+    with coefficients set by (nuPrime, EStar).
 
     Args:
         input_namelist: path to the input namelist.
@@ -877,7 +875,7 @@ def energy_convolution(
     iota_signed = jnp.asarray(db.iota, dtype=jnp.float64)
     b0_signed = jnp.asarray(db.b0_over_bbar, dtype=jnp.float64)
     fsab2 = jnp.asarray(db.fsab_hat2, dtype=jnp.float64)
-    # Orientation-robust factors, matching the D* conversion (see
+    # These orientation factors match the D* conversion (see
     # monoenergetic_dstar_from_transport_matrix): references are positive.
     g_hat = jnp.abs(g_hat_signed)
     iota = jnp.abs(iota_signed)

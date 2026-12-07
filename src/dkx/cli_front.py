@@ -29,7 +29,7 @@ def _maybe_handle_plot(argv: list[str]) -> int | None:
             print("dkx --plot needs a path: an output file, or an equilibrium.")
             return 2
     else:
-        # Find a positional .nc/.h5 anywhere in argv, not just as a lone token:
+        # Find a positional .nc/.h5 anywhere in argv:
         # `dkx wout.nc --out fig.png` must work, and requiring len(argv)==1 sent
         # it to write-output, which reads the netCDF as a namelist and dies on
         # a UnicodeDecodeError.  Values belonging to option flags are skipped.
@@ -90,7 +90,7 @@ def _maybe_handle_plot(argv: list[str]) -> int | None:
         except ValueError as exc:
             print(f"dkx: {exc}", file=sys.stderr)
             return 2
-        print(f" dkx {path.name} — representative run{label}")
+        print(f" dkx {path.name} - representative run{label}")
         print(f" wrote {run_representative(path, out_path=out, full='--full' in argv, quick=quick)}")
     return 0
 

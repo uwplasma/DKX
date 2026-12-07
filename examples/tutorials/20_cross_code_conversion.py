@@ -88,7 +88,9 @@ for case in json.loads(ARTIFACT.read_text())["cases"]:
                      case["dkx"]["beidler"][key.replace("*", "_star")], raw[key[:-1]], value))
 
 # SFINCS: solve the committed RHSMode 3 deck, read the recorded Fortran v3 output.
-run = dkx.run_transport_matrix(DECK, emit=None)
+print("DKX SFINCS transport matrix: preparing the first solve (includes compilation)")
+run = dkx.run_transport_matrix(DECK, emit=print)
+print("DKX SFINCS transport matrix: solve complete")
 with h5py.File(io.BytesIO(lzma.decompress(ORACLE.read_bytes()))) as f:
     sfincs = np.asarray(f["transportMatrix"][()]).T  # Fortran order -> row = radial, parallel
     c = {k: float(f[k][()]) for k in ("GHat", "IHat", "iota", "B0OverBBar", "Delta", "alpha", "FSABHat2", "psiHat", "nuPrime")}

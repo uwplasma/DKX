@@ -8,18 +8,18 @@ collision wiring, constraint/source bordering, and the RHS drives).  It becomes
 
 Fortran correspondence (paths relative to ``sfincs/fortran/version3``):
 
-- ``populateMatrix.F90`` — every operator term applied by :meth:`KineticOperator.apply`:
+- ``populateMatrix.F90`` - every operator term applied by :meth:`KineticOperator.apply`:
   streaming (``ddtheta``/``ddzeta`` blocks coupling L±1), the mirror term (L±1),
   the ExB drift d/dtheta and d/dzeta terms, the non-standard d/dxi term
   associated with E_r (L, L±2), the collisionless d/dx term associated with E_r
   (L, L±2, dense in x), pitch-angle-scattering and Fokker–Planck collisions
   (diagonal in L), and the source/constraint rows and columns
   (``constraintScheme`` 1 and 2).
-- ``evaluateResidual.F90`` — the inhomogeneous drives produced by
+- ``evaluateResidual.F90`` - the inhomogeneous drives produced by
   :meth:`KineticOperator.rhs` (the ``dot(psi) dfM/dpsi`` gradient drive on
   L=0/L=2 and the inductive ``EParallelHat`` drive on L=1).
-- ``indices.F90`` — the state-vector layout (see below).
-- ``sfincs_main.F90`` lines 151-154 — the RHSMode=3 (monoenergetic)
+- ``indices.F90`` - the state-vector layout (see below).
+- ``sfincs_main.F90`` lines 151-154 - the RHSMode=3 (monoenergetic)
   ``nuPrime``/``EStar`` overwrites of ``nu_n`` and ``dPhiHatdpsiHat``.
 
 State-vector layout (matches v3 ``indices.F90`` with ``BLOCK_F`` first)::
@@ -49,7 +49,7 @@ State-vector layout (matches v3 ``indices.F90`` with ``BLOCK_F`` first)::
   ``external_phi1_hat`` (see :meth:`KineticOperator._apply_external_phi1`).
 
 Coefficient provenance: everything is built from the committed consolidated
-modules — :mod:`dkx.phase_space` (grids, differentiation matrices, Legendre
+modules - :mod:`dkx.phase_space` (grids, differentiation matrices, Legendre
 couplings), :mod:`dkx.magnetic_geometry` (flux-surface geometry for
 geometrySchemes 1/2/3/4/5/11/12/13), :mod:`dkx.species` (charges, profiles,
 psiHat-gradients), and :mod:`dkx.constants` (normalizations and radial
@@ -58,9 +58,9 @@ conversions).  Collision matrices are built by the stable
 
 Three consumers, one source of truth (plan §2.2):
 
-1. :meth:`KineticOperator.apply` — matrix-free matvec for Krylov solvers,
+1. :meth:`KineticOperator.apply` - matrix-free matvec for Krylov solvers,
    bit-compatible with ``operators.profile_system.apply_v3_full_system_operator``.
-2. :meth:`KineticOperator.legendre_blocks` / :meth:`to_block_tridiagonal` — the
+2. :meth:`KineticOperator.legendre_blocks` / :meth:`to_block_tridiagonal` - the
    analytic (probing-free) block-tridiagonal-in-L representation used by the
    structured direct solver and preconditioners.  The terms know their own
    L-coupling: streaming/mirror couple L±1 with the
@@ -68,7 +68,7 @@ Three consumers, one source of truth (plan §2.2):
    :func:`~dkx.phase_space.legendre_coupling_upper` factors, ExB is diagonal
    in L, and pitch-angle scattering is diagonal in L (eigenvalues
    ``l(l+1)/2``).
-3. :meth:`KineticOperator.rhs` — the v3 drives, including the internal
+3. :meth:`KineticOperator.rhs` - the v3 drives, including the internal
    ``whichRHS`` gradient/E_parallel overwrites used by RHSMode 2 and 3
    transport-matrix loops.
 
@@ -471,7 +471,7 @@ class KineticOperator:
         the rectangular embedding of the operator is structurally singular:
         one exact zero singular value per truncated DOF.  Solvers must pin
         them (``A M + (I - M)`` with ``M = diag(mask)``) to recover the
-        nonsingular packed system — see :func:`dkx.solve.solve`.
+        nonsingular packed system - see :func:`dkx.solve.solve`.
 
         Returns:
             ``None`` when every speed node keeps the full Legendre resolution
@@ -1115,9 +1115,9 @@ Measured through the production recycled Krylov path.  On the tiny drift
         Laguerre-like polynomial terms carry the sources (the density/pressure
         constraint rows built in :meth:`apply` are identical across 1/3/4):
 
-        * scheme 1 — constant + quadratic;
-        * scheme 3 — constant + quartic;
-        * scheme 4 — quadratic + quartic.
+        * scheme 1 - constant + quadratic;
+        * scheme 3 - constant + quartic;
+        * scheme 4 - quadratic + quartic.
         """
         x2 = self.x * self.x
         x4 = x2 * x2
@@ -1194,7 +1194,7 @@ Measured through the production recycled Krylov path.  On the tiny drift
             # the kinetic equation).  ``apply`` is the linear operator consumed by
             # :func:`dkx.solve.solve`, so for Phi1 runs it is the
             # Jacobian-vector product of :meth:`residual_phi1` at
-            # ``phi1_lin_state`` (the current Newton iterate) — the exact
+            # ``phi1_lin_state`` (the current Newton iterate) - the exact
             # linearization that the parity oracle takes with ``jax.linearize``.
             base = self.phi1_lin_state
             if base is None:
@@ -1433,7 +1433,7 @@ Measured through the production recycled Krylov path.  On the tiny drift
         The radial-gradient / inductive drive is multiplied by
         ``exp(-Z*alpha*Phi1Hat/THat)`` (and carries the extra
         ``Phi1Hat*dTHat/dpsiHat`` piece) when Phi1 enters the kinetic equation;
-        quasineutralityOption 1 additionally drives the QN rows with the
+        quasineutralityOption 1 also drives the QN rows with the
         nonlinear Boltzmann response ``-sum_s Z_s n_s exp(...)``.  Depends on
         ``phi1_hat_base`` (the linearization point).
         """
@@ -1717,7 +1717,7 @@ Measured through the production recycled Krylov path.  On the tiny drift
         # serve as the Krylov coarse preconditioner, where approximating the
         # x=0 boundary rows (f=0 for L>0, the df/dx=0 regularity row for L=0)
         # by the plain DKE blocks is fine.  The exact structured direct routes
-        # additionally refuse point_at_x0 in dkx.solve.
+        # also refuse point_at_x0 in dkx.solve.
         if self.with_magnetic_drifts:
             raise NotImplementedError(
                 "legendre_blocks does not support tangential magnetic drifts: the "
@@ -1763,7 +1763,7 @@ Measured through the production recycled Krylov path.  On the tiny drift
     def legendre_blocks(self, ell: int) -> LegendreBlocks:
         """Dense (theta*zeta) blocks of Legendre row ``ell`` of the f-block.
 
-        Built analytically from the term coefficients — no operator probing:
+        Built analytically from the term coefficients - no operator probing:
         streaming/mirror provide ``lower``/``upper`` (L±1 with the phase_space
         coupling factors), ExB and pitch-angle scattering provide ``diag``.
         Supported for the DKES-trajectory PAS family (the structured direct

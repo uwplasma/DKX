@@ -724,9 +724,9 @@ def _rhsmode1_iteration_fields(
     per-iteration dataset, matching ``writeHDF5Output.F90``.
 
     ``moments_table`` optionally supplies the canonical h5-named moment table of
-    ``state_vector`` — :func:`dkx.run.profile_moments_from_operator`
+    ``state_vector`` - :func:`dkx.run.profile_moments_from_operator`
     with the NTV kernel applied, plus the ``classicalParticleFlux_psiHat`` /
-    ``classicalHeatFlux_psiHat`` entries — in which case the moment, NTV, and
+    ``classicalHeatFlux_psiHat`` entries - in which case the moment, NTV, and
     classical-flux integrals are not re-evaluated here.
     """
     import jax.numpy as jnp  # noqa: PLC0415
@@ -1484,7 +1484,7 @@ def write_geometry_output(
 
     Emits :func:`_base_fields` (sizes, grids, options, geometry, normalization,
     and the state-independent classical ``NoPhi1`` fluxes) with ``NIterations=0``
-    and no solution/iteration datasets — the same key set and values the legacy
+    and no solution/iteration datasets - the same key set and values the legacy
     ``--geometry-only`` output produces.
     """
     path = Path(path)

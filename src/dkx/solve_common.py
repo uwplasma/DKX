@@ -103,7 +103,7 @@ class SolveResidualRecord:
     Attributes:
         label: ``"forward"`` or ``"adjoint (transposed)"``.
         rhs_index: column of the right-hand side this solve belongs to.
-        residual_norm: the *true* residual norm — ``||A x - b||`` for the
+        residual_norm: the *true* residual norm - ``||A x - b||`` for the
             forward solve, ``||A^T y - g||`` for the adjoint one, recomputed
             from the operator itself rather than read off the Krylov method's
             internal (recursively updated) estimate.
@@ -385,7 +385,7 @@ def _pinned_matvecs(
     :meth:`KineticOperator.apply` (with leaked nonzero *columns* from the
     x-dense Fokker-Planck blocks), i.e. the embedded operator is structurally
     singular and its transpose is inconsistent for generic adjoint cotangents
-    — the root cause of the FP+constraintScheme=1 silently-wrong gradients.
+    - the root cause of the FP+constraintScheme=1 silently-wrong gradients.
 
     Pinning substitutes ``A_pinned = A M + (I - M)`` with ``M`` the
     active-DOF projector from :meth:`KineticOperator.active_dof_mask`:

@@ -52,14 +52,13 @@ class SolverOptions:
             ``linear_solve`` so ``jax.grad`` flows through (structured direct and
             recycled Krylov routes).
         use_preconditioner: recycled-Krylov coarse-operator preconditioner on/off.
-        preconditioner: which recycled-Krylov preconditioner to build —
+        preconditioner: recycled-Krylov preconditioner. Choose
             ``"coarse"`` (dense block-Thomas over ``L``), ``"sparse"``
             (:mod:`dkx.sparse_precond`,
             the same operator inverted exactly in a fill-reducing order), or
             ``"none"``.  ``None`` keeps whatever ``use_preconditioner``
-            selects, so existing callers are unaffected.  A preconditioner
-            cannot change the answer — only the iteration count, the wall
-            time, and whether the solve fits in memory at all.
+            selects. The choice changes iteration count, runtime, and memory
+            use while leaving the equation unchanged.
         device: JAX device for the solve (a platform string such as ``"cpu"``
             or ``"gpu"``, or a concrete ``jax.Device``); ``None`` keeps the
             operator's placement.

@@ -4,18 +4,18 @@ This module consolidates the flux-surface geometry package
 (``dkx/geometry/{__init__,boozer,vmec,vmec_wout}.py``) into one file,
 mirroring the geometry part of the Fortran v3 code base (``geometry.F90``):
 
-* ``initializeGeometry`` / ``computeBHat_Boozer`` — analytic Boozer models
+* ``initializeGeometry`` / ``computeBHat_Boozer`` - analytic Boozer models
   (geometryScheme 1 = three-helicity model, 2 = LHD standard, 3 = LHD
   inward-shifted, 4 = W7-X standard; harmonic tables from Beidler et al.,
   Nuclear Fusion 51, 076001 (2011), Table 1), Boozer ``.bc`` equilibrium files
   (geometryScheme 11/12), and namelist-supplied Boozer spectra
   (geometryScheme 13, the STELLOPT/optimization path).
-* ``computeBHat_VMEC`` — VMEC ``wout`` files (geometryScheme 5), including the
+* ``computeBHat_VMEC`` - VMEC ``wout`` files (geometryScheme 5), including the
   half/full-mesh radial interpolation and finite-difference conventions.
-* ``setBoozerCoordinates`` — the map from ``BHat`` and the Boozer flux
+* ``setBoozerCoordinates`` - the map from ``BHat`` and the Boozer flux
   functions ``GHat``, ``IHat``, ``iota`` to ``DHat`` and the co/contravariant
   field components.
-* ``computeBIntegrals`` — ``VPrimeHat`` and ``FSABHat2`` flux-surface averages.
+* ``computeBIntegrals`` - ``VPrimeHat`` and ``FSABHat2`` flux-surface averages.
 * the ``gpsiHatpsiHat`` metric reconstruction used by Sugama magnetic drifts.
 
 All quantities carry SFINCS normalizations (hats): lengths in ``RBar``, fields
@@ -1319,7 +1319,7 @@ def _gpsipsi_vmec(
 ) -> tuple[np.ndarray, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
     """``gpsiHatpsiHat`` for VMEC input, from the R/Z shape tables (v3 metric branch).
 
-    Returns ``(gpsipsi, (g_tt, g_tz, g_zz, g_pt, g_pz))`` — the metric components
+    Returns ``(gpsipsi, (g_tt, g_tz, g_zz, g_pt, g_pz))`` - the metric components
     are what geometry.F90 combines with the ``BHat`` derivatives to form the
     Sugama normal-curvature factor ``gradpsidotgradB_overgpsipsi``.
 

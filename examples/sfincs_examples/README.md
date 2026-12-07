@@ -32,23 +32,16 @@ For the support matrix, see:
 From the `dkx` repository root:
 
 ```bash
-python examples/sfincs_examples/run_dkx.py --write-output
+python examples/sfincs_examples/run_dkx.py
 ```
 
-To run a subset:
+Edit the settings at the top of the script. Set `PATTERN = "monoenergetic_geometryScheme11"`
+to select cases, or set `DRY_RUN = True` to list them without solving. Each run
+writes to a fresh directory under `OUT_ROOT`. Set `IN_PLACE = True` to write
+into the case directories.
 
-```bash
-python examples/sfincs_examples/run_dkx.py --write-output --pattern monoenergetic_geometryScheme11
-```
-
-To also run the compiled Fortran v3 executable for comparison (slow):
-
-```bash
-python examples/sfincs_examples/run_dkx.py \\
-  --write-output \\
-  --compare-fortran \\
-  --fortran-exe ../sfincs/fortran/version3/sfincs
-```
+Set `FORTRAN_EXE = Path("path/to/sfincs")` to run the compiled Fortran v3
+solver and compare its output with DKX.
 
 ## Upstream utils
 

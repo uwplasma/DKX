@@ -339,8 +339,8 @@ def plot_output_file(path: str | Path, out_path: str | Path | None = None) -> Pa
     # layout's whole top row would say "not present" three times.  Give that
     # space to what a single run does have instead.
     if not any(key in data for key in ("transportMatrix", "nuPrime")):
-        return plot_single_run(out, data, title=f"DKX panels — {path.name}")
-    return plot_representative(out, data=data, title=f"DKX panels — {path.name}")
+        return plot_single_run(out, data, title=f"DKX panels - {path.name}")
+    return plot_representative(out, data=data, title=f"DKX panels - {path.name}")
 
 
 def plot_single_run(out_path: str | Path, data: dict[str, Any],

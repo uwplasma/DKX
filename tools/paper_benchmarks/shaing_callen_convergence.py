@@ -12,7 +12,7 @@ C.D. Beidler et al., Nucl. Fusion 51, 076001 (2011); the monoenergetic
 formulation is that of S.P. Hirshman et al., Phys. Fluids 29, 2951 (1986).
 
 Configuration choice: the W7-X standard configuration at r/a = 0.5 (the
-suite's flagship surface).  Among the suite geometries it resolves the
+suite's benchmark surface).  Among the suite geometries it resolves the
 low-``nuPrime`` regime best within a laptop budget: its Boozer ``|B|``
 spectrum is compact enough that the angular grid converged for the merged
 ICNTS benchmark (29 x 55, 0.2% at ``nuPrime = 3e-3``) stays converged down
@@ -150,7 +150,7 @@ DROPPED_CONV_KEYS = ("nxi_1p33x@nu=0.0001", "angles_1p14x@nu=0.0001")
 # need a 30 GB band factorization or a >10 min Krylov solve): the pitch
 # grid -- the dimension the collisional boundary layer narrows in -- at
 # ~1.3x, and the angular grid at ~1.14x, each against the production
-# point.  Angular convergence is additionally supported by the nuPrime =
+# point.  The angular check also uses the nuPrime =
 # 1e-3 cross-check recorded above (29 x 55 vs 31 x 59 x 144: 5e-5
 # relative).  Both checks must agree to the gate below or the lowest
 # point is dropped (as the exploratory 1e-4 point was).
@@ -531,11 +531,10 @@ record = {
         "kept_lowest_point": bool(lowest_converged),
         "gate_rel_dev": CONV_KEEP_REL_DEV,
         "note": (
-            "Split per dimension group (pitch grid at 1.33x, angular grid "
-            "at ~1.14x, each against the production point): a joint 1.3x "
-            "re-solve would need a 30 GB band factorization on this "
-            "machine.  Angular convergence is additionally supported by "
-            "the nuPrime = 1e-3 check (29x55 vs 31x59x144: 5e-5 relative)."
+            "Each refinement uses the production grid as its reference. The pitch grid grows by 1.33x "
+            "and the angular grid by about 1.14x in separate runs. A joint 1.3x refinement would need "
+            "a 30 GB band factorization. At nuPrime = 1e-3, the 29x55 and 31x59x144 grids differ by "
+            "5e-5 relative."
         ),
         **conv,
     },  # fmt: skip

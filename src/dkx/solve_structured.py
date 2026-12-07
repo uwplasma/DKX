@@ -175,8 +175,7 @@ def build_tier1_solver(op: KineticOperator) -> Tier1Solver:
     This is the full-band structured direct route.
 
     Uses the analytic (probing-free) :meth:`KineticOperator.to_block_tridiagonal`
-    blocks — the replacement for the retired probing-based RHSMode=3 solver POC
-    — and absorbs the ``constraintScheme=2`` border with the exact rank-one
+    blocks and absorbs the ``constraintScheme=2`` border with the exact rank-one
     trick ``A~ = A + gamma B C`` documented in the module docstring.
 
     The assembly and the elimination run as one compiled program
@@ -628,7 +627,7 @@ def _solve_tier1(
         x2d = jnp.stack(cols, axis=1)
     else:
         x2d = _solve_refined(rhs2d, transpose=transpose)
-    x2d = jax.block_until_ready(x2d)  # real solve compute, not just dispatch
+    x2d = jax.block_until_ready(x2d)  # include device execution in the timing
     t2 = time.perf_counter()
     # The residual is a diagnostic, not part of the differentiated answer, so
     # it is measured on values alone. An eager ``jax.grad`` holds those
@@ -673,7 +672,7 @@ def _solve_tier1(
     )
 
 # =============================================================================
-# Structured direct (truncated) — block Thomas over the lowest K Legendre modes
+# Structured direct (truncated) - block Thomas over the lowest K Legendre modes
 # =============================================================================
 
 
@@ -786,9 +785,9 @@ def _truncated_sweeps(
     else:
         # Ramped Nxi_for_x: each (species, x) subsystem is closed, so it is
         # eliminated with its own static n_blocks = Nxi_for_x[ix] (the packed
-        # Fortran discretization).  Subsystems are grouped by equal n_blocks —
-        # all species at the speed nodes sharing one Nxi_for_x value — and
-        # batched within each group, preserving the exact per-subsystem block
+        # Fortran discretization).  Group subsystems with equal n_blocks.
+        # Each batch includes all species at speed nodes with that Nxi_for_x,
+        # so it preserves the per-subsystem block
         # count at any width.
         rhs_low_sx = rhs_low_b.reshape(n_s, n_x, keep, n_tz, n_rhs)
         r_c_sx = r_c_b.reshape(n_s, n_x, n_rhs)
@@ -801,7 +800,7 @@ def _truncated_sweeps(
             g = len(ixs)
             idx = np.asarray(ixs)
             if g == 1:
-                # Single-speed-node group (all ramp values distinct — the
+                # Single-speed-node group (all ramp values distinct - the
                 # production shape): slice views, no gather/repeat copies.
                 ix = ixs[0]
                 inputs = (
@@ -848,14 +847,14 @@ def _solve_tier1_truncated(
     never allocated.  The ``constraintScheme=2`` border is absorbed with the
     same exact rank-one trick as :func:`build_tier1_solver`.  The lowest
     ``keep`` blocks (and the source unknowns) are exact; blocks ``l >= keep``
-    are zero-padded — valid because the drive and all requested output moments
+    are zero-padded - valid because the drive and all requested output moments
     live on ``l < keep`` (see :func:`_rhs_confined_to_lowest_blocks`). With full
     recovery, ``keep`` grows with pitch resolution: per-chain memory then grows
     too, although global band arrays are still never materialized.
 
     Non-uniform ``Nxi_for_x`` (the production speed-dependent Legendre ramp)
     is exact too: each (species, x) subsystem is closed, so it is eliminated
-    with its own ``n_blocks = Nxi_for_x[ix]`` — precisely the packed Fortran
+    with its own ``n_blocks = Nxi_for_x[ix]`` - precisely the packed Fortran
     discretization (``indices.F90``), whose truncated DOFs the zero-padded
     tail already covers. Each chain retains ``min(keep, n_blocks)`` blocks, so
     a chain shorter than ``keep`` is solved in full.
@@ -864,12 +863,12 @@ def _solve_tier1_truncated(
     independent subsystems are eliminated concurrently (the
     ``jax.lax.map(..., batch_size=w)`` vmapped-chunk axis): width 1 is the
     fully serial minimum-memory sweep, width ``B`` eliminates every subsystem
-    at once, and ``"auto"`` resolves backend-aware — width 1 on CPU, the
+    at once, and ``"auto"`` resolves backend-aware - width 1 on CPU, the
     widest memory-budget-fitting width on accelerators
     (:func:`_resolve_subsystem_batch`).  On the ramped path subsystems are
     grouped by equal ``n_blocks`` (all species at the speed nodes sharing one
     ``Nxi_for_x`` value) and batched within each group, so every subsystem
-    keeps exactly its own static block count at any width — identical
+    keeps exactly its own static block count at any width - identical
     per-subsystem arithmetic to the serial sweep.
 
     This raw kernel is a pure-JAX composition of
@@ -889,7 +888,7 @@ def _solve_tier1_truncated(
     the right-hand-side gradient is an exactly *generated* truncated solve of
     the transposed operator, and the coefficient gradients are pulled back
     through the block assembly's own derivative on the leading ``keep + w``
-    Legendre blocks — reverse mode then runs at ``O((keep + w) * m^2)`` per
+    Legendre blocks - reverse mode then runs at ``O((keep + w) * m^2)`` per
     subsystem, independent of ``n_xi``, matching the forward sweep.  The
     window trades nothing on the right-hand-side gradient and has
     ``O(rho^{2w})`` coefficient-gradient error for the block-dominant

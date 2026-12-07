@@ -33,7 +33,7 @@ def _add_common_cli_args(parser: argparse.ArgumentParser) -> None:
             "Solver CPU threads (sets DKX_CORES; pins the XLA host threadpool "
             "via NPROC plus the OpenMP/OpenBLAS pools before JAX initializes). "
             "0 lets XLA size the threadpool itself; when omitted the threadpool "
-            "is clamped to min(8, cpu_count) — the measured optimum is 4-8 "
+            "is clamped to min(8, cpu_count) - the measured optimum is 4-8 "
             "threads, and a full-width pool on a many-core host is slower."
         ),
     )
@@ -374,7 +374,7 @@ def _add_compat_parsers(sub) -> None:
     p_cmp.add_argument("--rtol", default="1e-12")
     p_cmp.add_argument("--atol", default="1e-12")
     p_cmp.add_argument("--tolerances-json", default=None, help="Optional JSON file of per-key tolerances")
-    p_cmp.add_argument("--show-all", action="store_true", help="Print all keys (not just failures)")
+    p_cmp.add_argument("--show-all", action="store_true", help="Print every comparison result")
     p_cmp.set_defaults(func=_cli._cmd_compare_h5)
 
     p_pp = sub.add_parser(

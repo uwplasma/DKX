@@ -9,7 +9,7 @@ profile or against a number in a paper without the conversion below.
 Fortran correspondence (``sfincs/fortran/version3``) and the v3 technical
 documentation ("20150507-01 Technical documentation for version 3 of SFINCS"):
 
-- ``globalVariables.F90:133-135`` — the reference set is pinned, not free.
+- ``globalVariables.F90:133-135`` - the reference set is pinned, not free.
   ``Delta = mBar*vBar/(e*BBar*RBar) = 4.5694e-3`` and
   ``nu_n = nuBar*RBar/vBar = 8.330e-3`` hold simultaneously only for
   ``nBar = 1e20 m^-3``, ``TBar = 1 keV``, ``mBar = m_p``, ``BBar = 1 T``,
@@ -18,14 +18,14 @@ documentation ("20150507-01 Technical documentation for version 3 of SFINCS"):
   ``tests/test_units.py`` pins them against
   :data:`dkx.constants.DEFAULT_DELTA` and :data:`dkx.constants.DEFAULT_NU_N`,
   so the set cannot drift silently.
-- documentation eq. (98), ``f_s = (nBar/vBar**3) fHat_s`` — the single
+- documentation eq. (98), ``f_s = (nBar/vBar**3) fHat_s`` - the single
   normalization from which every factor below follows.
-- eq. (194)-(196) — ``FSABjHat`` and ``FSABjHatOverRootFSAB2`` carry
+- eq. (194)-(196) - ``FSABjHat`` and ``FSABjHatOverRootFSAB2`` carry
   ``e nBar vBar BBar`` and ``e nBar vBar``.
-- eq. (201) — ``particleFlux_*`` carries ``nBar vBar / RBar``.
-- eq. (220)-(221) — ``heatFlux_*`` carries ``nBar mBar vBar**3 / RBar``, which
+- eq. (201) - ``particleFlux_*`` carries ``nBar vBar / RBar``.
+- eq. (220)-(221) - ``heatFlux_*`` carries ``nBar mBar vBar**3 / RBar``, which
   is ``2 nBar TBar vBar / RBar`` because ``mBar vBar**2 = 2 TBar``.
-- eq. (175) and ``diagnostics.F90:703`` — a flux in the ``rHat`` coordinate is
+- eq. (175) and ``diagnostics.F90:703`` - a flux in the ``rHat`` coordinate is
   ``ddrHat2ddpsiHat`` times the ``psiHat`` one, and ``rHat = r/RBar``, so the
   ``RBar`` in the two factors above cancels: the SI radial flux densities are
   exactly :data:`PARTICLE_FLUX` and :data:`HEAT_FLUX` times the ``rHat`` value.

@@ -385,7 +385,7 @@ def plot(source, out="dkx_panels.png", *, style="panels", show=False):
             '    run = dkx.run(case, out_path="sfincsOutput.h5")\n'
             "    dkx.plot(run)\n"
             "Plotting cannot reuse the in-memory result because the panels read "
-            "the output file's full dataset, not just the moments."
+            "the full output dataset."
         )
     raise TypeError(
         "plot() takes the object dkx.run() returned, a path to an sfincsOutput "
@@ -596,7 +596,7 @@ def plot_ambipolar_search(*, result, output_path: Path) -> Path:
         ax.legend(fontsize="x-small", frameon=False, loc="best")
 
     axes[-1].set_xlabel(r"$E_r$  [kV m$^{-1}$]")
-    fig.suptitle(f"{getattr(result, 'case_name', 'dkx result')} — ambipolar search",
+    fig.suptitle(f"{getattr(result, 'case_name', 'dkx result')} - ambipolar search",
                  fontsize="medium")
     fig.tight_layout()
     output_path = Path(output_path)
@@ -686,7 +686,7 @@ def plot_scan_summary(*, result, output_path: Path) -> Path:
         declared[0] if len(declared) == 1 else axis_name[len("axis_"):]
     )
     title = getattr(result, "case_name", "dkx scan")
-    fig.suptitle(f"{title} — {int(ok.sum())} of {ok.size} cases", fontsize="medium")
+    fig.suptitle(f"{title} - {int(ok.sum())} of {ok.size} cases", fontsize="medium")
     fig.tight_layout()
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)

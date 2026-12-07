@@ -47,7 +47,7 @@ def _psi_chandra(
     sqrt_pi = jnp.asarray(sqrt_pi, dtype=jnp.float64)
     num = erf(x) - (2.0 / sqrt_pi) * x * jnp.exp(-(x * x))
     den = 2.0 * x * x
-    # Avoid NaNs at x=0 (not typically used with v3 default x grids, but keep robust).
+    # Avoid NaNs if the speed grid includes x=0.
     eps = jnp.asarray(series_threshold, dtype=jnp.float64)
     small = jnp.abs(x) < eps
     # Series after cancellation:
@@ -330,7 +330,7 @@ ROSENBLUTH_METHODS: tuple[str, ...] = ("gauss", "quadpack")
 def resolve_rosenbluth_method(method: str | None) -> str:
     """Normalize and validate a Rosenbluth-quadrature selector.
 
-    ``method`` is the explicit route — the ``rosenbluth_method=`` argument of
+    ``method`` is the explicit route - the ``rosenbluth_method=`` argument of
     the collision-operator builders, which the ``RosenbluthMethod`` key of
     ``&otherNumericalParameters`` feeds.  Only when it is ``None`` does the
     ``DKX_ROSENBLUTH_METHOD`` environment variable act as an override, and
@@ -539,7 +539,7 @@ def make_fokker_planck_v3_operator(
 
     Args:
         rosenbluth_method: how the Rosenbluth potential response matrices are
-            evaluated — one of :data:`ROSENBLUTH_METHODS`, resolved by
+            evaluated - one of :data:`ROSENBLUTH_METHODS`, resolved by
             :func:`resolve_rosenbluth_method`.  ``None`` uses the ``"gauss"``
             default unless ``DKX_ROSENBLUTH_METHOD`` overrides it.
             ``"gauss"`` assembles the matrices with traced Gauss-Legendre
