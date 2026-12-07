@@ -74,12 +74,14 @@ The ten early ambipolar pitch, speed and grid diagnostics are available in the
 [archived validation directory](https://github.com/uwplasma/DKX/tree/a651015a9379cd1d82a1b38f4b947e1d0bf24191/validation).
 The registry at that revision includes the replay commands, input paths and
 checksums. Historical paths in the physical-flux certificate's supersession
-record refer to those original artifacts. To audit one on the current checkout,
-extract it by its original path and pass the copy to the matching audit script:
+record refer to those original artifacts. Some studies verify checksums of earlier
+studies as well as their own inputs. Use an archived checkout to retain these
+dependencies when replaying an audit.
 
 ```bash
-git show a651015a9379cd1d82a1b38f4b947e1d0bf24191:validation/ambipolar_phase_space_ladder_v1.json > /tmp/ambipolar_phase_space_ladder_v1.json
-python tools/paper_benchmarks/audit_ambipolar_phase_space_ladder.py --artifact /tmp/ambipolar_phase_space_ladder_v1.json
+git worktree add --detach ../dkx-validation-archive a651015a9379cd1d82a1b38f4b947e1d0bf24191
+cd ../dkx-validation-archive
+python -m tools.release.registry --entry ambipolar_phase_space_ladder
 ```
 
 ## Adding evidence
