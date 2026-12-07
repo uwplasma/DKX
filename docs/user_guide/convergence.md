@@ -26,10 +26,15 @@ whether the state was complete ({doc}`outputs`).
 
 Choose `relative_tolerance` well below the relative accuracy you need from the
 observables. The default is $10^{-10}$; the examples use $10^{-8}$. A
-tolerance below what rounding allows (`0` included) asks for the rounding floor:
-the state is accepted at
+tolerance below what rounding allows can admit an eager full-state direct
+solve when the residual is within
 $\min(32\,\epsilon_{64}(\lVert A\rVert\lVert x\rVert+\lVert b\rVert),\,10^{-6}\lVert b\rVert)$
-and the run prints the relative residual it reached next to the tolerance.
+and solving $A\,\delta x=b-Ax$ gives a relative correction at most
+$\max(\mathrm{tol},32\,\epsilon_{64})$. The run reports the residual and the
+relative correction for each column admitted this way. Krylov, batched
+certification, partial recovery and differentiable solves use their residual
+target directly. Batched certification and differentiable guards check a zero
+target entrywise.
 
 Small moments need more. For the electron flow or the bootstrap current near
 $E_r = 0$ on a two-species deck, use $10^{-9}$ to $10^{-10}$ (`solverTolerance`

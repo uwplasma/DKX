@@ -297,50 +297,31 @@ def _residual_norms(
 def _backward_error_floor(a_norm, x_norm, b_norm):
     """Residual a returned state may keep beyond ``tol * ||b||``, per column.
 
-    Acceptance in DKX, in one place: a column is accepted when
-
-        ||r|| <= max(atol, tol ||b||, min(32 eps (||A|| ||x|| + ||b||), 1e-6 ||b||)),
-
-    with ``||A||`` from :func:`_operator_norm_estimate`. :func:`dkx.solve.solve`
-    (its ``converged`` flag through :func:`_converged_flag`, and the in-graph NaN
-    guard of differentiable routes through :func:`_admit`) and the drivers that
-    certify a deck's state (``run_profile``, ``run_transport_matrix``, E_r scans,
-    ``batched_solve``) apply this one rule. Every term scales with ``b``, so a
-    right-hand side scaled by ``c`` is judged as the original; ``b = 0`` admits
-    only ``||r|| <= atol``, and ``tol = 0`` asks for the rounding floor.
-
-    A backward-stable solve leaves ``||r|| ~ eps (||A|| ||x|| + ||b||)``, the
-    Rigal-Gaches normwise backward error (Higham, *Accuracy and Stability of
-    Numerical Algorithms*, 2nd ed., Thm 7.1), so a ``tol`` below rounding, or a
-    drive with ``||A|| ||x|| >> ||b||``, is unreachable: an electron-only drive
-    has ``||A|| ||x|| / ||b||`` of 2e8 to 4e9. The bound is no certificate of the
-    answer (forward error ``<= cond * eta``, Thm 7.2): the first sweep of the
-    truncated structured solve on a two-species PAS deck had backward error
-    5.7e-15, relative residual 1.5e-7 and retained blocks 4.8e-6 off. That sweep
-    is therefore judged on ``tol ||b||`` alone and always defect-corrected on a
-    miss; the floor admits only final states, and :func:`_converged_flag` says
-    so when it does.
+    A backward-stable solve leaves ``||r|| ~ eps (||A|| ||x|| + ||b||)``
+    (Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed.,
+    Thm 7.1). An ill-conditioned system can leave the same residual with
+    appreciable forward error. The floor is a candidate threshold for
+    direct solves that can also estimate the forward error by solving the
+    defect equation.
     """
     return jnp.minimum(
         _ADJOINT_FLOOR_SLACK * _EPS64 * (a_norm * x_norm + b_norm),
         _ADJOINT_FLOOR_MAX_RELATIVE * b_norm,
     )
 
-def _acceptance_limit(a_norm, x_norm, b_norm, tol, atol):
-    """Largest accepted ``||r||`` per column, the rule of :func:`_backward_error_floor`."""
-    return jnp.maximum(jnp.maximum(atol, tol * b_norm),
-                       _backward_error_floor(a_norm, x_norm, b_norm))
-
 def _converged_flag(
     res_norms: jnp.ndarray, rhs2d: jnp.ndarray, tol: float, atol: float,
     op: KineticOperator | None = None, x2d: jnp.ndarray | None = None,
     emit: Callable[[str], None] | None = print,
+    *,
+    correction: Callable[[], jnp.ndarray | np.ndarray] | None = None,
 ) -> bool:
-    """Host form of the acceptance rule; the rounding term needs ``op`` and ``x2d``.
+    """Check each column and estimate forward error before admitting the floor.
 
-    ``||A||`` costs two operator applies, so it is estimated only when a column
-    misses ``max(atol, tol ||b||)``. A state admitted by the rounding floor is
-    reported to ``emit``, relative residual next to ``tol``.
+    For a direct solve, ``correction`` solves ``A dx = b - A x``. In exact
+    arithmetic, ``dx`` is the error in the returned state. Evaluate the
+    correction only when a column misses its target and lies inside the
+    rounding floor.
     """
     res_norms, rhs2d, x2d, op = _stop_gradient_tree((res_norms, rhs2d, x2d, op))
     if _is_traced(res_norms, rhs2d):
@@ -352,22 +333,36 @@ def _converged_flag(
     res = np.asarray(res_norms)
     if not (np.all(np.isfinite(rhs_norms)) and np.all(np.isfinite(res)) and np.all(res >= 0.0)):
         return False
-    if np.all(res <= np.maximum(atol, tol * rhs_norms)):
+    misses = res > np.maximum(atol, tol * rhs_norms)
+    if not np.any(misses):
         return True
-    if op is None or x2d is None:
+    if correction is None or op is None or x2d is None:
         return False
     if _is_traced(x2d, *jax.tree_util.tree_leaves(op)):
         return True
     x_norms = np.linalg.norm(np.asarray(x2d, dtype=np.float64).reshape(rhs.shape), axis=0)
     a_norm = float(_operator_norm_estimate(_pinned_matvecs(op)[0], op.total_size))
-    limit = np.asarray(_acceptance_limit(a_norm, x_norms, rhs_norms, tol, atol))
-    ok = bool(np.all(np.isfinite(x_norms)) and np.all(res <= limit))
-    if ok:
-        rel = res / np.where(rhs_norms > 0, rhs_norms, 1.0)
-        eta = res / np.maximum(a_norm * x_norms + rhs_norms, np.finfo(float).tiny)
-        _say(emit, f"[dkx.solve] accepted at the rounding floor: ||r||/||b|| = {np.array2string(rel, precision=2)}"
-                   f" > tol {tol:.1e}; backward error {np.array2string(eta, precision=2)}")
-    return ok
+    floor = np.asarray(_backward_error_floor(a_norm, x_norms, rhs_norms))
+    if not (
+        np.all(np.isfinite(x_norms)) and np.all(x_norms[misses] > 0.0)
+        and np.all(res[misses] <= floor[misses])
+    ):
+        return False
+    dx = np.asarray(correction(), dtype=np.float64).reshape(rhs.shape)
+    dx_norms = np.linalg.norm(dx, axis=0)
+    forward_limit = max(tol, _ADJOINT_FLOOR_SLACK * _EPS64) * x_norms[misses]
+    if not np.all(dx_norms[misses] <= forward_limit):
+        return False
+    rel = res[misses] / rhs_norms[misses]
+    eta = res[misses] / (a_norm * x_norms[misses] + rhs_norms[misses])
+    forward = dx_norms[misses] / x_norms[misses]
+    _say(
+        emit,
+        f"[dkx.solve] accepted at the rounding floor: ||r||/||b|| = {np.array2string(rel, precision=2)}"
+        f" > tol {tol:.1e}, backward error {np.array2string(eta, precision=2)}, "
+        f"relative correction {np.array2string(forward, precision=2)}",
+    )
+    return True
 
 def _say(emit: Callable[[str], None] | None, line: str) -> None:
     """Route a status line to the caller's sink, or nowhere when silenced."""
@@ -447,22 +442,17 @@ def _operator_norm_estimate(
         est = jnp.maximum(est, jnp.linalg.norm(matvec(u)) / jnp.linalg.norm(u))
     return est
 
-def _admit(x, residual, b, lim, a_norm=None):
-    """Traced acceptance test of a solve, per column: ``(ok, (||r||, ||b||, ||x||))``.
+def _admit(x, residual, b, lim):
+    """Traced residual test of a solve, per column: ``(ok, (||r||, ||b||, ||x||))``.
 
-    A column passes when its norms are finite and ``||r|| <= factor *``
-    :func:`_acceptance_limit`; a column whose limit is zero needs an exactly zero
-    defect, so a squared norm that underflows admits nothing. ``lim = (tol, atol,
-    factor)`` is traced, so one executable serves every tolerance. Without
-    ``a_norm`` the rounding floor is left out: the differentiable guards hold
-    every solve, the adjoint included, to ``max(atol, tol ||b||)``, because a
-    singular Fokker-Planck adjoint stalls at a residual (7e-7) the floor's cap
-    would admit while its gradient is wrong.
+    A column passes when its norms are finite and ``||r|| <= factor * max(atol,
+    tol * ||b||)``; a zero-target column needs an exactly zero
+    defect. ``lim = (tol, atol, factor)`` is traced, so one executable serves
+    every tolerance.
     """
     tol, atol, factor = lim
     res, bn, xn = (jnp.linalg.norm(v, axis=0) for v in (residual, b, x))
-    limit = factor * (jnp.maximum(atol, tol * bn) if a_norm is None
-                      else _acceptance_limit(a_norm, xn, bn, tol, atol))
+    limit = factor * jnp.maximum(atol, tol * bn)
     ok = (
         jnp.isfinite(res) & jnp.isfinite(xn) & jnp.isfinite(bn)
         & (res <= limit)
@@ -482,7 +472,7 @@ def _residual_guard(
     """Host recorder of one solve's true residual, opt-in through ``record_adjoint``.
 
     The acceptance test itself is traced (:func:`_admit`): a solve that misses
-    ``factor`` times :func:`_acceptance_limit` returns NaN, so a stalled *adjoint*
+    ``factor * max(atol, tol*||b||)`` returns NaN, so a stalled *adjoint*
     (the singular Fokker-Planck + ``constraintScheme=1`` failure mode, where the
     forward answer stays good but the implicit-function-theorem gradient is
     wrong) cannot pass for a number. This callback only fills ``diagnostics``.

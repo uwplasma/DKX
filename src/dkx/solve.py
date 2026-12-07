@@ -444,11 +444,10 @@ def solve(
         method: ``"auto"`` | ``"block_tridiagonal"`` | ``"gmres"`` |
             ``"direct"``.  Explicit route requests raise if unsupported.
         tol: relative residual tolerance (on ``||rhs||``, per column). A
-            column is converged when ``||r|| <= max(atol, tol ||b||, floor)``,
-            where the rounding floor ``min(32 eps (||A|| ||x|| + ||b||),
-            1e-6 ||b||)`` admits what a backward-stable solve leaves and is
-            reported when used (``dkx.solve_common._backward_error_floor``);
-            ``tol = 0`` asks for that floor.
+            column is converged when ``||r|| <= max(atol, tol ||b||)``.
+            Eager full-state direct solves can also accept a residual inside
+            the rounding floor if a defect solve estimates a relative state
+            correction of at most ``max(tol, 32 eps)``.
         atol: absolute residual floor.
         x0: warm-start solution (recycled Krylov), same shape as ``rhs``.
         recycle: GCROT recycle pair from a previous :class:`SolveResult`
@@ -843,10 +842,14 @@ def solve(
                     r = rhs2d - jax.vmap(op.apply, 1, 1)(x)
                     f = r[: op.f_size].reshape(*op.f_shape, -1).at[:, :, cut:].set(0.0)
                     return r.at[: op.f_size].set(f.reshape(op.f_size, -1))
+                def solve_defect(defect):
+                    return _solve_tier1_truncated(
+                        op, defect, keep=keep, tol=tol, atol=atol,
+                        subsystem_batch=subsystem_batch, adjoint_window=tier1_adjoint_window,
+                        memory_budget_gb=tier1_memory_budget_gb,
+                    ).x
                 def corrected(x):
-                    return x + _solve_tier1_truncated(
-                        op, low_residual(x), keep=keep, tol=tol, atol=atol,
-                        subsystem_batch=subsystem_batch).x
+                    return x + solve_defect(low_residual(x))
                 x = result.x
                 if differentiable:
                     # ``converged`` is blind under tracing: test, correct and
@@ -860,9 +863,15 @@ def solve(
                 elif not result.converged:
                     x = corrected(x)
                 if x is not result.x:
-                    res = jnp.linalg.norm(low_residual(x), axis=0)
-                    result = replace(result, x=x, residual_norms=res,
-                                     converged=_converged_flag(res, rhs2d, tol, atol, op, x, emit))
+                    defect = low_residual(x)
+                    res = jnp.linalg.norm(defect, axis=0)
+                    correction = None
+                    if not differentiable and keep == op.n_xi:
+                        correction = lambda: solve_defect(defect)  # noqa: E731
+                    converged = _converged_flag(
+                        res, rhs2d, tol, atol, op, x, emit, correction=correction,
+                    )
+                    result = replace(result, x=x, residual_norms=res, converged=converged)
         if method == "auto" and not result.converged and not differentiable:
             # Structured elimination has no pivoting across blocks: on
             # near-singular systems (e.g. a nu_n=0 collisionless deck, whose

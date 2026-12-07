@@ -26,7 +26,7 @@ import pytest
 import dkx
 from dkx.run import profile_moments_from_operator
 from dkx.solve import DirectFactors, Tier1Solver, solve
-from dkx.solve_common import _acceptance_limit, _operator_norm_estimate, _pinned_matvecs
+from dkx.solve_common import _backward_error_floor, _operator_norm_estimate, _pinned_matvecs
 from _solve_modules import solve_modules
 
 _DECK = dict(
@@ -213,13 +213,17 @@ def test_sparse_transpose_accepts_a_general_cotangent_and_reports_its_floor(
     )
 
     residual = np.asarray(_pinned_matvecs(op)[1](adjoint.x)) - cotangent
-    limit = _acceptance_limit(
+    rhs_norm, state_norm = np.linalg.norm(cotangent), np.linalg.norm(adjoint.x)
+    floor = _backward_error_floor(
         _operator_norm_estimate(_pinned_matvecs(op)[0], op.total_size),
-        np.linalg.norm(adjoint.x), np.linalg.norm(cotangent), requested, 0.0,
+        state_norm, rhs_norm,
     )
-    # The roundoff floor varies with the BLAS/JAX build. Admission must agree
-    # with the original residual whether this stricter request passes or fails.
-    assert bool(adjoint.converged) == bool(np.linalg.norm(residual) <= float(limit))
+    residual_norm = np.linalg.norm(residual)
+    within_target = residual_norm <= requested * rhs_norm
+    dx = adjoint.factors.solve(-residual[:, None], transpose=True)
+    within_floor = residual_norm <= floor and np.linalg.norm(dx) <= requested * state_norm
+    # Both estimates can vary with the BLAS/JAX build.
+    assert adjoint.converged == bool(within_target or within_floor)
     if not adjoint.converged:
         assert adjoint.timings["build"] > 0.0, "it did not perform bounded recovery"
 

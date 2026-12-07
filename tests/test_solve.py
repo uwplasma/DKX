@@ -1524,6 +1524,7 @@ def test_adjoint_residual_is_recorded_on_the_solve_result() -> None:
     (1e-9, 1., 1., False),  # Below the diagnostic scale, above requested tol.
     (1e-9, 1., 20., True),  # Explicit expert relaxation still works.
     (1e-200, 0., 1., False),  # A nonzero defect whose squared norm underflows.
+    (1e-200, 1., 0., False),  # A zero multiplier also requires an exact defect.
     (0., 0., 1., True),
     (0., np.inf, 1., False),
 ])
@@ -2161,7 +2162,7 @@ def test_the_truncated_first_sweep_is_always_corrected() -> None:
 
     With a Z = 6 impurity at nu_n = 0.1 the first sweep's retained blocks are
     1e-6 off while its normwise backward error is a few eps, inside the floor;
-    one correction brings them to rounding. ``tol = 0`` asks for that floor.
+    one correction brings the retained blocks to rounding.
     """
     import re
 
@@ -2181,7 +2182,9 @@ def test_the_truncated_first_sweep_is_always_corrected() -> None:
     assert not first.converged and err(first.x) > 1e-7
     for tol in (1e-10, 0.0):
         result = solve(op, rhs, method="block_tridiagonal_truncated", tol=tol, emit=None)
-        assert result.converged and err(result.x) < 1e-12
+        assert err(result.x) < 1e-12
+        target = tol * np.linalg.norm(rhs)
+        assert result.converged == bool(np.all(np.asarray(result.residual_norms) <= target))
 
 
 def test_invalid_residual_or_rhs_norm_is_rejected() -> None:

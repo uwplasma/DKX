@@ -211,8 +211,12 @@ def test_rounding_floor_accepts_rounding_and_rejects_real_error(monkeypatch):
     op = SimpleNamespace(total_size=4)
     x = np.ones((4, 1))
     rhs = 2.0 * np.ones((4, 1))
-    assert sc._converged_flag(np.array([1e-15]), rhs, 1e-18, 0.0, op, x)
-    assert not sc._converged_flag(np.array([1e-3]), rhs, 1e-18, 0.0, op, x)
+    assert sc._converged_flag(
+        np.array([1e-15]), rhs, 1e-18, 0.0, op, x, correction=lambda: 2.5e-16 * x,
+    )
+    assert not sc._converged_flag(
+        np.array([1e-3]), rhs, 1e-18, 0.0, op, x, correction=lambda: 2.5e-4 * x,
+    )
 
 
 def test_rounding_floor_is_capped_at_1e_6_of_b(monkeypatch):
@@ -225,8 +229,12 @@ def test_rounding_floor_is_capped_at_1e_6_of_b(monkeypatch):
     monkeypatch.setattr(sc, "_pinned_matvecs", lambda _op: (lambda v: 1e10 * v, None))
     op = SimpleNamespace(total_size=4)
     x, rhs = np.ones((4, 1)), np.ones((4, 1))  # ||A|| ||x|| / ||b|| = 1e10
-    assert sc._converged_flag(np.array([3e-7]), rhs, 1e-10, 0.0, op, x, None)
-    assert not sc._converged_flag(np.array([3e-6]), rhs, 1e-10, 0.0, op, x, None)
+    assert sc._converged_flag(
+        np.array([3e-7]), rhs, 1e-10, 0.0, op, x, None, correction=lambda: 1.5e-17 * x,
+    )
+    assert not sc._converged_flag(
+        np.array([3e-6]), rhs, 1e-10, 0.0, op, x, None, correction=lambda: 1.5e-16 * x,
+    )
 
 
 def test_a_profile_inside_its_rounding_floor_is_accepted_with_unchanged_moments() -> None:

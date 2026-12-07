@@ -59,7 +59,7 @@ from solvax import chunk_map
 
 from .coarse_precond import _host_memory_bytes, _resident_memory_bytes
 from .drift_kinetic import KineticOperator
-from .solve_common import _admit, _operator_norm_estimate, _pinned_matvecs
+from .solve_common import _admit
 from .solve import (
     _auto_route_structural,
     _TIER1_KEEP_LOWEST_DEFAULT,
@@ -510,7 +510,6 @@ def batched_solve(
         defect = op_i.apply(state) - rhs.reshape((-1,))
         ok, (residual_norm, rhs_norm, _) = _admit(
             state[:, None], defect[:, None], rhs.reshape((-1, 1)), (tol, 0.0, 1.0),
-            _operator_norm_estimate(_pinned_matvecs(op_i)[0], op.total_size),
         )
         residual_norm, rhs_norm = residual_norm[0], rhs_norm[0]
         zero_defect = jnp.all(defect == 0)
