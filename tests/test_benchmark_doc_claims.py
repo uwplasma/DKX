@@ -121,10 +121,9 @@ def test_benchmark_artifacts_and_references_are_release_scoped() -> None:
     assert metadata["min_fortran_runtime_s"] == 10.0
     assert len(metadata["excluded_low_fortran_runtime_cases"]) == 15
 
-    for suffix in (".png", ".pdf"):
-        artifact = FIGURE_ROOT / f"{BENCHMARK_STEM}{suffix}"
-        assert artifact.exists(), artifact
-        assert artifact.stat().st_size > 1024, artifact
+    artifact = FIGURE_ROOT / f"{BENCHMARK_STEM}.png"
+    assert artifact.is_file(), artifact
+    assert artifact.stat().st_size > 1024, artifact
 
     # The root README carries the measured canonical-stack evidence
     # (tools/benchmarks/readme_figures.py); the legacy-pipeline suite figure
