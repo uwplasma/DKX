@@ -18,7 +18,7 @@ ExB precession detraps particles and turns D11* over at low nu'.
 
 Run:              python examples/tutorials/09_monoenergetic.py
 CLI:              dkx monoenergetic-database --input examples/tutorials/09_monoenergetic.namelist
-Runtime:          about 33 s on a loaded 36-core CPU node, compilation included.
+Runtime:          about 7 s on an Apple M3 Max CPU, including compilation with an empty JAX cache.
 """
 
 # 1. Imports

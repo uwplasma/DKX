@@ -42,7 +42,7 @@ check convergence before quoting a number.
 | collision operators | [06_collision_operators.py](tutorials/06_collision_operators.py) | pitch-angle scattering, Fokker-Planck, Sugama | 102 s |
 | species, impurity | [07_species_and_impurity.py](tutorials/07_species_and_impurity.py) | ions, electrons, a carbon impurity; radial current | 46 s |
 | E_r scan, ambipolar roots | [08_ambipolar_er.py](tutorials/08_ambipolar_er.py) | `J_r(E_r)` scan and the ambipolar roots (`08_ambipolar_er.toml`) | 146 s |
-| monoenergetic (DKES-like) | [09_monoenergetic.py](tutorials/09_monoenergetic.py) | `D11*`, `D31*`, `D33*` vs collisionality | 33 s |
+| monoenergetic (DKES-like) | [09_monoenergetic.py](tutorials/09_monoenergetic.py) | `D11*`, `D31*`, `D33*` vs collisionality | 7 s (M3 Max) |
 | transport matrix | [10_transport_matrix.py](tutorials/10_transport_matrix.py) | RHSMode 2 and 3 matrices, Onsager symmetry | 71 s |
 | Phi1 | [11_phi1.py](tutorials/11_phi1.py) | in-surface potential with an impurity | 133 s |
 | bootstrap current | [12_bootstrap_vs_redl.py](tutorials/12_bootstrap_vs_redl.py) | kinetic bootstrap current vs the Redl fit | 156 s |
@@ -55,7 +55,7 @@ check convergence before quoting a number.
 | plotting | [19_plotting.py](tutorials/19_plotting.py) | `dkx.plot` panels and your own figure | 29 s |
 | cross-code conversion | [20_cross_code_conversion.py](tutorials/20_cross_code_conversion.py) | YANCC, SFINCS and MONKES coefficients in DKX's `D*` convention, against a 2% gate | 5 s |
 
-Times are wall clock on the shared 36-core Linux office node with a load
+Unless the row names another machine, times are wall clock on the shared 36-core Linux office node with a load
 average of 90 to 150 from other jobs, compilation included, so they are upper
 bounds; a quiet machine is several times faster.
 

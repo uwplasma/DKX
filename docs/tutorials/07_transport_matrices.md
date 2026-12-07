@@ -44,15 +44,15 @@ db = dkx.run_monoenergetic_database(
 
 CLI:
 `dkx monoenergetic-database --input DECK --nu-prime ... --e-star ... --out db.npz`.
-Five collisionalities at $E^*=0$ (5 s for the full scan):
+The 80-mode pitch grid gives the following coefficients at five collisionalities with $E^*=0$.
 
 ```text
-  nu_prime    E_star          D11*          D31*          D33*
-     0.001         0   2.8459e-01   5.5342e-01   8.2917e-01
-      0.01         0   1.9163e+00   3.6224e-01   8.8818e-01
-       0.1         0   3.1830e+00   3.3623e-02   9.8962e-01
-         1         0   1.5707e+01   4.6646e-04   9.9986e-01
-        10         0   1.5483e+02   4.6850e-06   1.0000e+00
+   nu_prime    E*         D11*         D31*         D33*
+      0.001     0   4.6184e-01   9.1792e-01   7.1665e-01
+       0.01     0   2.0048e+00   3.8046e-01   8.8256e-01
+        0.1     0   3.1830e+00   3.3623e-02   9.8962e-01
+          1     0   1.5707e+01   4.6646e-04   9.9986e-01
+         10     0   1.5483e+02   4.6850e-06   1.0000e+00
   D33* at the largest nu' (collisional limit is 1): 1.0000
   D11* monotone in nu' at E*=0: True
 ```
