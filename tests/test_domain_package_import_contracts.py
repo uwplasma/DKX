@@ -75,6 +75,7 @@ ROOT_MODULE_CLASSIFICATIONS = {
     "vmec_wout.py": "stable geometry kernel",
     "moments.py": "stable physics kernel",
     "momentum_correction.py": "stable physics kernel",
+    "memory_model.py": "stable support utility",
     "monoenergetic.py": "public workflow API",
     "namelist.py": "public input API",
     "paths.py": "stable support utility",

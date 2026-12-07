@@ -151,18 +151,21 @@ def coarse_preconditioner_band_bytes(op: KineticOperator) -> float:
     n_s, n_x, n_xi, n_t, n_z = op.f_shape
     return 3.0 * n_s * n_x * n_xi * (n_t * n_z) ** 2 * 8.0
 
-def _device_memory_stats() -> tuple[float, float] | None:
-    """``(pool, free)`` bytes of the default accelerator, ``None`` on a CPU or where
-    the backend does not report them.
+def _device_memory_stats(device: jax.Device | None = None) -> tuple[float, float] | None:
+    """``(pool, free)`` bytes in the selected accelerator's JAX allocator.
+    The default accelerator is used when no device is specified. Returns
+    ``None`` on a CPU or when the backend does not report its pool.
 
     The pool is ``bytes_limit``, or ``pool_bytes`` when XLA preallocated a smaller
     one: on JAX 0.12.1 with preallocation an A4000 reports a 15.60 GiB limit and an
     11.70 GiB pool, and a 13 GiB array does not fit.
     """
-    if jax.default_backend() == "cpu":
+    platform = jax.default_backend() if device is None else device.platform
+    if platform == "cpu":
         return None
     try:
-        stats = jax.devices()[0].memory_stats() or {}
+        card = jax.devices()[0] if device is None else device
+        stats = card.memory_stats() or {}
     except Exception:  # noqa: BLE001 - backends without memory_stats
         return None
     sizes = [stats.get("bytes_limit")]
