@@ -46,7 +46,7 @@ PARAMETERS = dict(
 # 3. Run -- one solve per operator, nothing else changes
 runs = {}
 for name, operator in OPERATORS.items():
-    print(f"\n--- {name} (collisionOperator = {operator}) ---", flush=True)
+    print(f"\n--- {name} (collisionOperator = {operator}) ---")
     runs[name] = dkx.run(**PARAMETERS, collisionOperator=operator, emit=print)
 
 # 4. Plot, save and print

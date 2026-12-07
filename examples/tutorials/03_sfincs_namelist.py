@@ -38,7 +38,7 @@ SPECIES = ("protons", "electrons")
 # 3. Run -- the CLI streams the SFINCS-style progress block
 OUT.mkdir(parents=True, exist_ok=True)
 command = [sys.executable, "-m", "dkx", "sfincs", "write-output", "--input", str(DECK), "--out", str(H5)]
-print("$ " + " ".join(command[2:]), flush=True)
+print("$ " + " ".join(command[2:]))
 subprocess.run(command, check=True)
 
 # 4. Plot, save and print

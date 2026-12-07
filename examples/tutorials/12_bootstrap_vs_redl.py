@@ -61,7 +61,7 @@ if not wout.exists():
         shutil.copyfileobj(src, dst)
 current = {}
 for name, operator in OPERATORS.items():
-    print(f"\n--- {name} ---", flush=True)
+    print(f"\n--- {name} ---")
     run = dkx.run(equilibriumFile=str(wout), collisionOperator=operator, emit=print, **PARAMETERS)
     current[name] = float(np.asarray(run.moments["FSABjHat"]).reshape(())) * PARALLEL_CURRENT  # A T m^-2
 redl = FIXTURE["redl_jdotB_A_T_per_m2"]

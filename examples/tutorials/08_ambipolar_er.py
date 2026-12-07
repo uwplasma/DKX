@@ -43,12 +43,12 @@ base = dkx.Case.from_file(CASE_FILE)
 charges = np.array([s.charge for s in base.species], dtype=float)
 j_r = []
 for k, er in enumerate(ER_SCAN_KV_M):
-    print(f"step 1, Er scan {k + 1}/{ER_SCAN_KV_M.size}: Er = {er:+.2f} kV/m", flush=True)
+    print(f"step 1, Er scan {k + 1}/{ER_SCAN_KV_M.size}: Er = {er:+.2f} kV/m")
     case = replace(base, run=replace(base.run, workflow="profile", progress=False),
                    electric_field=type(base.electric_field)(mode="prescribed", value_kV_m=float(er)))
     j_r.append(E * np.asarray(dkx.run(case).arrays["particle_flux_m2_s"]) @ charges)
 j_r = np.array(j_r)  # (Er, surface) in A m^-2
-print("step 2, ambipolar root solve", flush=True)
+print("step 2, ambipolar root solve")
 base = replace(base, electric_field=replace(base.electric_field, search_points=SEARCH_POINTS))
 result = dkx.run(base)
 

@@ -41,7 +41,7 @@ case = replace(case, resolution=replace(case.resolution, **RESOLUTION))
 if not wout.exists():
     with lzma.open(wout.with_name(wout.name + ".xz")) as src, open(wout, "wb") as dst:
         shutil.copyfileobj(src, dst)
-print(f"case {case.case_id[:12]} on {wout.name}", flush=True)
+print(f"case {case.case_id[:12]} on {wout.name}")
 result = dkx.run(case)
 
 # 4. Plot, save and print
