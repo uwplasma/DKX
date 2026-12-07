@@ -277,8 +277,10 @@ def test_doctor_names_each_way_an_install_can_be_broken(monkeypatch) -> None:
     assert rows["dkx"][0] == "warn" and rows["solvax"][0] == "warn" and "compared" in rows["solvax"][1]
     assert rows["jax"] == ("fail", "missing") and rows["h5py"] == ("warn", "not installed")
     assert rows["float64"][0] == "fail" and rows["devices"][0] == "fail"
-    monkeypatch.setattr(metadata, "version", lambda name: "0.1.0" if name == "solvax" else "1")
-    assert next(r for r in doctor.checks() if r[1] == "solvax")[0] == "fail"  # below the floor
+    monkeypatch.setattr(metadata, "version", lambda name: "0.39.0" if name == "solvax" else "1")
+    assert ("fail", "solvax", "0.39.0 is below the 0.40.0 floor") in doctor.checks()
+    monkeypatch.setattr(metadata, "version", lambda name: "0.40.0" if name == "solvax" else "1")
+    assert ("ok", "solvax", "0.40.0") in doctor.checks()
     monkeypatch.setattr(metadata, "version", lambda name: (_ for _ in ()).throw(metadata.PackageNotFoundError(name)))
     assert ("fail", "solvax", "missing; every canonical solve needs it") in doctor.checks()
 

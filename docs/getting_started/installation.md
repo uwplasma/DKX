@@ -7,7 +7,7 @@ pip install dkx
 ```
 
 The install pulls in everything a run needs: `jax>=0.6.2`, `numpy>=2.1`, `scipy`,
-`h5py`, `netCDF4`, `matplotlib`, `rich` and `solvax>=0.28.1`
+`h5py`, `netCDF4`, `matplotlib`, `rich` and `solvax>=0.40.0`
 (`pyproject.toml`). No optional extra is required to solve a case, write a
 NetCDF or HDF5 file, or plot one.
 
@@ -35,7 +35,7 @@ non-zero only on a blocking problem:
 |---|---|
 | `python` | the interpreter version is below 3.10 |
 | `dkx` | warns (does not fail) when running from a source checkout rather than an installed distribution |
-| `solvax` | missing, or below the 0.35.3 floor |
+| `solvax` | missing, or below the required version in `pyproject.toml` |
 | `jax`, `jaxlib`, `numpy`, `scipy`, `equinox`, `rich` | missing |
 | `h5py`, `netCDF4`, `matplotlib`, `booz_xform_jax` | missing (warning only) |
 | `float64` | a JAX array requested as `float64` materializes as another dtype |
@@ -49,9 +49,8 @@ non-zero only on a blocking problem:
 The structured linear-algebra routes (block-tridiagonal Legendre elimination,
 recycled Krylov, implicit differentiation, sparse assembly by compression) live
 in the external [solvax](https://pypi.org/project/solvax/) package. It is a
-core dependency and installs with DKX. `pyproject.toml` requires `solvax>=0.28.1`:
-0.24 added the operator equilibration applied before a factorization, and 0.28
-the single-basis GCROT window (`fixed_precond=True`) that lets the recycled
+core dependency and installs with DKX. SOLVAX 0.24 added operator equilibration
+before factorization. SOLVAX 0.28 added the single-basis GCROT window (`fixed_precond=True`) that lets the recycled
 Krylov restart grow to 1,000 vectors at half the memory
 ({doc}`../numerics/krylov_and_preconditioners`). The sparse direct route can use MUMPS instead of SuperLU
 only with SOLVAX 0.25.0 or later and PyMUMPS installed; see
