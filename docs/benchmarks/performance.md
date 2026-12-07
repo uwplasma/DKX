@@ -292,8 +292,7 @@ $(N_\theta N_\zeta)$ bands per (species, $x$, $L$). The routing is automatic by
 measured size: the dense bands are used when they fit in physical RAM
 (`dkx.coarse_precond._coarse_bands_fit`); otherwise the Schur-LU factors alone
 when they fit (`dkx.coarse_precond._coarse_factors_fit`); otherwise a
-checkpointed route that regenerates the bands. Each transition warns with both
-sizes.
+checkpointed route that regenerates the bands. Enable INFO logging for `dkx.coarse_precond` to see the route and its memory estimates.
 
 ### Not yet demonstrated at production scale
 
