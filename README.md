@@ -256,11 +256,14 @@ lighter on 3 of the 32 decks it completed ([performance](docs/benchmarks/perform
 On a GPU, keeping only the Legendre blocks the moments need fits 2.53M unknowns in 2.21 GB on
 one RTX A4000.
 
+![Batched E_r scan scaling, 4x A100-80GB](docs/_static/figures/readme/batched_scaling.png)
+
+Batched `E_r` scans use every GPU: on a 4× A100-80GB node, 64 points run 3.2× faster than on one ([parallelism](docs/user_guide/scans_and_parallelism.md)).
+
 ## Learn DKX
 
-The [tutorial track](docs/tutorials/index.md) has eight pages, in Python and on the CLI:
-install and first run, results, geometry and species, collisions and solvers, scans and
-resolution, ambipolar `E_r`, transport matrices, and Phi1, bootstrap current against Redl and gradients. Its scripts are
+The [tutorial track](docs/tutorials/index.md) has eight pages, Python and CLI, from the first run
+to gradients. Scripts:
 [`examples/tutorials/01_first_run.py`](examples/tutorials) to `19_plotting.py`.
 
 ## Documentation, development and citation
