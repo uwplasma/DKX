@@ -486,8 +486,8 @@ def test_solve_footprint_models_the_truncated_route(
     assert solve_mod.tier1_peak_memory_bytes(op) > 40.0 * gb
     footprint = batch_mod.solve_footprint_bytes(op)
     assert measured_gb * gb < footprint < max_gb * gb
-    # Chunk arithmetic at a 19.2 GB budget.
-    assert batch_mod.auto_chunk_size(op, 64, memory_budget_gb=19.2) >= min_chunk
+    # A 20 GiB budget fits four solves at the 5 GiB accelerator cap.
+    assert batch_mod.auto_chunk_size(op, 64, memory_budget_gb=20.0) >= min_chunk
 
 
 def test_chunked_batch_matches_single_chunk(tmp_path: Path) -> None:
