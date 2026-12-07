@@ -271,7 +271,10 @@ also under `jit` and `grad` (a scan that skips the solve of converged passes). U
 `vmap` the skip becomes a select, so every pass up to `iterations` is paid. With a single split the same deck at $E^* = 0.27$ gives
 $\sum_a Z_a\Gamma_a/\Gamma_i = 0.59$ and an ion flux 130 % above FP; iterated (seven
 more passes) it gives $-5.5\times10^{-4}$ and $-2.0$ %. Limits: the radial electric field enters
-only through the PAS operator, so $E^* \ll 1$ is assumed (Maassberg et al.); PAS on the
+only through the PAS operator, so $E^* \ll 1$ is assumed (Maassberg et al.): the
+result carries $E^*$ per species (`e_star`, the normalization of Landreman et al., Phys.
+Plasmas 21, 042503, 2014) and the solve warns above 1/3, or above 0.05 with a single
+split (`iterations=0`), which is measurably off from $E^* \approx 0.09$; PAS on the
 $\ell \ne 1$ part leaves a few-percent residual in the tokamak banana regime that more
 Sonine terms do not remove; and Mollén et al. (Phys. Plasmas 22, 112508, 2015) report a
 low-collisionality inter-species coefficient at $E_r = 0$ that no moment correction
