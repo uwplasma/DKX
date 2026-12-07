@@ -57,6 +57,7 @@ from dkx.solve_common import (  # noqa: E402
     _KRYLOV_BUDGET_ENV,
     _as_columns,
     _auto_wide_restart,
+    _converged_flag,
     _guarded_solve,
     _implicit_solve,
     _krylov_basis_budget_bytes,
@@ -140,13 +141,17 @@ def _escalate_after_tier2_stall(
         (f"{preconditioner} preconditioner", stalled)
     ]
 
+    b_norm = float(np.linalg.norm(np.asarray(rhs2d)[:, -1]))
+
     def _residual(result: SolveResult) -> float:
+        """``||r|| / ||b||`` of the last column; ``inf`` for a miss on ``b = 0``."""
         norms = np.asarray(result.residual_norms)
-        return float(norms[-1]) if norms.size else float("inf")
+        r = float(norms[-1]) if norms.size else float("inf")
+        return r / b_norm if b_norm > 0 else (0.0 if r == 0 else float("inf"))
 
     print(
         f"[dkx.solve] recycled Krylov solve stalled with the {preconditioner} "
-        f"preconditioner (iterations={stalled.iterations}, residual="
+        f"preconditioner (iterations={stalled.iterations}, relative residual="
         f"{_residual(stalled):.3e}); escalating rather than giving up.",
         flush=True,
     )
@@ -310,7 +315,8 @@ def _escalate_after_tier2_stall(
     raise RuntimeError(
         f"the linear solve did not converge at total_size={op.total_size}.\n"
         f"Tried: {'; '.join(label for label, _ in attempts)}.\n"
-        f"Best final residual {_residual(best):.3e} ({best_label}), tolerance {tol:.1e}.\n"
+        f"Best final relative residual {_residual(best):.3e} ({best_label}), "
+        f"tolerance {tol:.1e}.\n"
         f"{direct_refusal}\n"
         "Nonconvergence alone does not identify under-resolution, an ill-conditioned "
         "operator, or a preconditioner problem, and does not establish that the "
@@ -592,7 +598,6 @@ def _solve_tier2(
     fixed_precond = prebuilt_precond is None and not keeps_z
     cols: list[jnp.ndarray] = []
     total_iters: int | None = 0
-    converged = True
     res_norms: list[jnp.ndarray] = []
     if emit is not None:
         emit(
@@ -677,7 +682,7 @@ def _solve_tier2(
             x_col, aux = _implicit_solve(
                 matvec, matvec_t, b, fwd_solve, t_solve, has_aux=True
             )
-            recycle, iterations, col_converged, residual_norm = aux
+            recycle, iterations, _, residual_norm = aux
         else:
             # Host-controlled restart policy with factors built for this exact
             # operator: a few short cycles, then the longest restart whose basis
@@ -709,12 +714,11 @@ def _solve_tier2(
                 guess = sol.x if finite else None
                 recycle = recycle if finite else None
             x_col = sol.x
-            col_converged, residual_norm = sol.converged, sol.residual_norm
+            residual_norm = sol.residual_norm
         if traced:
             total_iters = None  # iteration counts are tracers under jit/grad
         else:
             total_iters += int(iterations)
-            converged = converged and bool(col_converged)
         res_norms.append(residual_norm)
         cols.append(x_col)
     x_stacked = jax.block_until_ready(
@@ -734,7 +738,7 @@ def _solve_tier2(
         method="gcrot",
         iterations=total_iters,
         residual_norms=residual_norms,
-        converged=converged,
+        converged=_converged_flag(residual_norms, rhs2d, tol, atol, op, x_stacked),
         recycle=recycle,
         timings={"build": t1 - t0, "solve": t2 - t1},
         adjoint=diagnostics,

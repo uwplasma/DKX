@@ -511,7 +511,7 @@ def _solve_tier3(
     t2 = time.perf_counter()
 
     res = jnp.asarray(np.linalg.norm(defect, axis=0))
-    if reused and not _converged_flag(res, jnp.asarray(rhs), tol, atol):
+    if reused and not _converged_flag(res, rhs, tol, atol, op, x2d):
         # The staleness test is the original residual, and it costs the applies
         # the correction already paid for. Recovery is one factorization, not an
         # unbounded wait: factors built at one Er have been measured to stall a
@@ -538,7 +538,7 @@ def _solve_tier3(
         method="direct",
         iterations=None,
         residual_norms=res,
-        converged=_converged_flag(res, jnp.asarray(rhs), tol, atol),
+        converged=_converged_flag(res, rhs, tol, atol, op, x2d),
         recycle=None,
         timings={"build": 0.0 if reused else t1 - t0, "solve": t2 - t1},
         factors=factors,

@@ -445,7 +445,12 @@ def solve(
             — e.g. columns of :meth:`KineticOperator.rhs` for RHSMode 2/3.
         method: ``"auto"`` | ``"block_tridiagonal"`` | ``"gmres"`` |
             ``"direct"``.  Explicit route requests raise if unsupported.
-        tol: relative residual tolerance (on ``||rhs||``, per column).
+        tol: relative residual tolerance (on ``||rhs||``, per column). A
+            column is converged when ``||r|| <= max(atol, tol ||b||, floor)``,
+            where the rounding floor ``min(32 eps (||A|| ||x|| + ||b||),
+            1e-6 ||b||)`` admits what a backward-stable solve leaves and is
+            reported when used (``dkx.solve_common._backward_error_floor``);
+            ``tol = 0`` asks for that floor.
         atol: absolute residual floor.
         x0: warm-start solution (recycled Krylov), same shape as ``rhs``.
         recycle: GCROT recycle pair from a previous :class:`SolveResult`
@@ -467,15 +472,14 @@ def solve(
             rather than trusting the Krylov method's internal estimate.
             ``False`` skips it.
         record_adjoint: (default off) also record those residuals in
-            :attr:`SolveResult.adjoint`, which costs a host callback and
-            norm probes per solve.
+            :attr:`SolveResult.adjoint`, which costs a host callback per
+            solve.
         adjoint_residual_factor: how far over its residual a differentiable
             solve may land before ``check_adjoint`` calls it a failure
-            (default 1). The accepted residual is
-            ``factor * max(atol, tol*||b||)``. The recorded backward-error
-            scale never widens this gate. Homogeneous equations require
-            entrywise zero defect. Raising the factor is an explicit
-            relaxation, not an observable-accuracy certificate.
+            (default 1). The accepted residual is ``factor`` times the limit
+            given under ``tol``. A column whose limit is zero (``b = 0``,
+            ``atol = 0``) requires entrywise zero defect. Raising the factor
+            is an explicit relaxation, not an observable-accuracy certificate.
 
 
     Operators with a truncated Legendre resolution (non-uniform ``Nxi_for_x``)
@@ -860,7 +864,7 @@ def solve(
                 if x is not result.x:
                     res = jnp.linalg.norm(low_residual(x), axis=0)
                     result = replace(result, x=x, residual_norms=res,
-                                     converged=_converged_flag(res, rhs2d, tol, atol))
+                                     converged=_converged_flag(res, rhs2d, tol, atol, op, x, emit))
         if method == "auto" and not result.converged and not differentiable:
             # Structured elimination has no pivoting across blocks: on
             # near-singular systems (e.g. a nu_n=0 collisionless deck, whose
@@ -868,9 +872,10 @@ def solve(
             # ~1e18) its residual can miss the tolerance even though the
             # system is consistent.  Mirror the recycled-Krylov -> sparse-direct
             # pattern and fall through to the preconditioned Krylov route.
+            relative = np.asarray(result.residual_norms) / np.linalg.norm(np.asarray(rhs2d), axis=0)
             print(
-                "[dkx.solve] the structured direct solve missed the "
-                f"tolerance (residuals={np.asarray(result.residual_norms)}); "
+                "[dkx.solve] the structured direct solve missed the tolerance "
+                f"(relative residuals={relative}, tol={tol:.1e}); "
                 "falling back to the recycled Krylov route.",
                 flush=True,
             )

@@ -110,6 +110,7 @@ def test_a_deck_too_large_for_tier3_reports_the_real_problem(monkeypatch) -> Non
     """
     op = _operator()
     monkeypatch.setattr(solve_modules, "_available_memory_bytes", lambda: 1.0e6)
+    monkeypatch.setattr("dkx.solve_common._ADJOINT_FLOOR_SLACK", 0.0)  # tol=1e-300 would mean the rounding floor
     with pytest.raises(RuntimeError) as excinfo:
         # Force every rung to fail by demanding a tolerance nothing can meet,
         # with sparse direct excluded exactly as it is at 66004 DOFs.
@@ -183,7 +184,7 @@ def test_escalation_continues_from_the_stalled_iterate(monkeypatch) -> None:
     reached = np.full((op.total_size, 1), 1e-3)
     stalled = SolveResult(
         x=reached, method="gmres", iterations=6000,
-        residual_norms=np.asarray([1.0, 0.5, 0.2]), converged=False,
+        residual_norms=np.asarray([1.0, 0.5, 0.2]) * np.linalg.norm(_rhs2d(op)), converged=False,
         recycle=None, timings={}, adjoint=None,
     )
     starts = _spy_on_starts(monkeypatch)
@@ -213,11 +214,12 @@ def test_rungs_follow_the_restart_policy_of_the_stalled_solve(monkeypatch, auto_
 
 def test_a_diverged_iterate_is_not_used_as_a_start(monkeypatch) -> None:
     """An iterate worse than the right-hand side it started from would begin
-    the next rung further away than the original guess."""
+    the next rung further away than the original guess. The test is relative:
+    ||r|| = 1e3 ||b|| is only 0.17 here (||b|| = 1.7e-4)."""
     op = _operator()
     diverged = SolveResult(
         x=np.full((op.total_size, 1), 1e6), method="gmres", iterations=6000,
-        residual_norms=np.asarray([1.0, 5.0]), converged=False,
+        residual_norms=np.asarray([1.0, 1e3]) * np.linalg.norm(_rhs2d(op)), converged=False,
         recycle=None, timings={}, adjoint=None,
     )
     starts = _spy_on_starts(monkeypatch)
@@ -250,6 +252,7 @@ def test_the_old_misleading_advice_is_gone(monkeypatch) -> None:
     """`raise max_dense_size explicitly` at 66004 DOFs asks for 32.5 GB."""
     op = _operator()
     monkeypatch.setattr(solve_modules, "_available_memory_bytes", lambda: 1.0e6)
+    monkeypatch.setattr("dkx.solve_common._ADJOINT_FLOOR_SLACK", 0.0)  # tol=1e-300 would mean the rounding floor
     with pytest.raises(RuntimeError) as excinfo:
         _escalate(op, tol=1e-300, max_dense_size=1)
     assert "raise max_dense_size explicitly if you really want this" not in str(excinfo.value)
