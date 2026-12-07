@@ -20,7 +20,6 @@ Runtime:          about 328 s on a loaded 36-core CPU node, compilation included
 
 # 1. Imports
 from dataclasses import replace
-from functools import partial
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -39,14 +38,14 @@ OBSERVABLES = ("particle_flux_m2_s", "heat_flux_W_m2", "parallel_current_A_T_m2"
 
 # 3. Run -- the base case, then one solve per refinement (each prints progress)
 case = dkx.Case.from_file(CASE_FILE)
-emit = partial(print, flush=True)
-print("Base grid convergence study: first solve includes compilation", flush=True)
+emit = print
+print("Base grid convergence study: first solve includes compilation")
 report = converge_case(case, axes=AXES, factor=FACTOR, tolerance=TOLERANCE, observables=OBSERVABLES,
                        joint=True, emit=emit)
 
 # 3a. The same study on the grid the ladder below settles on
 grid = replace(case.resolution, theta=21, pitch=20, speed=6)
-print("Fine grid convergence study: first solve includes compilation", flush=True)
+print("Fine grid convergence study: first solve includes compilation")
 production = converge_case(replace(case, resolution=grid), axes=AXES, factor=FACTOR,
                            tolerance=TOLERANCE, observables=OBSERVABLES, emit=emit)
 
@@ -54,7 +53,7 @@ production = converge_case(replace(case, resolution=grid), axes=AXES, factor=FAC
 LADDER = [(9, 8, 4), (13, 12, 5), (17, 16, 5), (21, 20, 6), (25, 24, 6), (33, 32, 6)]  # (theta, pitch, speed) rungs
 ladder = []
 for i, (n_theta, n_pitch, n_speed) in enumerate(LADDER, start=1):
-    print(f"Resolution rung {i}/{len(LADDER)}: theta={n_theta}, pitch={n_pitch}, speed={n_speed}", flush=True)
+    print(f"Resolution rung {i}/{len(LADDER)}: theta={n_theta}, pitch={n_pitch}, speed={n_speed}")
     grid = replace(case.resolution, theta=n_theta, pitch=n_pitch, speed=n_speed)
     arrays = dkx.run(replace(case, resolution=grid), emit=emit).arrays
     ladder.append([float(arrays[k][0].sum()) for k in OBSERVABLES])

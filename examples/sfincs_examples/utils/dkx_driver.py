@@ -10,7 +10,6 @@ import ``run_dkx`` from Python to embed it in custom workflows.
 
 from __future__ import annotations
 
-from functools import partial
 import time
 from pathlib import Path
 from typing import Optional
@@ -155,7 +154,7 @@ def run_dkx(
         input_namelist,
         output_path,
         overwrite=overwrite,
-        emit=partial(print, flush=True) if verbose else None,
+        emit=print if verbose else None,
     )
     if not output_is_complete(Path(out)):
         raise RuntimeError(f"Incomplete or unsuccessful scan output: {out}")

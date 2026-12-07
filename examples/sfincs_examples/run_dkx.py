@@ -3,7 +3,6 @@
 Edit the settings below, then run ``python examples/sfincs_examples/run_dkx.py``.
 """
 
-from functools import partial
 from pathlib import Path
 import re
 import shutil
@@ -38,18 +37,18 @@ inputs = sorted(
 if not inputs:
     raise SystemExit("No cases matched the suite settings.")
 
-emit = partial(print, flush=True)
+emit = print
 out_root = SUITE_ROOT
 if not IN_PLACE and not DRY_RUN:
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
     out_root = Path(tempfile.mkdtemp(prefix="dkx_v3_example_suite_", dir=OUT_ROOT))
-    print(f"Suite output directory: {out_root}", flush=True)
+    print(f"Suite output directory: {out_root}")
 
 failures = []
 start = time.perf_counter()
 for index, input_path in enumerate(inputs, start=1):
     case = input_path.parent.relative_to(SUITE_ROOT)
-    print(f"Case {index}/{len(inputs)}: {case}", flush=True)
+    print(f"Case {index}/{len(inputs)}: {case}")
     if DRY_RUN:
         continue
 
@@ -62,11 +61,11 @@ for index, input_path in enumerate(inputs, start=1):
 
         jax_out = workdir / "sfincsOutput_jax.h5"
         if WRITE_OUTPUT:
-            print("  DKX solve (first call at each shape includes compilation)", flush=True)
+            print("  DKX solve (first call at each shape includes compilation)")
             write_output(run_input, jax_out, overwrite=True, emit=emit)
 
         if FORTRAN_EXE is not None:
-            print("  Fortran SFINCS solve", flush=True)
+            print("  Fortran SFINCS solve")
             f_out = workdir / "sfincsOutput_fortran.h5"
             run_sfincs_fortran(input_namelist=run_input, exe=Path(FORTRAN_EXE).resolve(), workdir=workdir).replace(f_out)
             if WRITE_OUTPUT:
@@ -76,14 +75,14 @@ for index, input_path in enumerate(inputs, start=1):
                     raise ValueError("Fortran comparison failed for " + ", ".join(mismatches))
     except Exception as error:  # noqa: BLE001 - continue with the remaining cases
         failures.append(case)
-        print(f"  Failed: {error}", flush=True)
+        print(f"  Failed: {error}")
 
 elapsed = time.perf_counter() - start
 if DRY_RUN:
-    print(f"Selected {len(inputs)} cases", flush=True)
+    print(f"Selected {len(inputs)} cases")
 else:
     print(f"cases_total={len(inputs)} ok={len(inputs) - len(failures)} "
-          f"failed={len(failures)} elapsed_s={elapsed:.2f}", flush=True)
+          f"failed={len(failures)} elapsed_s={elapsed:.2f}")
     if failures:
-        print("Failed cases: " + ", ".join(map(str, failures)), flush=True)
+        print("Failed cases: " + ", ".join(map(str, failures)))
         raise SystemExit(2)

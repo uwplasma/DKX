@@ -22,7 +22,6 @@ Runtime:          about 33 s on a loaded 36-core CPU node, compilation included.
 """
 
 # 1. Imports
-from functools import partial
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -38,11 +37,11 @@ E_STAR = (0.0, 0.1)  # normalized radial electric field E*
 
 # 3. Run -- one pitch-angle solve per (nu', E*) point, each one printed
 OUT.mkdir(parents=True, exist_ok=True)
-print(f"Monoenergetic scan: {len(NU_PRIME) * len(E_STAR)} points. First solve includes compilation.", flush=True)
+print(f"Monoenergetic scan: {len(NU_PRIME) * len(E_STAR)} points. First solve includes compilation.")
 db = dkx.run_monoenergetic_database(
-    DECK, NU_PRIME, E_STAR, output_path=OUT / "database.npz", emit=partial(print, flush=True),
+    DECK, NU_PRIME, E_STAR, output_path=OUT / "database.npz", emit=print,
 )
-print("Monoenergetic scan complete", flush=True)
+print("Monoenergetic scan complete")
 coefficients = {name: np.asarray(getattr(db, f"{name.lower()}_star"), dtype=float) for name in ("D11", "D31", "D33")}
 
 # 4. Plot, save and print

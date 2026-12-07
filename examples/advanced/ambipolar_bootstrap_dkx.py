@@ -105,21 +105,21 @@ inp = replace(inp, rbc=rbc, zbs=zbs, delt=0.5, pmass_type="power_series", am=am,
 inp = inp.change_resolution(mpol=MPOL, ntor=MPOL, ntheta=2 * MPOL + 6, nzeta=2 * MPOL + 4)
 inp = replace(inp, ns_array=np.array([NS]), ftol_array=np.array([1e-14]),
               niter_array=np.array([20000]))
-print(f"VMEX seed: compiling and solving on {jax.devices()[0]}", flush=True)
+print(f"VMEX seed: compiling and solving on {jax.devices()[0]}")
 equilibrium = opt.solve_equilibrium(inp)
-print("VMEX seed: solve complete", flush=True)
+print("VMEX seed: solve complete")
 scale = TARGET_BETA / float(equilibrium.wout.betatotal)
 n0, T0 = n0 * scale ** (1 / 3), T0 * scale ** (2 / 3)
 inp = replace(inp, pres_scale=inp.pres_scale * scale)
 profiles = KineticProfiles(n0 * np.array([1, 0, 0, 0, 0, -1.0]), T0 * np.array([1, -1.0]),
                            T0 * np.array([1, -1.0]))
-print(f"Redl seed: starting up to {PICARD_ITERATIONS} current-profile iterations", flush=True)
+print(f"Redl seed: starting up to {PICARD_ITERATIONS} current-profile iterations")
 picard = self_consistent_bootstrap(inp, profiles, 0, n_iter=PICARD_ITERATIONS, tol=1e-3, degree=5,
                                    s_eval=np.linspace(0.1, 0.9, 8), verbose=True)
 inp, equilibrium = picard.input, picard.equilibrium
 minor_radius = float(equilibrium.wout.Aminor_p)
 print(f"beta = {float(equilibrium.wout.betatotal):.3%}, a = {minor_radius:.3f} m, "
-      f"n0 = {n0:.2e} m^-3, T0 = {T0:.0f} eV", flush=True)
+      f"n0 = {n0:.2e} m^-3, T0 = {T0:.0f} eV")
 
 ### Evaluate the kinetic row at E_r = 0 and at the ambipolar root #############
 
@@ -131,31 +131,30 @@ def kinetic_row(**options):
 
 zero_er = kinetic_row()
 ambipolar = kinetic_row(ambipolar=True, er_initial=ER_INITIAL, er_tol=ER_TOLERANCE)
-print(f"DKX: compiling and searching for ambipolar roots at s={KINETIC_SURFACES} with auto routing",
-      flush=True)
+print(f"DKX: compiling and searching for ambipolar roots at s={KINETIC_SURFACES} with auto routing")
 clock = time.perf_counter()
 roots = ambipolar.roots(equilibrium.state, equilibrium.runtime)
 er, root_slope = np.asarray(roots[0]), np.asarray(roots[1])
-print(f"ambipolar roots: {time.perf_counter() - clock:.0f} s (compilation and execution)", flush=True)
+print(f"ambipolar roots: {time.perf_counter() - clock:.0f} s (compilation and execution)")
 assert ambipolar.unconverged == 0, "the root search did not converge on every surface"
 assert np.all(np.isfinite(er)) and np.all(np.abs(root_slope) > MIN_ROOT_SLOPE), (
     f"no reliable ambipolar root: E_r = {er} kV/m, dJ_r/dE_r = {root_slope}")
 for surface, field in zip(KINETIC_SURFACES, er):
-    print(f"Ambipolar search at s={surface:g}: E_r = {field:+.2f} kV/m", flush=True)
-print("DKX E_r = 0 row: compiling and solving", flush=True)
+    print(f"Ambipolar search at s={surface:g}: E_r = {field:+.2f} kV/m")
+print("DKX E_r = 0 row: compiling and solving")
 clock = time.perf_counter()
 s, _, j_zero = zero_er.current_profiles(equilibrium.state, equilibrium.runtime)
 jax.block_until_ready(j_zero)
-print(f"E_r = 0 row: {time.perf_counter() - clock:.0f} s (compilation and execution)", flush=True)
-print("DKX ambipolar row: compiling and solving", flush=True)
+print(f"E_r = 0 row: {time.perf_counter() - clock:.0f} s (compilation and execution)")
+print("DKX ambipolar row: compiling and solving")
 clock = time.perf_counter()
 _, _, j_amb = ambipolar.current_profiles(equilibrium.state, equilibrium.runtime, roots)
 jax.block_until_ready(j_amb)
-print(f"ambipolar row: {time.perf_counter() - clock:.0f} s (compilation and execution)", flush=True)
-print("DKX ambipolar row: starting the warm solve", flush=True)
+print(f"ambipolar row: {time.perf_counter() - clock:.0f} s (compilation and execution)")
+print("DKX ambipolar row: starting the warm solve")
 clock = time.perf_counter()
 jax.block_until_ready(ambipolar.current_profiles(equilibrium.state, equilibrium.runtime, roots))
-print(f"ambipolar row: {time.perf_counter() - clock:.1f} s (warm)", flush=True)
+print(f"ambipolar row: {time.perf_counter() - clock:.1f} s (warm)")
 geometry = redl_geometry_from_state(equilibrium.state, equilibrium.runtime, surfaces=np.asarray(s))
 j_redl = j_dot_B_redl(profiles, geometry, 0)[0]
 s, j_zero, j_amb, j_redl = (np.asarray(v) for v in (s, j_zero, j_amb, j_redl))
@@ -168,19 +167,19 @@ for row in zip(s, er, root_slope, j_zero / 1e6, j_amb / 1e6, j_redl / 1e6):
 
 problem = opt.VmecProblem.from_tuples(inp, [(ambipolar, 0.0, 1.0)], max_mode=1)
 names = list(problem.dof_names)
-print("DKX implicit Jacobian: compiling and evaluating", flush=True)
+print("DKX implicit Jacobian: compiling and evaluating")
 clock = time.perf_counter()
 jacobian = np.asarray(problem.residual_jac(problem.x0))
-print(f"Jacobian row: {time.perf_counter() - clock:.0f} s (compilation and execution)", flush=True)
+print(f"Jacobian row: {time.perf_counter() - clock:.0f} s (compilation and execution)")
 for name in CHECK_DOFS:
     k = names.index(name)
     step = np.zeros_like(problem.x0)
     step[k] = FD_STEP
-    print(f"{name}: starting two finite-difference solves", flush=True)
+    print(f"{name}: starting two finite-difference solves")
     central = (problem.residual(problem.x0 + step) - problem.residual(problem.x0 - step)) / (2 * FD_STEP)
     error = np.linalg.norm(jacobian[:, k] - central) / np.linalg.norm(central)
     print(f"d<j.B>/d{name}: implicit {jacobian[:, k].tolist()}, "
-          f"finite differences {central.tolist()} A T/m^2 per m, relative error {error:.1%}", flush=True)
+          f"finite differences {central.tolist()} A T/m^2 per m, relative error {error:.1%}")
     assert error < FD_TOLERANCE, f"{name}: the implicit Jacobian disagrees with differences"
 
 ### Print, plot and save ######################################################

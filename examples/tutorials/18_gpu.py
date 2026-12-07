@@ -28,7 +28,6 @@ import lzma
 import shutil
 import time
 from dataclasses import replace
-from functools import partial
 from pathlib import Path
 
 import jax
@@ -54,8 +53,8 @@ for platform in ("cpu", "gpu"):
         except RuntimeError:
             pass  # this backend is unavailable in the current JAX configuration
 platforms = sorted(devices_by_platform)
-print(f"JAX {jax.__version__}, devices: {devices_by_platform}", flush=True)
-emit = partial(print, flush=True)
+print(f"JAX {jax.__version__}, devices: {devices_by_platform}")
+emit = print
 case = dkx.Case.from_file(CASE_FILE)
 wout = case.geometry_path
 if not wout.exists():  # shipped as .nc.xz: decompress once, as in tutorial 04
@@ -70,14 +69,14 @@ for platform in platforms:
     seconds[platform] = []
     for repeat in range(REPEATS):
         phase = "first solve (compilation and execution)" if repeat == 0 else f"repeat solve {repeat}"
-        print(f"{platform}: {phase} started", flush=True)
+        print(f"{platform}: {phase} started")
         start = time.perf_counter()
         results[platform] = dkx.run(on_device, emit=emit)
         seconds[platform].append(time.perf_counter() - start)
         route = results[platform].certificate()["solver_route"]
-        print(f"{platform}: {phase} complete in {seconds[platform][-1]:.1f} s, route={route}", flush=True)
+        print(f"{platform}: {phase} complete in {seconds[platform][-1]:.1f} s, route={route}")
 
-    print(f"{platform}: preparing {len(ER_KV_M)} E_r points on {len(devices)} device(s)", flush=True)
+    print(f"{platform}: preparing {len(ER_KV_M)} E_r points on {len(devices)} device(s)")
     batch_size = max(SCAN_BATCH_SIZE, len(devices))
     accepted = []
     with jax.default_device(devices[0]):
@@ -87,17 +86,16 @@ for platform in platforms:
             fields = ER_KV_M[offset:offset + batch_size]
             phase = " (compilation and execution)" if offset == 0 else ""
             print(f"{platform}: E_r points {offset + 1}-{offset + len(fields)}/{len(ER_KV_M)} "
-                  f"started{phase}, method={problem.solve_method}", flush=True)
+                  f"started{phase}, method={problem.solve_method}")
             scan = dkx.batched_er_scan(problem, fields, devices=devices, retain_full_state=True)
             converged = np.asarray(scan.algebraic_converged)
             if offset == 0:
-                print(f"{platform}: first scan batch complete, route={scan.executed_method}", flush=True)
+                print(f"{platform}: first scan batch complete, route={scan.executed_method}")
             for index, (field, ok) in enumerate(zip(fields, converged), start=offset + 1):
-                print(f"{platform}: E_r point {index}/{len(ER_KV_M)} at {field:+.2f} kV/m. Converged: {ok}",
-                      flush=True)
+                print(f"{platform}: E_r point {index}/{len(ER_KV_M)} at {field:+.2f} kV/m. Converged: {ok}")
             accepted.extend(converged)
     print(f"{platform}: E_r scan of {len(accepted)} points in {time.perf_counter() - start:.1f} s, "
-          f"compilation included. all converged: {all(accepted)}", flush=True)
+          f"compilation included. all converged: {all(accepted)}")
 
 # 4. Plot, save and print
 OUT.mkdir(parents=True, exist_ok=True)

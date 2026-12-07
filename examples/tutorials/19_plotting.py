@@ -19,7 +19,6 @@ Runtime:          about 29 s on a loaded 36-core CPU node, compilation included.
 """
 
 # 1. Imports
-from functools import partial
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -34,9 +33,9 @@ SPECIES = ("protons", "electrons")  # species order in the deck
 
 # 3. Run -- the output file is what dkx.plot reads
 OUT.mkdir(parents=True, exist_ok=True)
-print("DKX profile and SFINCS output: preparing the first solve (includes compilation)", flush=True)
-run = dkx.run(DECK, out_path=OUT / "sfincsOutput.h5", emit=partial(print, flush=True))
-print("DKX profile and SFINCS output: solve complete", flush=True)
+print("DKX profile and SFINCS output: preparing the first solve (includes compilation)")
+run = dkx.run(DECK, out_path=OUT / "sfincsOutput.h5", emit=print)
+print("DKX profile and SFINCS output: solve complete")
 
 # 4. Plot, save and print
 panels = dkx.plot(run, OUT / "panels.png")
