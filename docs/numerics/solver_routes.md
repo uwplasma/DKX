@@ -315,6 +315,12 @@ and below ({doc}`../benchmarks/analytic_limits`).
 
 ## Recycled Krylov
 
+On a GPU, the dense-band and reusable coarse guards check both the build
+peak and the solve peak. The latter includes the retained factors, any
+additional factor copy used inside substitution loops, and the GCROT workspace
+for the initial restart and recycle dimensions. Both estimates are compared
+with available JAX allocator memory on the selected device.
+
 When the operator is not block tridiagonal in $L$ (full Fokker–Planck or
 improved Sugama collisions, full-trajectory $E_r$ terms, magnetic drifts,
 $\Phi_1$), the route runs matrix-free GCROT-recycled flexible GMRES on

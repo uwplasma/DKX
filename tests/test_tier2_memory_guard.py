@@ -678,3 +678,21 @@ def test_float32_rows_are_inverted_on_an_accelerator_only(monkeypatch):
         with pytest.warns(RuntimeWarning, match="float32"):
             build_coarse_preconditioner(op)
         assert seen[-1] is inverse
+
+
+def test_coarse_gpu_guards_charge_the_krylov_workspace():
+    from dkx.memory_model import gpu_gcrot_workspace_bytes
+
+    op = _small_op()
+    workspace = gpu_gcrot_workspace_bytes(op.total_size, restart=200, recycle_dim=8)
+    bands = coarse_preconditioner_band_bytes(op)
+    factors = coarse_preconditioner_factor_bytes(op)
+
+    # Here GCROT sets the peak. One fewer byte rules out each storage route.
+    dense_peak = bands + 4 * op.f_size + workspace
+    assert _coarse_bands_fit(op, gpu_krylov_memory=(dense_peak, workspace))
+    assert not _coarse_bands_fit(op, gpu_krylov_memory=(dense_peak - 1, workspace))
+    assert not _coarse_bands_fit(op, indexed_in_loop=True, gpu_krylov_memory=(dense_peak, workspace))
+    factor_peak = 2 * factors + workspace
+    assert _coarse_factors_fit(op, gpu_krylov_memory=(factor_peak, workspace))
+    assert not _coarse_factors_fit(op, gpu_krylov_memory=(factor_peak - 1, workspace))
