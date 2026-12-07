@@ -118,3 +118,33 @@ def test_the_cache_probe_does_not_race_between_processes_starting_together(tmp_p
     assert all(answers)
     assert list(tmp_path.iterdir()) == []
     assert not runtime._is_writable_dir(str(tmp_path / "missing"))
+
+
+def test_executables_are_released_before_the_mapping_limit(monkeypatch, tmp_path) -> None:
+    # Perlmutter (vm.max_map_count = 65530): one serial pass over
+    # tests/test_physics_limits.py reached 74551 mappings, and the next compile
+    # aborted the process ("Failed to materialize symbols" with the cache off).
+    import types
+
+    limit = tmp_path / "max_map_count"
+    limit.write_text("1000\n")
+    counts = [400, 600, 300, 520, 900, 350]
+    cleared: list[int] = []
+    monkeypatch.setattr(runtime, "_MAP_LIMIT_FILE", str(limit))
+    monkeypatch.setattr(runtime, "_map_count", lambda: counts.pop(0))
+    monkeypatch.setitem(runtime._MAP_STATE, "floor", 0)
+    monkeypatch.setitem(runtime._MAP_STATE, "warned", False)
+    fake = types.SimpleNamespace(clear_caches=lambda: cleared.append(1))
+    assert runtime._relieve_map_pressure(fake) is False  # 400 < half the limit
+    with pytest.warns(RuntimeWarning, match="vm.max_map_count=1000"):
+        assert runtime._relieve_map_pressure(fake) is True  # 600: released, 300 left
+    assert runtime._relieve_map_pressure(fake) is False  # 520 < 300 + a quarter
+    assert runtime._relieve_map_pressure(fake) is True  # 900
+    assert cleared == [1, 1]
+    monkeypatch.setattr(runtime, "_MAP_LIMIT_FILE", str(tmp_path / "absent"))
+    assert runtime._relieve_map_pressure(fake) is False  # not Linux
+
+
+def test_map_count_reads_this_process() -> None:
+    count = runtime._map_count()
+    assert count is None or count > 0
