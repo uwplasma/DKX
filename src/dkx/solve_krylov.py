@@ -39,6 +39,7 @@ from dkx.drift_kinetic import (  # noqa: E402
 from dkx.memory_model import (  # noqa: E402
     _GPU_GCROT_BASIS_ARRAYS,
     coupled_precond_peak_bytes,
+    gpu_gcrot_workspace_bytes,
 )
 from dkx.profiling import (  # noqa: E402
     make_emit,
@@ -357,14 +358,20 @@ def _auto_preconditioner(
     base = replace(op, with_er_xidot=False, with_er_xdot=False, with_magnetic_drifts=False)
     if _is_traced(*jax.tree_util.tree_leaves(op)) or not coupled_available(base)[0]:
         return "coarse"
+    gpu = device.platform == "gpu" if device is not None else jax.default_backend() == "gpu"
+    memory = _device_memory_stats(device)
+    coarse_memory = {}
+    if gpu and memory is not None:
+        coarse_memory["indexed_in_loop"] = True
+        coarse_memory["gpu_krylov_memory"] = (
+            memory[1], gpu_gcrot_workspace_bytes(op.total_size, restart, recycle_dim),
+        )
     if (
         (op.with_er_xidot or op.with_er_xdot)
         and float(jnp.abs(op.dphi_hat_dpsi_hat_kinetic)) != 0.0
-        and _coarse_bands_fit(op)
+        and _coarse_bands_fit(op, **coarse_memory)
     ):
         return "coarse_triangle"
-    gpu = device.platform == "gpu" if device is not None else jax.default_backend() == "gpu"
-    memory = _device_memory_stats(device)
     if memory is not None:
         physical, available = memory
     elif gpu:
@@ -415,7 +422,8 @@ def _resolve_preconditioner(
     return name
 
 def build_tier2_preconditioner(
-    op: KineticOperator, kind: str, *, drop_l_coupling: bool = False
+    op: KineticOperator, kind: str, *, drop_l_coupling: bool = False,
+    gpu_krylov_memory: tuple[float, int] | None = None,
 ) -> tuple[Callable[[jnp.ndarray], jnp.ndarray], Callable[[jnp.ndarray], jnp.ndarray]]:
     """``(precond, precond_t)`` for the requested Krylov preconditioner.
 
@@ -432,11 +440,11 @@ def build_tier2_preconditioner(
     none changes the solution: they change how fast the Krylov route gets
     there.
     """
-    if kind == "coarse":
-        return build_coarse_preconditioner(op, drop_l_coupling=drop_l_coupling)
-    if kind == "coarse_triangle":
+    if kind in ("coarse", "coarse_triangle"):
         return build_coarse_preconditioner(
-            op, drop_l_coupling=drop_l_coupling, retain_speed_triangle=True
+            op, drop_l_coupling=drop_l_coupling,
+            retain_speed_triangle=kind == "coarse_triangle",
+            gpu_krylov_memory=gpu_krylov_memory,
         )
     if kind == "coupled":
         from dkx.structured_direct import coupled_preconditioner  # noqa: PLC0415
@@ -503,8 +511,18 @@ def _solve_tier2(
             emit(f"[dkx.solve] building the {preconditioner} preconditioner ...")
         if profiler is not None:
             profiler.mark("preconditioner_build.start")
+        coarse_memory = {}
+        if not traced and isinstance(rhs2d, jax.Array) and preconditioner in ("coarse", "coarse_triangle"):
+            devices = rhs2d.devices()
+            device = next(iter(devices)) if len(devices) == 1 else None
+            if device is not None and device.platform == "gpu":
+                memory = _device_memory_stats(device)
+                if memory is not None:
+                    coarse_memory["gpu_krylov_memory"] = (
+                        memory[1], gpu_gcrot_workspace_bytes(op.total_size, restart, recycle_dim),
+                    )
         precond, precond_t = build_tier2_preconditioner(
-            op, preconditioner, drop_l_coupling=drop_l_coupling_in_precond
+            op, preconditioner, drop_l_coupling=drop_l_coupling_in_precond, **coarse_memory,
         )
         # Force asynchronous construction to complete so the "build" timing is
         # real compute, not JAX dispatch latency.  The coarse routes synchronize

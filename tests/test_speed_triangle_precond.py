@@ -479,7 +479,7 @@ def test_auto_takes_the_triangle_when_the_er_terms_are_active(tmp_path, monkeypa
     )
     assert S._auto_preconditioner(with_er, 1e3) == "coarse_triangle"
     assert S._auto_preconditioner(replace(with_er, dphi_hat_dpsi_hat_kinetic=jnp.asarray(0.0)), 1e3) == "coupled"
-    monkeypatch.setattr(S, "_coarse_bands_fit", lambda _op, itemsize=8: False)
+    monkeypatch.setattr(S, "_coarse_bands_fit", lambda _op, **_kwargs: False)
     assert S._auto_preconditioner(with_er, 1e3) == "coupled"
 
 

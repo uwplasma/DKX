@@ -11,6 +11,12 @@ if TYPE_CHECKING:
     from dkx.drift_kinetic import KineticOperator
 
 
+def gpu_gcrot_workspace_bytes(total_size: int, restart: int, recycle_dim: int) -> int:
+    """Float64 GCROT workspace with V, Z, recycled directions and XLA copies."""
+    vectors = _GPU_GCROT_BASIS_ARRAYS * (restart + recycle_dim) + 14
+    return 8 * total_size * vectors
+
+
 def coupled_precond_peak_bytes(
     op: KineticOperator,
     keep: int,
@@ -48,9 +54,7 @@ def coupled_precond_peak_bytes(
     border = 8 * op.f_size * (4 * op.extra_size + 3 * op.n_species)
     storage = dense + tail + bands + pivots + border
 
-    # Allow an XLA copy of each GCROT basis and recycled subspace.
-    vectors = _GPU_GCROT_BASIS_ARRAYS * (restart + recycle_dim) + 14
-    gcrot = 8 * op.total_size * vectors
+    gcrot = gpu_gcrot_workspace_bytes(op.total_size, restart, recycle_dim)
     # Assembly and CUDA LU can keep four dense block buffers and two
     # per-pair angular buffers live. The floor covers smaller JAX workspaces.
     build_workspace = 4 * largest_block + 16 * pairs[0] * angles**2
