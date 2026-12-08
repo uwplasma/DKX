@@ -379,7 +379,11 @@ def _build_generated_full_solver(
     Factors stay grouped by active chain length; inactive pitch padding is
     never factored. The returned solve handles matrix RHSs and both borders.
     For the shifted chain K + gamma*b*c^T, the border correction enforces
-    c^T*f = r_c; transposition swaps b and c and preserves gamma.
+    c^T*f = r_c; transposition swaps b and c and preserves gamma. The border
+    responses K^-1 b and K^-T c depend only on the operator, so they are
+    solved once here rather than as an extra RHS column in every solve. The
+    extra column made a one-RHS solve two columns wide, and LLVM's loop
+    vectorizer in jaxlib 0.6.2 on arm64 crashed on that (n, m, 2) layout.
     """
     coef = _truncated_coefficients(op)
     ns, nx, nl, nt, nz = op.f_shape
@@ -401,10 +405,15 @@ def _build_generated_full_solver(
             return _truncated_block_fn(coef, nl, *values, shift_border=bordered)
         def factor(values, nb=nb):
             state = block_thomas_factor_fn(blocks(values), nb, store_offdiagonals=False)
-            return state.delta_lu, state.delta_piv
+            if not bordered:
+                return state.delta_lu, state.delta_piv, None
+            unit = jnp.zeros((nb, m, 1), dtype=coef["b0"].dtype)
+            responses = tuple(block_thomas_solve(state, unit.at[0, :, 0].set(e), transpose=t)[:, :, 0]
+                              for e, t in ((coef["b0"], False), (coef["c0"], True)))
+            return state.delta_lu, state.delta_piv, responses
         batch_size = None if min(width, count) == 1 else min(width, count)
-        lu, piv = jax.lax.map(factor, inputs, batch_size=batch_size)
-        prepared.append((nb, idx, inputs, lu, piv, batch_size))
+        lu, piv, responses = jax.lax.map(factor, inputs, batch_size=batch_size)
+        prepared.append((nb, idx, inputs, lu, piv, responses, batch_size))
 
     def solve_prepared(rhs, transpose=False):
         nr = rhs.shape[1]
@@ -412,22 +421,21 @@ def _build_generated_full_solver(
         rc = (rhs[op.f_size:].reshape(ns, nx, nr) if bordered
               else jnp.zeros((ns, nx, nr), dtype=rhs.dtype))
         fields, sources = jnp.zeros_like(rf), jnp.zeros_like(rc)
-        b, c = (coef["c0"], coef["b0"]) if transpose else (coef["b0"], coef["c0"])
-        for nb, idx, inputs, lu, piv, batch_size in prepared:
+        c = coef["b0"] if transpose else coef["c0"]
+        for nb, idx, inputs, lu, piv, responses, batch_size in prepared:
             count = ns * len(idx)
             def solve_one(values, nb=nb):
-                coefficients, lu_one, piv_one, rhs_one, source = values
+                coefficients, lu_one, piv_one, z, rhs_one, source = values
                 block_fn = _truncated_block_fn(coef, nl, *coefficients, shift_border=bordered)
                 state = GeneratedBlockTridiagFactors(lu_one, piv_one, block_fn, nb, rhs.dtype)
+                y = block_thomas_solve(state, rhs_one, transpose=transpose)
                 if bordered:
-                    border = jnp.zeros((nb, m, 1), dtype=rhs.dtype).at[0, :, 0].set(b)
-                    solution = block_thomas_solve(state, jnp.concatenate((rhs_one, border), axis=2), transpose=transpose)
-                    y, z = solution[:, :, :nr], solution[:, :, nr]
                     shift = (c @ y[0] - source) / (c @ z[0])
                     return y - z[:, :, None] * shift, coefficients[4] * source + shift
-                return block_thomas_solve(state, rhs_one, transpose=transpose), source
+                return y, source
+            z = None if responses is None else responses[int(transpose)]
             f, s = jax.lax.map(solve_one,
-                (inputs, lu, piv, rf[:, idx, :nb].reshape(count, nb, m, nr),
+                (inputs, lu, piv, z, rf[:, idx, :nb].reshape(count, nb, m, nr),
                  rc[:, idx].reshape(count, nr)), batch_size=batch_size)
             fields = fields.at[:, idx, :nb].set(f.reshape(ns, len(idx), nb, m, nr))
             sources = sources.at[:, idx].set(s.reshape(ns, len(idx), nr))
