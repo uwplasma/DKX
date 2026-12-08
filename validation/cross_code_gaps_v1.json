@@ -1781,8 +1781,6 @@
           ],
           "scan_index": 0,
           "FSABFlow": -0.000350709176462257,
-          "particleFlux_vm_psiHat": 6.100067136993129e-08,
-          "heatFlux_vm_psiHat": 1.5192312450685467e-07,
           "seconds": [
             705.64
           ],
