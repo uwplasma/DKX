@@ -13,6 +13,7 @@ import copy
 import getpass
 import json
 import os
+import re
 import socket
 from pathlib import Path
 
@@ -44,7 +45,8 @@ def test_doctor_prints_every_section_and_exits_zero_without_a_gpu(cached, capsys
                     "Environment set by DKX and JAX at startup:", "What auto chooses here:", "batched scans:",
                     "CPU threads:", "memory:", "Self-test", "Status: no blocking problem found."):
         assert section in out, section
-    assert "cpu:0: ok, gradient matches a central difference" in out
+    # Older jax (0.6.2) names the CPU device TFRT_CPU_0, current releases cpu:0.
+    assert re.search(r"(cpu:0|TFRT_CPU_0): ok, gradient matches a central difference", out)
 
 
 def test_doctor_json_is_machine_readable(cached, capsys) -> None:
