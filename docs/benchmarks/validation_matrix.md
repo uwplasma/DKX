@@ -138,6 +138,33 @@ finite differences below the recorded `1e-4` relative-error gate
 (`tools/publication_figures/generate_autodiff_sensitivity_validation.py`).
 ```
 
+```{figure} ../_static/figures/paper/dkx_fig1_lhd_collisionality_reaudit_fast.png
+:alt: Fast four-point LHD collisionality rerun, FP and PAS.
+:width: 80%
+
+Fast four-point LHD collisionality rerun of the normalized transport matrix
+$L_{ij}$ against $\nu'$, FP and PAS separated, for branch-level regression checks. The release claim is the full scan in {doc}`analytic_limits`
+(`tools/publication_figures/generate_sfincs_paper_figs.py --case lhd --fast`).
+```
+
+```{figure} ../_static/figures/paper/dkx_fig2_w7x_collisionality_reaudit_fast.png
+:alt: Fast four-point W7-X collisionality rerun, FP and PAS.
+:width: 80%
+
+The same fast rerun on W7-X
+(`tools/publication_figures/generate_sfincs_paper_figs.py --case w7x --fast`).
+```
+
+```{figure} ../_static/figures/paper/dkx_er_trajectory_sweep_stellarator_fast_reference.png
+:alt: Stellarator E_r sweep across DKES, partial and full trajectory models on the fast grid.
+:width: 80%
+
+Stellarator $E_r$ sweep across the three trajectory models on the fast grid, at
+$E_r = -8.59, 0, 8.59$ (normalized). On this coarse grid the three models
+nearly coincide; the full-resolution sweep in {doc}`cross_code` is the
+release claim (`tools/publication_figures/generate_er_trajectory_sweep.py --fast`).
+```
+
 ## The suite benchmark entry
 
 ```{figure} ../_static/figures/paper/dkx_fortran_suite_benchmark_summary.png
