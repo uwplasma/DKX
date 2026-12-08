@@ -6,7 +6,7 @@
       "claim_status": "release_ready",
       "blocks_current_release": false,
       "evidence": "checked-in full-resolution LHD summary and figure artifacts",
-      "promotion_gate": "Keep the fixed scan-input writer, seven-point FP/PAS ladder, and FP/PAS separation assertions green before using this as release evidence"
+      "promotion_gate": "Keep the fixed scan-input writer, eleven-point FP/PAS ladder, and FP/PAS separation assertions green before using this as release evidence"
     },
     "kind": "literature_reproduction",
     "literature": [
@@ -21,7 +21,7 @@
     ],
     "claims": [
       "Audited full LHD ion transport matrix elements versus collisionality at Er=0",
-      "The corrected full-resolution branch emits 14 FP/PAS rows on a seven-point collisionality ladder"
+      "The full-resolution scan emits 22 FP/PAS rows on an eleven-point collisionality ladder from nu' = 0.1 to 100"
     ],
     "source_code": [
       "tools/publication_figures/generate_sfincs_paper_figs.py"
@@ -31,7 +31,7 @@
       "tests/test_collisionality_artifact.py"
     ],
     "acceptance_gates": [
-      "Summary artifact contains both Fokker-Planck and PAS labels on the seven-point collisionality ladder",
+      "Summary artifact contains both Fokker-Planck and PAS labels on the eleven-point collisionality ladder",
       "Figure and JSON are generated from the fixed scan-input writer",
       "FP/PAS separation assertions pass before using this lane as a publication-facing artifact"
     ]
@@ -43,7 +43,7 @@
       "claim_status": "release_ready",
       "blocks_current_release": false,
       "evidence": "checked-in full-resolution W7-X summary and figure artifacts",
-      "promotion_gate": "Keep the fixed scan-input writer, seven-point FP/PAS ladder, and FP/PAS separation assertions green before using this as release evidence"
+      "promotion_gate": "Keep the fixed scan-input writer, eleven-point FP/PAS ladder, and FP/PAS separation assertions green before using this as release evidence"
     },
     "kind": "literature_reproduction",
     "literature": [
@@ -58,7 +58,7 @@
     ],
     "claims": [
       "Audited full W7-X ion transport matrix elements versus collisionality at Er=0",
-      "The corrected full-resolution branch emits 14 FP/PAS rows on a seven-point collisionality ladder"
+      "The full-resolution scan emits 22 FP/PAS rows on an eleven-point collisionality ladder from nu' = 0.1 to 100"
     ],
     "source_code": [
       "tools/publication_figures/generate_sfincs_paper_figs.py"
@@ -68,7 +68,7 @@
       "tests/test_collisionality_artifact.py"
     ],
     "acceptance_gates": [
-      "Summary artifact contains both Fokker-Planck and PAS labels on the seven-point collisionality ladder",
+      "Summary artifact contains both Fokker-Planck and PAS labels on the eleven-point collisionality ladder",
       "Figure and JSON are generated from the fixed scan-input writer",
       "FP/PAS separation assertions pass before using this lane as a publication-facing artifact"
     ]
