@@ -85,11 +85,11 @@ difference, scaled by the largest component:
 
 | Cell | Fluxes | Flows | Gate |
 | --- | --- | --- | --- |
-| W7-X ambipolar $E_r$, rN 0.3/0.5/0.7 | root shift 1.1e-4 / 2.4e-7 / 1.0e-6 | — | 2e-4 |
+| W7-X ambipolar $E_r$, rN 0.3/0.5/0.7 | root shift 1.1e-4 / 2.4e-7 / 1.0e-6 | n/a | 2e-4 |
 | Precise QA / QH (Landreman–Paul 2022) | 2.6e-4 / 5.6e-5 | 1.8e-3 / 1.6e-3 | 5e-4 / 2.5e-3 |
 | W7-X Boozer `.bc` (geometryScheme 11) | 2.2e-7 | 1.4e-3 | 5e-4 / 2.5e-3 |
 | $E_r$ sweep DKES/partial/full, $E_r$ = −5, 0, +5 | ≤ 1.3e-6 | ≤ 1.6e-3 | 5e-4 / 2.5e-3 |
-| RHSMode 2 / RHSMode 3 transport matrix | 8.0e-10 / 2.3e-10 | — | 1e-9 |
+| RHSMode 2 / RHSMode 3 transport matrix | 8.0e-10 / 2.3e-10 | n/a | 1e-9 |
 | W7-X `.bc` $\Phi_1$ in the kinetic equation, $E_r = -2$, H, e, C$^{6+}$, four grids up to 9x35x32x4 | ≤ 1.2e-7 | ≤ 1.8e-5 | 5e-4 / 2.5e-3 |
 | Improved Sugama vs SFINCS FP (diagnostic) | 4.4e-3 | 3.5e-2 | none |
 
