@@ -93,6 +93,12 @@ When ``--skip-existing`` is used, the generator keeps completed scan points and
 prunes only stale subdirectories that do not contain ``sfincsOutput.h5`` before
 rerunning the missing points.
 
+The fast four-point regression figures are checked in as
+`docs/_static/figures/paper/dkx_fig1_lhd_collisionality_reaudit_fast.png`,
+`dkx_fig2_w7x_collisionality_reaudit_fast.png` and
+`dkx_er_trajectory_sweep_stellarator_fast_reference.png`. Their summaries are not
+tracked; `--fast` writes them to `--summary-dir` in under 20 s on a CPU.
+
 The full collisionality figure family is checked in as:
 - `tools/publication_figures/artifacts/lhd_collisionality_summary.json`
 - `docs/_static/figures/paper/dkx_fig1_lhd_collisionality.png`

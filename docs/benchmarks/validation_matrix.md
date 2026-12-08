@@ -85,11 +85,11 @@ difference, scaled by the largest component:
 
 | Cell | Fluxes | Flows | Gate |
 | --- | --- | --- | --- |
-| W7-X ambipolar $E_r$, rN 0.3/0.5/0.7 | root shift 1.1e-4 / 2.4e-7 / 1.0e-6 | — | 2e-4 |
+| W7-X ambipolar $E_r$, rN 0.3/0.5/0.7 | root shift 1.1e-4 / 2.4e-7 / 1.0e-6 | n/a | 2e-4 |
 | Precise QA / QH (Landreman–Paul 2022) | 2.6e-4 / 5.6e-5 | 1.8e-3 / 1.6e-3 | 5e-4 / 2.5e-3 |
 | W7-X Boozer `.bc` (geometryScheme 11) | 2.2e-7 | 1.4e-3 | 5e-4 / 2.5e-3 |
 | $E_r$ sweep DKES/partial/full, $E_r$ = −5, 0, +5 | ≤ 1.3e-6 | ≤ 1.6e-3 | 5e-4 / 2.5e-3 |
-| RHSMode 2 / RHSMode 3 transport matrix | 8.0e-10 / 2.3e-10 | — | 1e-9 |
+| RHSMode 2 / RHSMode 3 transport matrix | 8.0e-10 / 2.3e-10 | n/a | 1e-9 |
 | W7-X `.bc` $\Phi_1$ in the kinetic equation, $E_r = -2$, H, e, C$^{6+}$, four grids up to 9x35x32x4 | ≤ 1.2e-7 | ≤ 1.8e-5 | 5e-4 / 2.5e-3 |
 | Improved Sugama vs SFINCS FP (diagnostic) | 4.4e-3 | 3.5e-2 | none |
 
@@ -136,6 +136,34 @@ release claim.
 sensitivities through a pinned full-system solve, which agree with centered
 finite differences below the recorded `1e-4` relative-error gate
 (`tools/publication_figures/generate_autodiff_sensitivity_validation.py`).
+```
+
+```{figure} ../_static/figures/paper/dkx_fig1_lhd_collisionality_reaudit_fast.png
+:alt: LHD transport matrix against collisionality on the fast grid, Fokker-Planck and pitch-angle scattering.
+:width: 80%
+
+LHD normalized transport matrix $L_{ij}$ against $\nu'$ on the fast four-point
+grid, Fokker–Planck and pitch-angle scattering, for branch-level regression
+checks. The full scan in {doc}`analytic_limits` is the release claim
+(`tools/publication_figures/generate_sfincs_paper_figs.py --case lhd --fast`).
+```
+
+```{figure} ../_static/figures/paper/dkx_fig2_w7x_collisionality_reaudit_fast.png
+:alt: W7-X transport matrix against collisionality on the fast grid, Fokker-Planck and pitch-angle scattering.
+:width: 80%
+
+The same fast scan on W7-X
+(`tools/publication_figures/generate_sfincs_paper_figs.py --case w7x --fast`).
+```
+
+```{figure} ../_static/figures/paper/dkx_er_trajectory_sweep_stellarator_fast_reference.png
+:alt: Stellarator E_r sweep across DKES, partial and full trajectory models on the fast grid.
+:width: 80%
+
+Stellarator fluxes, flow and bootstrap current for the three trajectory models
+on the fast grid at $E_r = -8.59, 0, 8.59$ kV/m. On this grid the three models
+nearly coincide. The full-resolution sweep in {doc}`cross_code` is the
+release claim (`tools/publication_figures/generate_er_trajectory_sweep.py --fast`).
 ```
 
 ## The suite benchmark entry

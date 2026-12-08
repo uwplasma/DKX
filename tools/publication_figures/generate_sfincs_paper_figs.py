@@ -685,23 +685,23 @@ def _plot_matrix_elements(
     out_path: Path,
     title: str,
     datasets: dict[str, tuple[np.ndarray, np.ndarray]],
-    y_label: str = "transportMatrix element",
+    y_label: str = "normalized transport coefficient",
 ) -> None:
-    fig, axes = plt.subplots(2, 2, figsize=(9, 6), constrained_layout=True, sharex=True)
+    fig, axes = plt.subplots(2, 2, figsize=(9, 6.5), layout="constrained", sharex=True)
     elements = [(0, 0), (0, 1), (1, 0), (1, 1)]
     for ax, (i, j) in zip(axes.flat, elements, strict=False):
-        for label, (nu, tm) in datasets.items():
-            ax.plot(nu, tm[:, i, j], marker="o", label=label)
+        for k, (label, (nu, tm)) in enumerate(datasets.items()):
+            ax.plot(nu, tm[:, i, j], marker="os^"[k % 3], linestyle=("-", "--", ":")[k % 3], label=label)
         ax.set_xscale("log")
-        ax.set_title(f"L{i+1}{j+1}")
+        ax.set_title(f"$L_{{{i+1}{j+1}}}$")
         ax.grid(True, which="both", alpha=0.3)
-    axes[1, 0].set_xlabel(r"$\nu'$")
-    axes[1, 1].set_xlabel(r"$\nu'$")
+    axes[1, 0].set_xlabel(r"normalized collisionality $\nu'$")
+    axes[1, 1].set_xlabel(r"normalized collisionality $\nu'$")
     axes[0, 0].set_ylabel(y_label)
     axes[1, 0].set_ylabel(y_label)
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper right")
     fig.suptitle(title)
+    fig.legend(handles, labels, loc="outside lower center", ncol=len(labels), frameon=False)
     fig.savefig(out_path, dpi=160)
     plt.close(fig)
 
@@ -732,7 +732,7 @@ def _plot_simakov_helander_limit(
         ax.set_title(f"|{name}| (dashed: " + ("Simakov-Helander $C/\\nu'$)" if asymptote is not None else "tail fit)"))
         ax.set_xlabel(r"$\nu'$")
         ax.grid(True, which="both", alpha=0.3)
-    axes[0].set_ylabel("transportMatrix element")
+    axes[0].set_ylabel("normalized transport coefficient")
     axes[0].legend(loc="best")
     fig.savefig(out_path, dpi=160)
     plt.close(fig)
@@ -756,8 +756,8 @@ def _plot_from_summaries(*, summary_dir: Path, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     lhd = _datasets_from_summary(summary_dir / "lhd_collisionality_summary.json")
     w7x = _datasets_from_summary(summary_dir / "w7x_collisionality_summary.json")
-    _plot_matrix_elements(out_path=out_dir / "dkx_fig1_lhd_collisionality.png", title="LHD collisionality scan (dkx)", datasets=lhd)
-    _plot_matrix_elements(out_path=out_dir / "dkx_fig2_w7x_collisionality.png", title="W7-X collisionality scan (dkx)", datasets=w7x)
+    _plot_matrix_elements(out_path=out_dir / "dkx_fig1_lhd_collisionality.png", title="LHD collisionality scan (DKX)", datasets=lhd)
+    _plot_matrix_elements(out_path=out_dir / "dkx_fig2_w7x_collisionality.png", title="W7-X collisionality scan (DKX)", datasets=w7x)
     audit = json.loads((summary_dir / "dkx_simakov_helander_limit_audit_summary.json").read_text())["cases"]
     coefficients = {
         label: audit[case]["appendix_b_geometry_audit"]["transport_matrix_coefficients_over_nuprime"]
@@ -950,7 +950,7 @@ def main() -> None:
         if not scan_only and fig1_data:
             _plot_matrix_elements(
                 out_path=out_dir / "dkx_fig1_lhd_collisionality.png",
-                title="LHD collisionality scan (dkx)",
+                title="LHD collisionality scan (DKX)",
                 datasets=fig1_data,
             )
 
@@ -1061,7 +1061,7 @@ def main() -> None:
         if not scan_only and fig2_data:
             _plot_matrix_elements(
                 out_path=out_dir / "dkx_fig2_w7x_collisionality.png",
-                title="W7-X collisionality scan (dkx)",
+                title="W7-X collisionality scan (DKX)",
                 datasets=fig2_data,
             )
 

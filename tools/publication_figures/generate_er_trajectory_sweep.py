@@ -154,7 +154,7 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--title",
-        default="Trajectory-model sweep versus radial electric field",
+        default="Trajectory-model sweep against radial electric field (DKX)",
         help="Figure title.",
     )
     parser.add_argument("--fast", action="store_true", help="Apply a bounded low-resolution override for quicker exploratory sweeps.")
@@ -245,35 +245,37 @@ def load_summary_json(path: Path) -> list[SweepRecord]:
 
 def plot_er_trajectory_sweep(*, records: list[SweepRecord], out_dir: Path, stem: str, title: str) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
-    fig, axes = plt.subplots(2, 2, figsize=(10, 7), constrained_layout=True)
+    fig, axes = plt.subplots(2, 2, figsize=(9, 6.5), layout="constrained", sharex=True)
     series = {
-        "particle_flux_vm_psi_hat": (axes[0, 0], r"$\Gamma_{\psi,\mathrm{vm}}$", "particle flux"),
-        "heat_flux_vm_psi_hat": (axes[0, 1], r"$Q_{\psi,\mathrm{vm}}$", "heat flux"),
-        "fsab_flow": (axes[1, 0], r"$\langle B u_\parallel \rangle$", "FSAB flow"),
-        "fsab_jhat": (axes[1, 1], r"$\langle J \cdot B \rangle$", "bootstrap current"),
+        "particle_flux_vm_psi_hat": (axes[0, 0], r"$\hat\Gamma_\psi$ (normalized)", "Particle flux"),
+        "heat_flux_vm_psi_hat": (axes[0, 1], r"$\hat Q_\psi$ (normalized)", "Heat flux"),
+        "fsab_flow": (axes[1, 0], r"$\langle \hat B \hat u_\parallel \rangle$ (normalized)", "Parallel flow"),
+        "fsab_jhat": (axes[1, 1], r"$\langle \hat J_\parallel \hat B \rangle$ (normalized)", "Bootstrap current"),
     }
 
     use_normalized = any(r.er_over_eres is not None for r in records)
     x_key = "er_over_eres" if use_normalized else "er"
-    xlabel = r"$E_r / E_r^{\mathrm{res}}$" if use_normalized else r"$E_r$"
+    xlabel = r"$E_r / E_r^{\mathrm{res}}$" if use_normalized else r"radial electric field $E_r$ (kV/m)"
 
     by_model: dict[str, list[SweepRecord]] = {}
     for rec in records:
         by_model.setdefault(rec.label, []).append(rec)
-    for label, model_records in by_model.items():
+    for k, (label, model_records) in enumerate(by_model.items()):
         model_records = sorted(model_records, key=lambda r: getattr(r, x_key) if getattr(r, x_key) is not None else r.er)
         x = np.asarray([getattr(r, x_key) if getattr(r, x_key) is not None else r.er for r in model_records], dtype=float)
         for field, (ax, ylabel, panel_title) in series.items():
             y = np.asarray([getattr(r, field) for r in model_records], dtype=float)
-            ax.plot(x, y, marker="o", label=label)
+            ax.plot(x, y, marker="os^"[k % 3], linestyle=("-", "--", ":")[k % 3], markersize=7 - 1.5 * (k % 3), label=label)
             ax.set_title(panel_title)
-            ax.set_xlabel(xlabel)
+            if any(ax is a for a in axes[1]):
+                ax.set_xlabel(xlabel)
             ax.set_ylabel(ylabel)
+            ax.ticklabel_format(axis="y", style="sci", scilimits=(-2, 3))
             ax.grid(True, which="both", alpha=0.3)
 
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper right")
     fig.suptitle(title)
+    fig.legend(handles, labels, loc="outside lower center", ncol=len(labels), frameon=False)
     fig.savefig(out_dir / f"{stem}.png", dpi=160)
     fig.savefig(out_dir / f"{stem}.pdf")
     plt.close(fig)
