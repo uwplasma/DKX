@@ -174,7 +174,7 @@ def test_a_missed_tolerance_is_reported_not_returned() -> None:
 
 
 def test_gradient_matches_finite_differences(electron_ion) -> None:
-    """``d<j.B>/d(dT/dpsi)`` through both PAS solves and the moment system."""
+    """``d<j.B>/d(dT/dpsi)``, reverse and forward mode, through the PAS solves and the moment system."""
     import dataclasses
 
     import jax
@@ -193,6 +193,7 @@ def test_gradient_matches_finite_differences(electron_ion) -> None:
     eps = 1e-4
     fd = (current(one + eps) - current(one - eps)) / (2 * eps)
     np.testing.assert_allclose(float(jax.grad(current)(one)), float(fd), rtol=1e-6)
+    np.testing.assert_allclose(float(jax.jvp(current, (one,), (one,))[1]), float(fd), rtol=1e-6)
 
 
 def test_retired_names_explain_themselves() -> None:
@@ -256,3 +257,87 @@ def test_loose_eager_solve_matches_the_strict_one_with_a_radial_electric_field()
                      for d in (False, True))  # fmt: skip
     assert eager[0] == pytest.approx(strict[0], rel=1e-6)
     np.testing.assert_allclose(eager[1], strict[1], rtol=1e-5)
+
+
+_ONE_SPECIES = {"RHSMode = 1": "RHSMode = 2", "Zs = 1 6": "Zs = 1", "mHats = 1.0d+0 6.0d+0": "mHats = 1.0d+0",
+                "nHats = 0.6d+0 0.0667d+0": "nHats = 1.0d+0", "THats = 0.5d+0 0.5d+0": "THats = 1.0d+0",
+                "dNHatdrHats = -6.0d+0 -0.5d+0": "dNHatdrHats = 0.0d+0",
+                "dTHatdrHats = -3.0d+0 -3.0d+0": "dTHatdrHats = 0.0d+0", "Nxi = 12": "Nxi = 16"}  # fmt: skip
+
+
+def test_transport_matrix_is_symmetric_and_carries_no_particle_flux() -> None:
+    """One ion species, ``RHSMode = 2`` tokamak: Onsager symmetry and intrinsic ambipolarity.
+
+    With a momentum-conserving operator an axisymmetric field carries no
+    single-species particle flux (``L11 = L12 = L21 = 0``) and the matrix is
+    symmetric (Onsager).  Measured on this deck (9x1x16x6):
+
+    ====================================  ==========  ==========  =========
+    quantity                              FP          corrected   PAS
+    ====================================  ==========  ==========  =========
+    ``|L11| / |L22|``                     3.1e-7      1.2e-4      0.26
+    ``|L12| / |L22|``                     2.1e-5      9.7e-5      0.42
+    ``|L13 - L31|`` / max                 6.6e-4      6.8e-4      8.1e-4
+    ``|L23 - L32|`` / max                 4.5e-4      3.2e-3      8.1e-4
+    ``L13``, ``L31``, ``L33`` / FP - 1    --          2e-5, -5e-6, -3.2e-3
+    ``L22``, ``L23``, ``L32`` / FP - 1    --          -0.140, -0.037, -0.039
+    ====================================  ==========  ==========  =========
+
+    The correction conserves momentum exactly in velocity space; ``L11`` stays at
+    the level of its Pfirsch-Schlueter split.  The ion heat conductivity ``L22``
+    is 14% low with 2, 3 or 4 Sonine terms: PAS on the non-Sonine remainder lacks
+    energy scattering, which the heat flux feels and the current does not.
+    """
+    import jax.numpy as jnp
+
+    from dkx.moments import transport_matrix_from_state_vectors
+    from dkx.momentum_correction import friction_drives, momentum_corrected_solve
+    from dkx.solve import solve
+    from dkx.writer import operator_containers
+
+    pas, fp = _operators(_ONE_SPECIES)
+    friction = friction_drives(pas, fp)
+
+    def matrix(op, states):
+        return np.asarray(transport_matrix_from_state_vectors(
+            *operator_containers(op), jnp.stack(states), rhs_mode=2, delta=op.delta, alpha=op.alpha,
+            g_hat=1.0, i_hat=0.0, iota=1.31, b0_over_bbar=1.0))  # fmt: skip
+
+    m_fp = matrix(fp, list(solve(fp, jnp.stack([fp.rhs(w) for w in (1, 2, 3)], axis=1), emit=None).x.T))
+    m = matrix(pas, [momentum_corrected_solve(pas, rhs=pas.rhs(w), friction=friction).state for w in (1, 2, 3)])
+    assert max(abs(m[0, 0]), abs(m[0, 1]), abs(m[1, 0])) < 1e-3 * abs(m[1, 1])
+    for i, j, tol in ((0, 2, 2e-3), (1, 2, 1e-2)):
+        assert abs(m[i, j] - m[j, i]) < tol * max(abs(m[i, j]), abs(m[j, i]))
+    np.testing.assert_allclose(m[[0, 2, 2], [2, 0, 2]], m_fp[[0, 2, 2], [2, 0, 2]], rtol=1e-2)
+
+
+def test_tokamak_bootstrap_against_redl() -> None:
+    """Circular tokamak, ``nu_e* = 0.087``: corrected ``<j.B>`` against Redl and FP.
+
+    The field and plasma of ``test_bootstrap_redl_tokamak.py`` (``n = 1e19 m^-3``,
+    Redl et al., Phys. Plasmas 28, 022502 (2021): ``3.02250e5 A T m^-2``).  On a
+    ``nu_e*`` scan 0.009 to 0.8 at ``25x1x64x7`` (96 below 0.03) the corrected
+    current is 0.947 to 0.981 of Redl and 6.0 to 6.3% below FP; FP is 1.010 to
+    1.047 of Redl; PAS is 1.16 to 1.24 of Redl.  The 6% gap to FP is the ion flow
+    (7-8% low) and does not close with more Sonine terms.  At this test's
+    ``25x1x48x7``: corrected 0.959, PAS 1.160 of Redl.
+    """
+    from dkx.drift_kinetic import kinetic_operator_from_namelist
+    from dkx.inputs import SfincsInput
+    from dkx.momentum_correction import momentum_corrected_solve
+    from dkx.namelist import parse_sfincs_input_text
+    from dkx.units import PARALLEL_CURRENT
+
+    params = dict(
+        geometryScheme=1, epsilon_t=0.1, epsilon_h=0.0, epsilon_antisymm=0.0, iota=0.4, GHat=3.7,
+        IHat=0.0, B0OverBBar=1.0, psiAHat=0.06845, aHat=0.37, inputRadialCoordinate=3, rN_wish=1.0,
+        inputRadialCoordinateForGradients=1, Zs=[1.0, -1.0], mHats=[1.0, 5.446170214e-4],
+        nHats=[0.1, 0.1], THats=[2.0, 2.0], dNHatdpsiNs=[-0.05] * 2, dTHatdpsiNs=[-1.0] * 2,
+        Delta=4.5694e-3, alpha=1.0, nu_n=8.330e-3, Er=0.0, Ntheta=25, Nzeta=1, Nx=7, Nxi=48, NL=4,
+    )  # fmt: skip
+    pas, fp = (kinetic_operator_from_namelist(parse_sfincs_input_text(
+        SfincsInput.from_params(**params, collisionOperator=c).to_namelist())) for c in (1, 0))  # fmt: skip
+    result = momentum_corrected_solve(pas, fp)
+    j = float(result.fsab_j) * PARALLEL_CURRENT
+    assert j / 3.02250e5 == pytest.approx(1.0, abs=0.06)
+    assert float(result.uncorrected_fsab_j) * PARALLEL_CURRENT / 3.02250e5 > 1.1

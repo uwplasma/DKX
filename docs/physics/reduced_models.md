@@ -149,6 +149,15 @@ not a finite-$\nu$ prediction, and it has no $\sqrt\nu$ or $E_r$ physics.
 
 ## Parallel-momentum correction
 
+The correction is a fast approximation. Against full linearized Fokker–Planck on the
+same grid its species flows are a few percent off, and its bootstrap current 1 to 12 %
+(6 % in a tokamak, 1 to 7 % on W7-X, 9 to 12 % in a quasi-helical field; table below)
+where the ion and electron currents do not cancel; where they nearly cancel, the
+relative error of the current is amplified (+56 % on a W7-X deck where the current is
+0.05 of the ion current). Its ion heat flux is off by more. Use the full Fokker–Planck operator
+(`collisionOperator = 0`) or the improved Sugama operator (`collisionOperator = 3`)
+when accuracy matters.
+
 Pitch-angle scattering (PAS) conserves particles but not parallel momentum, so its flows
 and bootstrap current are biased. `dkx.momentum_correction` keeps the cheap structured PAS
 solve and restores momentum by the moment method of Sugama & Nishimura (Phys. Plasmas 9,
@@ -212,6 +221,32 @@ and the validation in the pull request that introduced it):
 | p + e tokamak, $\epsilon_t = 0.05$, Maassberg gradients, $15\times1\times48\times10$; $\nu_n = 8.3\times10^{-5}, 10^{-4}, 10^{-3}, 10^{-2}$ (×8.33) | +55, +45, +64, +146 % | −9.1, −7.2, −5.3, +2.6 % |
 | W7-X standard (geometryScheme 4), same plasma, $15\times25\times48\times8$; $\nu_n = 8.3\times10^{-5}, 10^{-4}, 10^{-3}$ (×8.33) | +9.2, +39, +264 % | −9.4, −2.7, +18 % |
 | precise QA, $\beta = 2.5\,\%$ (VMEC), $21\times31\times32\times5$, $s = 0.25, 0.75$ | +85, +28 % | −11, −7.0 % |
+| circular tokamak of the Redl test, $25\times1\times64\times7$; $\nu_{e*} = 0.009$ to $0.8$ (seven densities) | +13 to +24 % | −6.0 to −6.3 % |
+| W7-X standard (geometryScheme 4), $dn/dr = -0.5$, $dT/dr = -2$, $15\times25\times64\times6$; $\nu_n = 2.6\times10^{-4}, 8.3\times10^{-4}, 2.6\times10^{-3}$ | +35, +41, +68 % | −6.5, −3.9, −1.3 % |
+| precise QH (Landreman & Paul 2022), $s = 0.5$, $25\times25\times48\times5$; density ×1, ×3, ×10 | +43, +42, +39 % | −12, −11, −9.0 % |
+| W7-X example deck `geometryScheme4_2species_withEr_fullTrajectories` ($13\times19\times48\times5$, $\nu_n = 8.3\times10^{-3}$), $E_r = -2$ ($E^*_i = 0.041$); same deck with DKES trajectories; $E_r = 0$ | +522, +530, +314 % | +56, +58, +20 % |
+
+The last row is the limit of the method, not a defect of one deck. There
+$\langle j\cdot B\rangle$ is a near-cancellation of the ion and electron currents: 0.05 of
+the ion current at $E_r = -2$ and 0.20 at $E_r = 0$. The corrected species flows are off
+by the usual few percent (ions +5.6 %, electrons +2.9 % at $E_r = -2$), which the
+cancellation turns into +56 %; the absolute error is 2.8 % of the ion current. It is not
+the $E_r$ trajectory terms (DKES trajectories give +58 %, $E^*$ is 0.04) nor the
+reference: the FP solve has a true residual of $6\times10^{-11}$, moves by 1.3 % at
+$17\times25\times64\times6$, and the improved Sugama operator is within 1.7 % of it.
+Compare the species currents when $\langle j\cdot B\rangle$ is small. A near
+cancellation amplifies the relative error of the net current.
+
+In the tokamak, W7-X and QH rows above the error is carried by the ion flow (corrected/FP − 1 of −7 to −8 %
+in the tokamak, −5 to −10 % on W7-X, −13 to −20 % on QH); the electron flow is within 3 %
+in the tokamak and on W7-X away from its sign change, and 3 to 12 % off on QH. The electrons scatter mostly off ions, a Lorentz
+(pitch-angle) process, so PAS on the non-Sonine remainder is close to exact for them; the
+ions scatter off ions with energy exchange that PAS drops. The same deficit shows in the
+single-species tokamak transport matrix, where the ion heat conductivity is 14 % low with
+2 to 4 Sonine terms (`tests/test_momentum_correction.py`). The correction is therefore a fast
+approximation, 1 to 12 % from full Fokker–Planck on the bootstrap current in these rows. When
+that is not accurate enough, solve with full Fokker–Planck (`collisionOperator = 0`) or with the
+improved Sugama operator (`collisionOperator = 3`), which keeps the full test-particle part.
 
 The W7-X row at $\nu_n = 8.3\times10^{-3}$ sits next to the sign change of the current, so
 its relative error is of a small number. On the QA equilibrium the same grid puts full
