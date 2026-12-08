@@ -680,6 +680,25 @@ def _fit_high_collisionality(nu: np.ndarray, y: np.ndarray, n_fit: int = 2) -> n
     return sign * np.exp(slope * np.log(nu) + intercept)
 
 
+def _setup_mpl() -> None:
+    plt.rcParams.update(
+        {
+            "figure.dpi": 140,
+            "savefig.dpi": 300,
+            "font.size": 11,
+            "axes.labelsize": 11,
+            "axes.titlesize": 12,
+            "legend.fontsize": 10,
+            "xtick.labelsize": 10,
+            "ytick.labelsize": 10,
+            "axes.grid": True,
+            "grid.alpha": 0.25,
+            "grid.linestyle": "-",
+            "lines.linewidth": 2.0,
+        }
+    )
+
+
 def _plot_matrix_elements(
     *,
     out_path: Path,
@@ -718,10 +737,10 @@ def _plot_simakov_helander_limit(
     dashed curve is a two-point power-law fit to the tail.
     """
 
-    fig, axes = plt.subplots(1, 2, figsize=(9, 4), constrained_layout=True, sharex=True)
+    fig, axes = plt.subplots(1, 2, figsize=(9, 4), layout="constrained", sharex=True)
     for ax, (name, j) in zip(axes, (("L11", 0), ("L12", 1)), strict=True):
         for k, (label, (nu, tm)) in enumerate(datasets.items()):
-            line = ax.plot(nu, np.abs(tm[:, 0, j]), marker="o", color=f"C{k}", label=label)[0]
+            line = ax.plot(nu, np.abs(tm[:, 0, j]), marker="os^"[k % 3], color=f"C{k}", label=label)[0]
             if asymptote is not None:
                 dashed = abs(asymptote[label][name]) / nu
             else:
@@ -729,11 +748,12 @@ def _plot_simakov_helander_limit(
             ax.plot(nu, dashed, linestyle="--", color=line.get_color(), alpha=0.7)
         ax.set_xscale("log")
         ax.set_yscale("log")
-        ax.set_title(f"|{name}| (dashed: " + ("Simakov-Helander $C/\\nu'$)" if asymptote is not None else "tail fit)"))
-        ax.set_xlabel(r"$\nu'$")
+        ax.set_title(f"$|L_{{{name[1:]}}}|$ (dashed: " + ("Simakov–Helander $C/\\nu'$)" if asymptote is not None else "tail fit)"))
+        ax.set_xlabel(r"normalized collisionality $\nu'$")
         ax.grid(True, which="both", alpha=0.3)
     axes[0].set_ylabel("normalized transport coefficient")
-    axes[0].legend(loc="best")
+    axes[0].legend(loc="best", frameon=False)
+    fig.suptitle("High-collisionality limit, Fokker–Planck (DKX)")
     fig.savefig(out_path, dpi=160)
     plt.close(fig)
 
@@ -772,6 +792,7 @@ def _plot_from_summaries(*, summary_dir: Path, out_dir: Path) -> None:
 
 def main() -> None:
     args = _parse_args()
+    _setup_mpl()
     out_dir = args.out_dir
     if args.plot_summaries:
         _plot_from_summaries(

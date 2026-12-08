@@ -37,24 +37,25 @@ DEFAULT_OUT_DIR = _REPO_ROOT / "docs" / "_static" / "figures" / "paper"
 DEFAULT_STEM = "dkx_publication_validation_dashboard"
 
 
+MARKERS = ("o", "s", "^")
+LINESTYLES = ("-", "--", ":")
+
+
 def _setup_mpl() -> None:
     mpl.rcParams.update(
         {
             "figure.dpi": 140,
             "savefig.dpi": 300,
-            "font.family": "DejaVu Sans",
-            "font.size": 10.5,
-            "axes.labelsize": 10.5,
-            "axes.titlesize": 11.5,
-            "legend.fontsize": 8.8,
-            "xtick.labelsize": 9.5,
-            "ytick.labelsize": 9.5,
+            "font.size": 11,
+            "axes.labelsize": 11,
+            "axes.titlesize": 12,
+            "legend.fontsize": 10,
+            "xtick.labelsize": 10,
+            "ytick.labelsize": 10,
             "axes.grid": True,
-            "grid.alpha": 0.22,
+            "grid.alpha": 0.25,
             "grid.linestyle": "-",
-            "lines.linewidth": 2.1,
-            "axes.spines.top": False,
-            "axes.spines.right": False,
+            "lines.linewidth": 2.0,
         }
     )
 
@@ -87,51 +88,39 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _plot_collisionality_panel(ax, records, *, title: str) -> None:
-    colors = {"Fokker-Planck": "#0f4c81", "PAS": "#d95f02"}
-    markers = {"Fokker-Planck": "o", "PAS": "s"}
-    for label in ("Fokker-Planck", "PAS"):
+    for k, label in enumerate(("Fokker-Planck", "PAS")):
         nuprime, l11 = l11_abs_series(records, label=label)
-        ax.loglog(
-            nuprime,
-            l11,
-            marker=markers[label],
-            color=colors[label],
-            label=label,
-        )
+        ax.loglog(nuprime, l11, color=f"C{k}", marker=MARKERS[k], linestyle=LINESTYLES[k], label=label)
     ax.set_title(title)
     ax.set_xlabel(r"normalized collisionality $\nu'$")
-    ax.set_ylabel(r"$|L_{11}|$")
-    ax.grid(True, which="both", alpha=0.24)
-    ax.legend(loc="best")
+    ax.set_ylabel(r"$|L_{11}|$ (normalized)")
+    ax.grid(True, which="both", alpha=0.3)
+    ax.legend(loc="best", frameon=False)
 
 
 def _plot_er_panel(ax, records, *, field: str, title: str, ylabel: str) -> None:
-    colors = {
-        "dkes": "#0f4c81",
-        "partial": "#1b9e77",
-        "full": "#d95f02",
-    }
-    markers = {"dkes": "o", "partial": "^", "full": "s"}
     by_model: dict[str, list[object]] = {}
     for record in records:
         by_model.setdefault(record.model, []).append(record)
-    for model in ("dkes", "partial", "full"):
+    for k, model in enumerate(("dkes", "partial", "full")):
         model_records = sorted(by_model[model], key=lambda record: record.er)
         x = np.asarray([record.er for record in model_records], dtype=float)
         y = np.asarray([float(getattr(record, field)) for record in model_records], dtype=float)
         ax.plot(
             x,
             y,
-            marker=markers[model],
-            color=colors[model],
+            color=f"C{k}",
+            marker=MARKERS[k],
+            linestyle=LINESTYLES[k],
+            markersize=7 - 1.5 * k,
             label=model_records[0].label.replace(" trajectories", ""),
         )
     ax.axvline(0.0, color="black", linewidth=1.0, alpha=0.55)
     ax.set_title(title)
-    ax.set_xlabel(r"$E_r$")
+    ax.set_xlabel(r"radial electric field $E_r$ (kV/m)")
     ax.set_ylabel(ylabel)
-    ax.grid(True, which="both", alpha=0.24)
-    ax.legend(loc="best")
+    ax.grid(True, which="both", alpha=0.3)
+    ax.legend(loc="best", frameon=False)
 
 
 def write_dashboard_summary(*, artifact_dir: Path, summary_json: Path) -> dict[str, object]:
@@ -151,7 +140,7 @@ def plot_dashboard(*, artifact_dir: Path, out_dir: Path, stem: str) -> None:
     tokamak = load_er_sweep_records(artifact_dir / DEFAULT_PUBLICATION_ARTIFACTS["tokamak_er_sweep"])
     stellarator = load_er_sweep_records(artifact_dir / DEFAULT_PUBLICATION_ARTIFACTS["stellarator_er_sweep"])
 
-    fig, axes = plt.subplots(2, 2, figsize=(10.6, 7.4), constrained_layout=True)
+    fig, axes = plt.subplots(2, 2, figsize=(9, 6.5), layout="constrained")
     _plot_collisionality_panel(axes[0, 0], lhd, title="A. LHD collision-operator scan")
     _plot_collisionality_panel(axes[0, 1], w7x, title="B. W7-X collision-operator scan")
     _plot_er_panel(
@@ -159,16 +148,17 @@ def plot_dashboard(*, artifact_dir: Path, out_dir: Path, stem: str) -> None:
         tokamak,
         field="fsab_flow",
         title="C. Tokamak-like trajectory sweep",
-        ylabel=r"$\langle B u_\parallel \rangle$",
+        ylabel=r"$\langle \hat B \hat u_\parallel \rangle$ (normalized)",
     )
     _plot_er_panel(
         axes[1, 1],
         stellarator,
         field="fsab_jhat",
         title="D. Stellarator-like trajectory sweep",
-        ylabel=r"$\langle J\cdot B\rangle$",
+        ylabel=r"$\langle \hat J_\parallel \hat B \rangle$ (normalized)",
     )
-    fig.savefig(out_dir / f"{stem}.png", dpi=180)
+    fig.suptitle("Validation summary (DKX)")
+    fig.savefig(out_dir / f"{stem}.png", dpi=160)
     fig.savefig(out_dir / f"{stem}.pdf")
     plt.close(fig)
 
