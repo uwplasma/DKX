@@ -8,6 +8,7 @@ draws the README figure from that file.  The scan takes the default
 memory-bounded route, which returns the moments, not full states.
 
 Run:  python tools/benchmarks/batched_scaling.py
+Use ``python -u`` to see progress as it happens when redirecting output.
 """
 
 # 1. Imports
@@ -40,7 +41,7 @@ if WORKER:
     from dkx import batch, er
 
     n_devices, points = (int(v) for v in WORKER.split(","))
-    print(f"[worker {n_devices} devices, {points} points] preparing the deck", flush=True)
+    print(f"[worker {n_devices} devices, {points} points] preparing the deck")
     text = DECK.read_text()
     for key, value in GRID.items():
         text = re.sub(rf"(?im)^(\s*{key}\s*=\s*)\S+", rf"\g<1>{value}", text)
@@ -51,12 +52,12 @@ if WORKER:
     ers = jnp.linspace(-3.0, 3.0, points)
     seconds = []
     for repeat in ("first, includes compilation", "second, compiled"):
-        print(f"[worker {n_devices} devices, {points} points] scan {repeat}", flush=True)
+        print(f"[worker {n_devices} devices, {points} points] scan {repeat}")
         start = time.perf_counter()
         result = batch.batched_er_scan(problem, ers, devices=devices if n_devices > 1 else None)
         jax.block_until_ready(result.states)
         seconds.append(time.perf_counter() - start)
-        print(f"[worker {n_devices} devices, {points} points] {seconds[-1]:.2f} s", flush=True)
+        print(f"[worker {n_devices} devices, {points} points] {seconds[-1]:.2f} s")
     stats = [d.memory_stats() or {} for d in devices]
     row = {
         "platform": devices[0].platform, "device_kind": devices[0].device_kind,
@@ -65,7 +66,7 @@ if WORKER:
         "peak_gib": round(max(s.get("peak_bytes_in_use", 0) for s in stats) / 2**30, 2),
         "dkx": dkx.__version__,
     }
-    print("RESULT " + json.dumps(row), flush=True)
+    print("RESULT " + json.dumps(row))
     sys.exit(0)
 
 # 4. Measure: one child process per (devices, points) pair
@@ -82,19 +83,19 @@ if MODE == "measure":
         "strong_points": POINTS_PER_DEVICE * most, "weak_points_per_device": POINTS_PER_DEVICE, "rows": [],
     }
     for index, (n, points) in enumerate(runs, start=1):
-        print(f"run {index}/{len(runs)}: {n} devices, {points} points", flush=True)
+        print(f"run {index}/{len(runs)}: {n} devices, {points} points")
         env = {**os.environ, "XLA_PYTHON_CLIENT_PREALLOCATE": "false", "DKX_SCALING_WORKER": f"{n},{points}"}
-        child = subprocess.Popen([sys.executable, __file__], stdout=subprocess.PIPE, text=True, bufsize=1, env=env)
+        child = subprocess.Popen([sys.executable, "-u", __file__], stdout=subprocess.PIPE, text=True, bufsize=1, env=env)
         row = None
         for line in child.stdout:
             if line.startswith("RESULT "):
                 row = json.loads(line[len("RESULT "):])
             else:
-                print(line.rstrip(), flush=True)
+                print(line.rstrip())
         if child.wait() != 0 or row is None:
             sys.exit(f"the worker for {n} devices and {points} points failed")
         record["rows"].append(row)
-        print(row, flush=True)
+        print(row)
         RECORD.write_text(json.dumps(record, indent=1) + "\n")
 
 # 5. Plot: the README figure from the recorded rows
@@ -122,4 +123,4 @@ else:
     fig.suptitle(f"Batched $E_r$ scan, {r['unknowns']:,} unknowns per point, {r['device_kind']}", fontsize=10)
     fig.tight_layout()
     fig.savefig(FIGURE, dpi=150)
-    print(f"wrote {FIGURE}", flush=True)
+    print(f"wrote {FIGURE}")

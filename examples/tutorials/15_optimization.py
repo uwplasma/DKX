@@ -55,7 +55,7 @@ GEOMETRY_LEAVES = ("b_hat", "db_hat_dtheta", "db_hat_dzeta", "d_hat",
                    "b_hat_sup_theta", "b_hat_sup_zeta", "b_hat_sub_theta", "b_hat_sub_zeta")
 
 # 3. Run
-print("building the operator", flush=True)
+print("building the operator")
 operator = dkx.run(**PARAMETERS, emit=print).operator
 theta = jnp.linspace(0.0, 2 * jnp.pi, operator.n_theta, endpoint=False)
 zeta = jnp.linspace(0.0, 2 * jnp.pi / N_PERIODS, operator.n_zeta, endpoint=False)
@@ -81,9 +81,9 @@ eps_h = EPS_H_START
 for step in range(N_STEPS + 1):
     flux, gradient = (float(v) for v in value_and_grad(jnp.asarray(eps_h)))
     history.append((eps_h, flux, gradient))
-    print(f"step {step}/{N_STEPS}: eps_h={eps_h:.5f}  Gamma={flux:.6e}  dGamma/deps_h={gradient:+.4e}", flush=True)
+    print(f"step {step}/{N_STEPS}: eps_h={eps_h:.5f}  Gamma={flux:.6e}  dGamma/deps_h={gradient:+.4e}")
     eps_h = max(0.0, eps_h - LEARNING_RATE * gradient)
-print("central-difference check of the first gradient", flush=True)
+print("central-difference check of the first gradient")
 fd = float(particle_flux(EPS_H_START + FD_STEP) - particle_flux(EPS_H_START - FD_STEP)) / (2 * FD_STEP)
 
 # 4. Plot, save and print

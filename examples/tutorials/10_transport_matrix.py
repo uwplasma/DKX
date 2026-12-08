@@ -50,7 +50,7 @@ CASES = {
 # 3. Run -- one solve per right-hand side, progress printed
 matrices = {}
 for label, parameters in CASES.items():
-    print(f"\n--- {label} ---", flush=True)
+    print(f"\n--- {label} ---")
     matrices[label] = np.asarray(dkx.run(emit=print, **parameters).transport_matrix, dtype=float)
 
 # 4. Plot, save and print

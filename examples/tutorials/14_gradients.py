@@ -46,7 +46,7 @@ FD_STEPS = 1.0e-5 * np.array([1.0, 3.0, 10.0])  # central-difference steps in TH
 SWEEP = np.array([0.8, 0.9, 1.0, 1.1, 1.2])  # THat values, relative to the case's own
 
 # 3. Run
-print("building the operator", flush=True)
+print("building the operator")
 operator = dkx.run(**PARAMETERS, emit=print).operator
 
 
@@ -64,11 +64,11 @@ def bootstrap_current(t_hat):
 
 
 t0 = float(operator.t_hat[0])
-print("jax.grad (forward solve + one adjoint solve)", flush=True)
+print("jax.grad (forward solve + one adjoint solve)")
 value, gradient = (float(v) for v in jax.value_and_grad(bootstrap_current)(jnp.asarray(t0)))
-print("central finite differences", flush=True)
+print("central finite differences")
 fd = np.array([float(bootstrap_current(t0 + h) - bootstrap_current(t0 - h)) / (2 * h) for h in FD_STEPS])
-print("temperature sweep", flush=True)
+print("temperature sweep")
 sweep = np.array([float(bootstrap_current(t)) for t in SWEEP * t0])
 
 # 4. Plot, save and print

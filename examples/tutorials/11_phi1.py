@@ -48,7 +48,7 @@ PARAMETERS = dict(
 # 3. Run
 runs = {}
 for phi1 in (False, True):
-    print(f"\n--- includePhi1 = {phi1} ---", flush=True)
+    print(f"\n--- includePhi1 = {phi1} ---")
     runs[phi1] = dkx.run(**PARAMETERS, includePhi1=phi1, includePhi1InKineticEquation=phi1, emit=print)
 
 # 4. Plot, save and print

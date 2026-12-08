@@ -37,7 +37,7 @@ RESULT = OUT / "result.nc"
 # 3. Run -- exactly the shell commands from the docstring
 OUT.mkdir(parents=True, exist_ok=True)
 for command in (["validate", CASE_FILE], ["run", CASE_FILE, "--out", RESULT], ["inspect", RESULT]):
-    print(f"\n$ dkx {' '.join(str(part) for part in command)}", flush=True)
+    print(f"\n$ dkx {' '.join(str(part) for part in command)}")
     subprocess.run([sys.executable, "-m", "dkx", *map(str, command)], check=True)
 
 # 4. Plot, save and print

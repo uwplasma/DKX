@@ -1,11 +1,7 @@
-#!/usr/bin/env python
+"""Shared execution backend for the SFINCS scan and plot utilities.
 
-"""Run dkx and write a SFINCS-style sfincsOutput.h5.
-
-This module is the shared execution backend for the utils scripts. It defaults
-to reading ``input.namelist`` in the current directory and writing a local
-``sfincsOutput.h5``. Edit the settings below to target other paths, or
-import ``run_dkx`` from Python to embed it in custom workflows.
+Import ``run_dkx`` and pass an input namelist. The default output path is
+``sfincsOutput.h5`` beside the input file.
 """
 
 from __future__ import annotations
@@ -18,11 +14,6 @@ from dkx.api import write_output
 from dkx.io import localize_equilibrium_file_in_place, _resolve_equilibrium_file_from_namelist
 from dkx.input_compat import effective_equilibrium_file
 from dkx.namelist import read_sfincs_input
-
-INPUT = Path("input.namelist")
-OUTPUT = Path("sfincsOutput.h5")
-OVERWRITE = True
-VERBOSE = True
 
 
 def output_is_complete(path: Path) -> bool:
@@ -146,7 +137,6 @@ def run_dkx(
             f"rhs_mode={rhs_mode} compute_solution={bool(compute_solution)} "
             f"compute_transport_matrix={bool(compute_transport_matrix)} "
             f"differentiable={bool(differentiable)}",
-            flush=True,
         )
     fingerprint = scan_input_fingerprint(input_namelist.read_text(), input_namelist)
     t0 = time.perf_counter()
@@ -167,10 +157,5 @@ def run_dkx(
     if verbose:
         print(
             f"dkx_driver: done output={Path(out).name} elapsed_s={time.perf_counter() - t0:.3f}",
-            flush=True,
         )
     return out
-
-
-if __name__ == "__main__":
-    run_dkx(input_namelist=INPUT, output_path=OUTPUT, overwrite=OVERWRITE, verbose=VERBOSE)

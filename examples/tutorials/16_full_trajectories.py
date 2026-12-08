@@ -44,7 +44,7 @@ PARAMETERS = dict(
 runs = {}
 for name, (x_dot, xi_dot, dkes_exb) in MODELS.items():
     for er in ER:
-        print(f"\n--- {name} trajectories, Er = {er:g} ---", flush=True)
+        print(f"\n--- {name} trajectories, Er = {er:g} ---")
         runs[name, er] = dkx.run(**PARAMETERS, Er=er, includeXDotTerm=x_dot,
                                  includeElectricFieldTermInXiDot=xi_dot, useDKESExBDrift=dkes_exb, emit=print)
 
