@@ -12,11 +12,11 @@ on:
     - cron: "17 7 * * *"
   workflow_dispatch:
 
-# The nightly run takes a group of its own: sharing the push group, a push to
-# main cancelled it.
+# A new push to a pull request cancels the superseded run; a push to main or the
+# nightly run is never cancelled. The nightly run takes a group of its own.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -135,6 +135,30 @@ jobs:
       JAX_DISABLE_JIT: "0"
       DKX_PROFILE: "0"
     steps:
+      - name: Cap threads per job
+        env:
+          CI_THREADS_OVERRIDE: ${{ vars.CI_THREADS }}
+        run: |
+          # One variable sets every thread count. Three self-hosted runners share a
+          # 10-core Mac, so a job gets 3 threads there; set the repository variable
+          # CI_THREADS to change it without editing the workflows. This job runs
+          # pytest-xdist with that many workers, so each process gets one thread
+          # and the job as a whole uses about CI_THREADS cores.
+          if [ -n "$CI_THREADS_OVERRIDE" ]; then
+            n="$CI_THREADS_OVERRIDE"
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            n=3
+          else
+            n=$(getconf _NPROCESSORS_ONLN)
+          fi
+          {
+            echo "CI_THREADS=$n"
+            echo "OMP_NUM_THREADS=1"
+            echo "OPENBLAS_NUM_THREADS=1"
+            echo "MKL_NUM_THREADS=1"
+            echo "VECLIB_MAXIMUM_THREADS=1"
+            echo "XLA_FLAGS=${XLA_FLAGS:+$XLA_FLAGS }--xla_cpu_multi_thread_eigen=false"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -196,7 +220,8 @@ jobs:
           done < <(git diff --name-only --diff-filter=d "origin/${BASE_REF}...HEAD")
           IFS=$'\n' read -r -d '' -a targets < <(printf '%s\n' "${targets[@]}" | sort -u; printf '\0') || true
           echo "running: ${targets[*]}"
-          python -m pytest -q -n 2 --dist=loadscope --splits 3 --group ${{ matrix.group }} --splitting-algorithm least_duration -m "not slow" -p no:cacheprovider "${targets[@]}"
+          WORKERS=$(( CI_THREADS < 2 ? CI_THREADS : 2 ))
+          python -m pytest -q -n "$WORKERS" --dist=loadscope --splits 3 --group ${{ matrix.group }} --splitting-algorithm least_duration -m "not slow" -p no:cacheprovider "${targets[@]}"
 
   # The declared floor: Python 3.10, where jax stops at 0.6.2. Every other job
   # runs 3.11, so a 3.11-only import or a newer jax API would otherwise reach a
@@ -264,6 +289,30 @@ jobs:
       DKX_PROFILE: "0"
       COVERAGE_FILE: ".coverage.${{ matrix.group }}"
     steps:
+      - name: Cap threads per job
+        env:
+          CI_THREADS_OVERRIDE: ${{ vars.CI_THREADS }}
+        run: |
+          # One variable sets every thread count. Three self-hosted runners share a
+          # 10-core Mac, so a job gets 3 threads there; set the repository variable
+          # CI_THREADS to change it without editing the workflows. This job runs
+          # pytest-xdist with that many workers, so each process gets one thread
+          # and the job as a whole uses about CI_THREADS cores.
+          if [ -n "$CI_THREADS_OVERRIDE" ]; then
+            n="$CI_THREADS_OVERRIDE"
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            n=3
+          else
+            n=$(getconf _NPROCESSORS_ONLN)
+          fi
+          {
+            echo "CI_THREADS=$n"
+            echo "OMP_NUM_THREADS=1"
+            echo "OPENBLAS_NUM_THREADS=1"
+            echo "MKL_NUM_THREADS=1"
+            echo "VECLIB_MAXIMUM_THREADS=1"
+            echo "XLA_FLAGS=${XLA_FLAGS:+$XLA_FLAGS }--xla_cpu_multi_thread_eigen=false"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -308,9 +357,11 @@ jobs:
           # -n 2, not -n auto: the runner has 3 cores per job, and each xdist worker
           # accumulates JAX-compiled executables that are never released, so a
           # worker holding the heavy gradient/scan tests peaks at 5-6 GB. Four
-          # of those exceed the 24 GB runner and the agent is OOM-killed, which
-          # surfaces as a cancelled job rather than a test failure.
-          python -m pytest -q -n 2 --dist=loadscope --splits 3 --group ${{ matrix.group }} --splitting-algorithm least_duration -m "not slow" --cov=dkx --cov-report=
+          # of those exceed the 24 GB runner and the runner process is OOM-killed, which
+          # surfaces as a cancelled job rather than a test failure. So the worker
+          # count is CI_THREADS capped at 2, not CI_THREADS itself.
+          WORKERS=$(( CI_THREADS < 2 ? CI_THREADS : 2 ))
+          python -m pytest -q -n "$WORKERS" --dist=loadscope --splits 3 --group ${{ matrix.group }} --splitting-algorithm least_duration -m "not slow" --cov=dkx --cov-report=
       - name: Bootstrap integration coverage
         if: matrix.group == 3
         timeout-minutes: 6
