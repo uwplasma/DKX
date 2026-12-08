@@ -37,9 +37,9 @@ dependencies = [
   "rich>=13.0",
   # solvax (PyPI) owns the structured linear-algebra solver routes (block-Thomas
   # elimination, recycled GCROT, implicit differentiation) that every canonical
-  # solve uses; it is a core dependency, not optional. 0.28.1 is the floor:
-  # `gcrot(fixed_precond=True)` keeps one Krylov basis instead of two, which the
-  # restart memory budget in `dkx.solve` assumes, and 0.28.1 keeps the warm-start
+  # solve uses. The Krylov route uses one basis when
+  # it calls `gcrot(fixed_precond=True)`, as the restart memory budget in
+  # `dkx.solve` assumes. SOLVAX 0.28.1 keeps the warm-start
   # recycle diagnostic O(n k) (0.28.0 asked for 113 GB on the Phi1 deck at
   # Nxi = 48). Before that, 0.24.0:
   # `solvax.equilibration` scales the assembled operator before it is factored,
@@ -56,7 +56,7 @@ dependencies = [
   # multi-device batch uses.
   # 0.35.3 excludes 0.35.2, whose right-side Schur coupling made the dense and
   # reusable structured routes disagree beyond rounding on ill-conditioned decks.
-  "solvax>=0.35.3",
+  "solvax>=0.40.0",
   # tomllib is in the standard library from Python 3.11; dkx.config reads
   # case files with its backport on 3.10.
   "tomli; python_version < '3.11'",

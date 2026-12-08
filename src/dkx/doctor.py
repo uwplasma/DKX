@@ -29,7 +29,7 @@ from importlib import metadata
 
 _PYTHON_FLOOR = (3, 10)
 #: pyproject's floor; older versions fail deep inside a solve, not at import.
-_SOLVAX_FLOOR = (0, 35, 3)
+_SOLVAX_FLOOR = (0, 40, 0)
 _PACKAGES = (("jax", True), ("jaxlib", True), ("numpy", True), ("scipy", True), ("equinox", True),
              ("rich", True), ("h5py", False), ("netCDF4", False), ("matplotlib", False),
              ("booz_xform_jax", False))
