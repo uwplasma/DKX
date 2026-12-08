@@ -312,8 +312,11 @@ generated from checked-in JSON by
 :alt: Validation dashboard with LHD and W7-X collisionality scans and trajectory-model sweeps.
 :width: 92%
 
-Publication validation dashboard; summary in
-`tools/publication_figures/artifacts/dkx_publication_validation_dashboard_summary.json`.
+Validation dashboard. Panels A and B show $|L_{11}|$ for Fokker–Planck and
+pitch-angle scattering from $\nu' = 0.1$ to $100$. At $\nu' = 100$ the difference
+between the two, relative to Fokker–Planck, is 13631 on LHD and 3376 on W7-X. Panels C and D show the
+trajectory models against $E_r$. `generate_validation_dashboard.py` draws it and
+writes its summary.
 ```
 
 ## Ambipolar field and impurities

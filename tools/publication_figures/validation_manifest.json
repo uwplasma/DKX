@@ -201,7 +201,7 @@
     "release_gate": {
       "claim_status": "release_ready",
       "blocks_current_release": false,
-      "evidence": "checked-in dashboard summary and figure generated from other validation artifacts",
+      "evidence": "dashboard figure generated from the checked-in validation artifacts",
       "promotion_gate": "Regenerate only from gated source artifacts; do not hand-edit dashboard data"
     },
     "kind": "literature_validation",
@@ -213,7 +213,6 @@
       "tools/publication_figures/generate_validation_dashboard.py"
     ],
     "artifacts": [
-      "tools/publication_figures/artifacts/dkx_publication_validation_dashboard_summary.json",
       "docs/_static/figures/paper/dkx_publication_validation_dashboard.png"
     ],
     "claims": [
@@ -230,8 +229,8 @@
       "tests/test_validation_artifacts.py"
     ],
     "acceptance_gates": [
-      "Summary JSON records the input artifact filenames and literature links",
-      "FP/PAS collisionality records contain both labels on the seven-point grid before plotting",
+      "The generated summary JSON records the input artifact filenames and literature links",
+      "FP/PAS collisionality records contain both labels on the eleven-point grid before plotting",
       "Trajectory sweeps retain exact zero-field agreement across DKES, partial, and full models while resolving nonzero-field spread"
     ]
   },

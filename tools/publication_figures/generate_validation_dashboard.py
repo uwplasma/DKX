@@ -80,7 +80,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--summary-json",
         type=Path,
-        default=DEFAULT_ARTIFACT_DIR / f"{DEFAULT_STEM}_summary.json",
+        default=_REPO_ROOT / "tools" / "publication_figures" / "output" / f"{DEFAULT_STEM}_summary.json",
         help="Machine-readable dashboard summary path.",
     )
     parser.add_argument("--stem", default=DEFAULT_STEM, help="Figure stem without extension.")
