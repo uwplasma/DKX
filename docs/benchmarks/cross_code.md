@@ -294,7 +294,7 @@ SFINCS 2014 compared DKES, partial and full trajectory models across $E_r$.
 DKX reproduces those sweeps with the same upstream switches:
 
 ```{figure} ../_static/figures/paper/dkx_er_trajectory_sweep_tokamak_reference.png
-:alt: Fluxes and bootstrap current against normalized radial electric field for DKES, partial and full trajectory models on a tokamak.
+:alt: Fluxes and bootstrap current against the radial electric field in kV/m (-30, 0 and 30 kV/m) for DKES, partial and full trajectory models on a tokamak.
 :width: 85%
 
 Tokamak $E_r$ sweep across DKES, partial and full trajectory models; the models

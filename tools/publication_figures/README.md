@@ -156,9 +156,9 @@ residual verification, block-basis sparse-helper materialization, and
 within-solve factor reuse across transport RHS solves.
 
 The W7-X Fokker–Planck point at $\nu' = 17.783$ (full input resolution, three
-transport right-hand sides, residual gate 1e-6) was measured on 2026-04-25 on
-the office workstation with one NVIDIA RTX A4000; the bounded Krylov route ran
-on two.
+transport right-hand sides, residual gate 1e-6) was measured on
+the office workstation on or before 2026-04-25, on one GPU; the bounded Krylov
+route ran on two.
 
 | Route | Wall time | Sparse factorizations | Max relative residual | Peak RSS |
 | --- | --- | --- | --- | --- |
