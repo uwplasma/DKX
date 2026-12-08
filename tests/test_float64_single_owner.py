@@ -44,7 +44,7 @@ def _run(code: str, **env_extra: str) -> subprocess.CompletedProcess:
     import os
 
     env = {k: v for k, v in os.environ.items() if k != "JAX_ENABLE_X64"}
-    env.update({"PYTHONPATH": str(REPO_ROOT), **env_extra})
+    env.update({"PYTHONPATH": str(REPO_ROOT / "src"), **env_extra})
     return subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, env=env,
         timeout=300, check=False,
@@ -189,7 +189,7 @@ def test_an_explicit_user_request_outranks_the_opt_out():
 
     env = {k: v for k, v in os.environ.items() if k != "JAX_ENABLE_X64"}
     env.update({
-        "PYTHONPATH": str(REPO_ROOT),
+        "PYTHONPATH": str(REPO_ROOT / "src"),
         "DKX_NO_X64_SETUP": "1",
         "JAX_ENABLE_X64": "1",
     })
