@@ -56,10 +56,10 @@ and the PETSc ``Pmat`` idiom of production SFINCS.
 from __future__ import annotations
 
 import functools
+import logging
 import math
 import os
 import subprocess
-import warnings
 from dataclasses import dataclass, replace
 from typing import Callable
 
@@ -1510,9 +1510,8 @@ def build_coarse_preconditioner(
     # Rounding before the Schur update instead lost the HSX Nx = 16 chains.
     f32 = not dense and not retain_speed_triangle and _coarse_bands_fit(op, itemsize=4, **memory)
     if f32:
-        warnings.warn(
+        logging.getLogger(__name__).info(
             f"{_coarse_route_preamble(op, gpu_krylov_memory)}Storing the coarse factors in float32.",
-            RuntimeWarning, stacklevel=2,
         )
     if dense or f32:
         # Rows go straight from the generator into the elimination, so no band is
@@ -1602,10 +1601,9 @@ def build_coarse_preconditioner(
         # can be applied tens of times per solve or has to be rebuilt each time.
         gen_data = (list(zip(*subs)), floor, gamma)
         reusable = _coarse_factors_fit(op, **memory)
-        warnings.warn(
+        logging.getLogger(__name__).info(
             _coarse_reusable_fallback_message(op, gpu_krylov_memory) if reusable
             else _coarse_generated_fallback_message(op, gpu_krylov_memory),
-            RuntimeWarning, stacklevel=2,
         )  # fmt: skip
 
         if reusable:

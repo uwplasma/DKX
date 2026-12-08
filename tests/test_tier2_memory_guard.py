@@ -36,7 +36,6 @@ not the constants.
 from __future__ import annotations
 
 import re
-import warnings
 from dataclasses import replace
 from pathlib import Path
 
@@ -187,7 +186,7 @@ def test_a_deck_too_small_even_for_the_schur_lu_falls_all_the_way(monkeypatch):
     assert not _coarse_factors_fit(op)
 
 
-def test_the_warning_states_the_size_and_the_cost(monkeypatch):
+def test_the_message_states_the_size_and_the_cost(monkeypatch):
     """A solve that silently got an order of magnitude slower is a bug report.
 
     The message has to say what did not fit, what runs instead, and how to get
@@ -203,7 +202,7 @@ def test_the_warning_states_the_size_and_the_cost(monkeypatch):
     assert "GiB" in message
 
 
-def test_the_reusable_warning_says_what_it_keeps_and_what_it_costs(monkeypatch):
+def test_the_reusable_message_says_what_it_keeps_and_what_it_costs(monkeypatch):
     """The route most oversized decks take must not read like the one-shot one.
 
     It has to say what it retains, that the factors are *reused* (which is the
@@ -228,20 +227,22 @@ def test_fallback_estimates_do_not_guarantee_completion(message_fn, monkeypatch)
     assert "convergence and runtime are not guaranteed" in message
 
 
-def test_the_oversized_deck_builds_and_warns(monkeypatch):
+def test_the_oversized_deck_builds_and_logs_its_route(monkeypatch, caplog):
     """It fires through the route callers actually take, and it produces a solver."""
     monkeypatch.setattr("dkx.coarse_precond._coarse_memory_budget", lambda: 1.0)
-    with pytest.warns(RuntimeWarning, match="block_thomas_checkpointed_fn"):
+    with caplog.at_level("INFO", logger="dkx.coarse_precond"):
         precond, precond_t = build_tier2_preconditioner(_small_op(), "coarse")
+    assert "block_thomas_checkpointed_fn" in caplog.text
     assert callable(precond) and callable(precond_t)
 
 
-def test_the_reusable_route_is_what_a_near_miss_deck_builds(monkeypatch):
-    """A deck that misses the bands by under 3x must warn about *that* route."""
+def test_the_reusable_route_is_what_a_near_miss_deck_builds(monkeypatch, caplog):
+    """A deck that misses the bands by under 3x must report *that* route."""
     op = _small_op()
     monkeypatch.setattr("dkx.coarse_precond._coarse_memory_budget", lambda: _ram_for_reusable(op))
-    with pytest.warns(RuntimeWarning, match="store_offdiagonals=False"):
+    with caplog.at_level("INFO", logger="dkx.coarse_precond"):
         precond, precond_t = build_tier2_preconditioner(op, "coarse")
+    assert "store_offdiagonals=False" in caplog.text
     assert callable(precond) and callable(precond_t)
 
 
@@ -333,9 +334,7 @@ def _generated(op: KineticOperator, monkeypatch, route: str = "checkpointed"):
     monkeypatch.setattr(
         "dkx.coarse_precond._coarse_memory_budget", lambda: FALLBACK_ROUTES[route](op)
     )
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        return build_coarse_preconditioner(op)
+    return build_coarse_preconditioner(op)
 
 
 # ``er_xdot`` pairs the Er xiDot term with a per-speed constraint border and is
@@ -401,9 +400,7 @@ def test_the_generated_route_does_not_change_the_answer(
     monkeypatch.setattr(
         "dkx.coarse_precond._coarse_memory_budget", lambda: FALLBACK_ROUTES[route](op)
     )
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        generated = solve(op, rhs, method="gmres", tol=1e-10, preconditioner="coarse")
+    generated = solve(op, rhs, method="gmres", tol=1e-10, preconditioner="coarse")
     assert reference.converged and generated.converged
 
     scale = max(1.0, float(jnp.linalg.norm(rhs)))
@@ -441,10 +438,8 @@ def test_the_generated_route_is_jit_safe_over_traced_operator_leaves(
         precond, _ = build_coarse_preconditioner(jax.tree_util.tree_unflatten(treedef, values))
         return precond(v)
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        jitted = np.asarray(jax.jit(action)(leaves))  # compiles
-        reference = np.asarray(build_coarse_preconditioner(op)[0](v))
+    jitted = np.asarray(jax.jit(action)(leaves))  # compiles
+    reference = np.asarray(build_coarse_preconditioner(op)[0](v))
     # Compared in norm, as the dense route's jit-safety test is: XLA is free to
     # fuse the elimination differently inside jit, and a Krylov method consumes
     # the applied vector, not its individual components.
@@ -490,9 +485,7 @@ def test_the_generated_route_carries_the_transposed_solve(route: str, case: str,
     monkeypatch.setattr(
         "dkx.coarse_precond._coarse_memory_budget", lambda: FALLBACK_ROUTES[route](op0)
     )
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        generated_grad = float(jax.grad(loss)(jnp.asarray(1.0)))
+    generated_grad = float(jax.grad(loss)(jnp.asarray(1.0)))
     generated = captured["result"].adjoint
     assert generated.checked and generated.converged
     generated_adjoint = generated.worst_relative_residual
@@ -532,9 +525,7 @@ def test_the_generated_route_solves_a_phi1_deck_to_the_same_state(monkeypatch):
     monkeypatch.setattr(
         "dkx.coarse_precond._coarse_memory_budget", lambda: FALLBACK_ROUTES[route](op)
     )
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        generated = solve_phi1(op, tol=1e-9, use_preconditioner=True)
+    generated = solve_phi1(op, tol=1e-9, use_preconditioner=True)
     assert generated.converged
     assert float(generated.residual_norm) < 1e-9
 
@@ -632,7 +623,7 @@ def test_the_42gb_bands_are_refused_on_a_62gb_box(monkeypatch):
     assert coarse_precond._coarse_bands_fit(op)
 
 
-def test_float32_bands_take_over_where_float64_ones_do_not_fit(monkeypatch):
+def test_float32_bands_take_over_where_float64_ones_do_not_fit(monkeypatch, caplog):
     """Between the two band sizes the factors are stored in float32 and keep float64's iterations.
 
     The elimination runs in float64 and only the stored rows are rounded, the
@@ -652,15 +643,16 @@ def test_float32_bands_take_over_where_float64_ones_do_not_fit(monkeypatch):
     monkeypatch.setattr("dkx.coarse_precond._coarse_memory_budget", lambda: 0.8 * bands)
     assert not coarse_precond._coarse_bands_fit(op)
     assert coarse_precond._coarse_bands_fit(op, itemsize=4)
-    with pytest.warns(RuntimeWarning, match="float32"):
+    with caplog.at_level("INFO", logger="dkx.coarse_precond"):
         result = solve(op, rhs, method="gmres", preconditioner="coarse", tol=1e-10, emit=None)
+    assert "float32" in caplog.text
     assert result.converged
     assert int(result.iterations) <= 1.1 * int(reference.iterations)  # measured 170 against 164
     scale = float(jnp.max(jnp.abs(reference.x)))
     np.testing.assert_allclose(np.asarray(result.x), np.asarray(reference.x), rtol=0, atol=1e-8 * scale)
 
 
-def test_float32_rows_are_inverted_on_an_accelerator_only(monkeypatch):
+def test_float32_rows_are_inverted_on_an_accelerator_only(monkeypatch, caplog):
     """A triangular solve is latency-bound on a GPU and a stored inverse is one batched product.
 
     Float32 rows, warm, A/B/A/B: on an RTX A4000 the inverses took the W7-X drifts deck at
@@ -675,8 +667,9 @@ def test_float32_rows_are_inverted_on_an_accelerator_only(monkeypatch):
     monkeypatch.setattr(coarse_precond, "_factor_coarse_rows", lambda *a, **k: (seen.append(k["inverse"]), real(*a, **k))[1])
     for backend, inverse in (("cpu", False), ("gpu", True)):
         monkeypatch.setattr(coarse_precond.jax, "default_backend", lambda b=backend: b)
-        with pytest.warns(RuntimeWarning, match="float32"):
+        with caplog.at_level("INFO", logger="dkx.coarse_precond"):
             build_coarse_preconditioner(op)
+        assert "float32" in caplog.text
         assert seen[-1] is inverse
 
 
