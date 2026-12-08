@@ -1770,6 +1770,29 @@
           ],
           "gpu_peak_GB": 6.92,
           "job": "s_A2-62621549"
+        },
+        {
+          "code": "dkx",
+          "grid": [
+            25,
+            81,
+            140,
+            7
+          ],
+          "scan_index": 0,
+          "FSABFlow": -0.000350709176462257,
+          "seconds": [
+            705.64
+          ],
+          "gpu_peak_MiB": 11449,
+          "krylov_iterations": 22,
+          "residual": 7.010203617881845e-11,
+          "residual_target": 1.214782184312105e-10,
+          "route": "GCROT with the checkpointed block-Thomas coarse preconditioner (dense bands 89.8 GiB and float64 Schur LU 18.7 GiB rejected by the memory guard)",
+          "dkx_commit": "a651015a9379cd1d82a1b38f4b947e1d0bf24191",
+          "jax": "0.11.2 (cuda12)",
+          "solvax": "0.37.1",
+          "job": "62830072"
         }
       ],
       "note": "seconds: first entry of the first point includes compilation; later points reuse the compiled program. idx 0 flow is a near-cancellation (-3.5e-4 against -0.32 at idx 15)."
@@ -2357,8 +2380,7 @@
     },
     "dkx_gpu_memory_failures": [
       "KJM 25x73x80x6: OOM allocating 15.38 GiB in jit__gcrot_impl on the first solve (A100 40 GB)",
-      "KJM 19x49x70x6 and 19x49x50x8: third point (Erho 3027 V) OOM allocating 7.0 GiB in jit__gcrot_impl",
-      "NCSX one species 25x81x140x7: OOM (allocations of 2.8-4.3 GiB)"
+      "KJM 19x49x70x6 and 19x49x50x8: third point (Erho 3027 V) OOM allocating 7.0 GiB in jit__gcrot_impl"
     ]
   }
 }
