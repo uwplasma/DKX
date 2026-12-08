@@ -34,6 +34,7 @@ from jax import profiler as jax_profiler
 
 from dkx.io import localize_equilibrium_file_in_place
 from .artifacts import check_research_lane_completion_file
+from .series import read_suite_json, suite_report_path
 from dkx.paths import repository_root
 
 #: The checkout these release tools operate on.
@@ -237,8 +238,8 @@ def _top_level_h5_keys(path: Path) -> set[str]:
 def audit_suite_output_keys(*, suite_root: Path) -> list[CaseKeyCoverage]:
     """Compare top-level Fortran and JAX HDF5 keys for a suite report."""
 
-    report_path = Path(suite_root) / "suite_report.json"
-    rows = json.loads(report_path.read_text(encoding="utf-8"))
+    report_path = suite_report_path(Path(suite_root))
+    rows = read_suite_json(report_path)
     coverage: list[CaseKeyCoverage] = []
     for row in rows:
         fortran_h5 = _resolve_report_path(row.get("fortran_h5"), suite_root=Path(suite_root))
@@ -276,7 +277,7 @@ def audit_suite_output_keys(*, suite_root: Path) -> list[CaseKeyCoverage]:
 
 
 def _load_rows(path: Path) -> dict[str, dict[str, object]]:
-    rows = json.loads(Path(path).read_text(encoding="utf-8"))
+    rows = read_suite_json(Path(path))
     return {str(row["case"]): row for row in rows}
 
 
@@ -1278,9 +1279,7 @@ def production_inputs_main(argv: list[str] | None = None) -> int:
 README = REPO_ROOT / "README.md"
 README_AUDIT_DEFAULT_OUT_ROOT = REPO_ROOT / "tests" / "scaled_example_suite_release_cpu_2026-05-08_production_tokamak"
 README_AUDIT_DEFAULT_GPU_OUT_ROOT = REPO_ROOT / "tests" / "scaled_example_suite_gpu_bounded_default_2026-05-08_lu3000_pas"
-README_AUDIT_BASELINE_REPORT = (
-    REPO_ROOT / "tests" / "scaled_example_suite_release_cpu_2026-05-08_production_tokamak" / "suite_report.json"
-)
+README_AUDIT_BASELINE_REPORT = suite_report_path(README_AUDIT_DEFAULT_OUT_ROOT)
 README_AUDIT_EXAMPLES_ROOT = REPO_ROOT / "examples" / "sfincs_examples"
 README_AUDIT_EXTRA_INPUT = REPO_ROOT / "examples" / "data" / "geometryScheme4_quick_2species.input.namelist"
 README_AUDIT_EXTRA_CASE_NAME = "geometryScheme4_quick_2species"
@@ -1657,20 +1656,20 @@ def readme_audit_main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     out_root = Path(args.out_root)
-    report_path = out_root / "suite_report.json"
+    report_path = suite_report_path(out_root)
     if not report_path.exists():
         raise SystemExit(f"Missing report: {report_path}")
     manifest_path = out_root / "run_manifest.json"
     manifest = _load_json(manifest_path) if manifest_path.exists() else {}
     gpu_out_root = Path(args.gpu_out_root)
-    gpu_report_path = gpu_out_root / "suite_report.json"
-    gpu_rows = list(_load_json(gpu_report_path)) if gpu_report_path.exists() else []
+    gpu_report_path = suite_report_path(gpu_out_root)
+    gpu_rows = list(read_suite_json(gpu_report_path)) if gpu_report_path.exists() else []
     cpu_key_summary = _load_optional_json(out_root / "suite_output_key_coverage_summary.json")
     gpu_key_summary = _load_optional_json(gpu_out_root / "suite_output_key_coverage_summary.json")
     cpu_runtime_drift_summary = _load_optional_json(out_root / "suite_runtime_drift_summary.json")
     gpu_runtime_drift_summary = _load_optional_json(gpu_out_root / "suite_runtime_drift_summary.json")
 
-    rows = list(_load_json(report_path))
+    rows = list(read_suite_json(report_path))
     case_order = _expected_cases()
     total_cases = len(case_order)
     rows_by_case = {str(row["case"]): row for row in rows}
@@ -1688,7 +1687,7 @@ def readme_audit_main(argv: list[str] | None = None) -> int:
     improvements_memory: list[str] = []
     baseline_report = Path(args.baseline_report)
     if baseline_report.exists():
-        baseline_rows = {str(row["case"]): row for row in _load_json(baseline_report)}
+        baseline_rows = {str(row["case"]): row for row in read_suite_json(baseline_report)}
         paired_runtime = []
         paired_memory = []
         for case, row in rows_by_case.items():

@@ -2326,13 +2326,25 @@ def test_the_er_scan_threads_the_preconditioner_it_was_given() -> None:
     assert ErSolveState(x=None, recycle=None, result=None).precond is None
 
 
+def _check_with_cold_jax(check) -> None:
+    """Measure executable counts before any other solve has populated JAX's caches."""
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+
+    with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as child:
+        child.submit(check).result()
+
+
 def test_coupled_preconditioner_compiles_once_across_rebuilds() -> None:
-    """A rebuilt coupled preconditioner reuses the compiled sweep (no per-field executable)."""
+    _check_with_cold_jax(_check_coupled_compile_count)
+
+
+def _check_coupled_compile_count() -> None:
     from dkx.structured_direct import _solve_jit, coupled_preconditioner
 
     op = _load_op("quick_2species_FPCollisions_noEr")
     r = jnp.asarray(np.random.default_rng(0).standard_normal(op.total_size))
-    _solve_jit.clear_cache()
+    assert _solve_jit._cache_size() == 0
     outs = []
     for _ in range(2):
         precond, precond_t = coupled_preconditioner(op, 2)
@@ -2343,12 +2355,15 @@ def test_coupled_preconditioner_compiles_once_across_rebuilds() -> None:
 
 
 def test_truncated_sweeps_compile_once_across_solves_and_fields() -> None:
-    """The ramped truncated solve is one executable per layout, not one per Nxi_for_x group per call."""
+    _check_with_cold_jax(_check_truncated_compile_count)
+
+
+def _check_truncated_compile_count() -> None:
     from dkx.solve_structured import _solve_tier1_truncated, _truncated_sweeps
 
     op = _ramped_pas_op()
     rhs = jnp.asarray(np.random.default_rng(1).standard_normal((op.total_size, 1)))
-    _truncated_sweeps.clear_cache()
+    assert _truncated_sweeps._cache_size() == 0
     first = _solve_tier1_truncated(op, rhs, keep=2, tol=1e-10, atol=0.0)
     assert _truncated_sweeps._cache_size() == 1
     other = replace(op, dphi_hat_dpsi_hat=op.dphi_hat_dpsi_hat + 0.25)  # another field: same layout

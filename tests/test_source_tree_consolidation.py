@@ -142,16 +142,7 @@ def _inventory_rule_matches(path: str, rule: dict[str, object]) -> bool:
     return False
 
 
-def test_plan_md_is_the_only_authoritative_planning_file() -> None:
-    """Keep one reviewable roadmap without reviving competing plan files."""
-
-    assert (REPO_ROOT / "plan.md").is_file()
-    competing_plans = sorted(
-        path.name
-        for path in REPO_ROOT.glob("*plan*.md")
-        if path.name != "plan.md"
-    )
-    assert competing_plans == [], f"competing planning files: {competing_plans}"
+def test_ci_shard_durations_stay_small_and_valid() -> None:
     # 2026-07-17 archived the pytest-split durations snapshot to keep the tree
     # light and accepted a count-only shard split; by 2026-09-06 that split had
     # one shard at 9m53s of a 10-minute budget and timing out on stacked PRs.

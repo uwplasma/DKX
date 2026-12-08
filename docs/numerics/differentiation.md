@@ -301,8 +301,7 @@ call starts from the last root; on a flat $J_r(E)$ it may land on another root.
 These scripts implement the full differentiable chain; running one is not by itself a
 qualified optimization. A qualified result also needs the converged final equilibrium,
 the original-equation residual of every kinetic solve, derivative checks against finite
-differences, a finer-grid repeat of the objective and an independent reference, as set out
-in `plan.md`.
+differences, a finer-grid repeat of the objective and an independent reference.
 
 ## Algebraic error of a linear moment
 

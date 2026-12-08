@@ -12,6 +12,7 @@ import contextlib
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field as dataclass_field
 import json
+import lzma
 from pathlib import Path
 import resource
 import sys
@@ -471,6 +472,21 @@ def load_er_sweep_records(path: Path) -> list[ErSweepRecord]:
     ]
 
 
+def suite_report_path(directory: Path) -> Path:
+    """Find a live JSON report or its losslessly compressed archive."""
+    plain = directory / "suite_report.json"
+    archived = plain.with_suffix(".json.xz")
+    return archived if not plain.is_file() and archived.is_file() else plain
+
+
+def read_suite_json(path: Path) -> Any:
+    """Read the original JSON document from a plain or XZ-compressed report."""
+    if path.suffix == ".xz":
+        with lzma.open(path, "rt", encoding="utf-8") as stream:
+            return json.load(stream)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def load_suite_report(path: Path) -> list[Mapping[str, object]]:
     """Load a frozen CPU/GPU suite report from ``python -m tools.release.suite scaled``.
 
@@ -479,7 +495,7 @@ def load_suite_report(path: Path) -> list[Mapping[str, object]]:
     accepts both layouts while rejecting anything else.
     """
 
-    payload = json.loads(Path(path).read_text())
+    payload = read_suite_json(Path(path))
     rows = payload.get("rows") if isinstance(payload, dict) else payload
     if not isinstance(rows, list):
         raise ValueError(f"Suite report {path} must contain a list of case rows.")

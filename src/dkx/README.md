@@ -58,7 +58,7 @@ errors raised by `inputs.load_sfincs_input`. There is no legacy fallback.
 
 | Module | Role |
 | --- | --- |
-| `__init__.py` | Public package exports. Deliberately inert: no JAX import, no environment mutation, no cache directory (plan.md 6.4). |
+| `__init__.py` | Public package exports. Deliberately inert: no JAX import, no environment mutation, no cache directory. |
 | `doctor.py` | `dkx doctor`: machine, packages, devices and their memory, environment, what `auto` chooses (scan devices, threads, memory budgets, a deck's route) and a solve-plus-gradient self-test per device; the text a support request needs, with home, user and host masked. |
 | `runtime.py` | Explicit runtime configuration -- numpy check, distributed bootstrap, XLA threadpool sizing, compilation cache, and float64 -- applied by `configure()`. Called by the CLI bootstrap and by every module that imports the JAX backend. |
 | `_version.py` | Single source of truth for the package and release version. |

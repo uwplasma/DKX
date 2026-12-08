@@ -167,7 +167,7 @@ root counts `[1, 1, 3, 1, 1]`, seven branch events and all 222 solver
 attempts; every final bracket is 0.0048828125 kV/m wide.
 
 The companion resolution ladder
-(`validation/ambipolar_phase_space_ladder_v1.json`) refines
+([archived measurements](https://github.com/uwplasma/DKX/blob/a651015a9379cd1d82a1b38f4b947e1d0bf24191/validation/ambipolar_phase_space_ladder_v1.json)) refines
 $(N_\theta, N_\zeta, N_\xi, N_x)$ through $(13, 31, 32, 5)$, $(15, 37, 36, 6)$
 and $(17, 37, 40, 6)$. Root counts and classifications stay the same, but the
 reference-to-fine movement fails its criteria:
@@ -234,7 +234,7 @@ pinned cores when the shared host ran out of available memory (other jobs held 4
 stopped at 3 GiB available, and no solve of this rung finished. The gate therefore remains unrun. Float32 is not
 available inside the truncated kernel (`block_thomas_truncated_fn` has no factor-precision argument); float32 factors
 were only ever tried in the Krylov preconditioner, and float32 factors with
-float64 refinement were measured not to win (`plan.md` sections 16.7 and 16.8). The next attempt needs a host with
+float64 refinement were measured not to win ([archived measurements, sections 16.7 and 16.8](https://github.com/uwplasma/DKX/blob/a651015a9379cd1d82a1b38f4b947e1d0bf24191/plan.md)). The next attempt needs a host with
 about 35 GiB free for several hours, not a precision change.
 
 The out-of-core MUMPS route that solved the HSX gap deck does not close this gap. Its matrix is assembled from

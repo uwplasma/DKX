@@ -138,7 +138,6 @@
     ],
     "artifacts": [
       "docs/_static/figures/paper/dkx_er_trajectory_sweep_tokamak_reference.png",
-      "docs/_static/figures/paper/dkx_er_trajectory_sweep_tokamak_reference.pdf",
       "tools/publication_figures/artifacts/er_sweep_tokamak_reference_summary.json"
     ],
     "claims": [
@@ -176,7 +175,6 @@
     ],
     "artifacts": [
       "docs/_static/figures/paper/dkx_er_trajectory_sweep_stellarator_reference.png",
-      "docs/_static/figures/paper/dkx_er_trajectory_sweep_stellarator_reference.pdf",
       "tools/publication_figures/artifacts/er_sweep_stellarator_reference_summary.json",
       "tools/publication_figures/artifacts/er_sweep_stellarator_reference_provenance.json"
     ],
@@ -216,8 +214,7 @@
     ],
     "artifacts": [
       "tools/publication_figures/artifacts/dkx_publication_validation_dashboard_summary.json",
-      "docs/_static/figures/paper/dkx_publication_validation_dashboard.png",
-      "docs/_static/figures/paper/dkx_publication_validation_dashboard.pdf"
+      "docs/_static/figures/paper/dkx_publication_validation_dashboard.png"
     ],
     "claims": [
       "The dashboard is generated entirely from checked-in validation artifacts, not hand-edited figure data",
@@ -258,8 +255,7 @@
     ],
     "artifacts": [
       "tools/publication_figures/artifacts/dkx_fortran_suite_benchmark_summary.json",
-      "docs/_static/figures/paper/dkx_fortran_suite_benchmark_summary.png",
-      "docs/_static/figures/paper/dkx_fortran_suite_benchmark_summary.pdf"
+      "docs/_static/figures/paper/dkx_fortran_suite_benchmark_summary.png"
     ],
     "claims": [
       "The release-facing frozen CPU suite has 39/39 parity_ok cases with no strict mismatches",
@@ -594,9 +590,7 @@
     "artifacts": [
       "tools/publication_figures/artifacts/dkx_autodiff_sensitivity_validation_summary.json",
       "docs/_static/figures/paper/dkx_autodiff_gradient_check.png",
-      "docs/_static/figures/paper/dkx_autodiff_gradient_check.pdf",
-      "docs/_static/figures/paper/dkx_autodiff_sensitivity_map.png",
-      "docs/_static/figures/paper/dkx_autodiff_sensitivity_map.pdf"
+      "docs/_static/figures/paper/dkx_autodiff_sensitivity_map.png"
     ],
     "claims": [
       "Implicit-diff gradients through a pinned full-system linear solve agree with centered finite differences below the recorded 1e-4 relative-error gate",

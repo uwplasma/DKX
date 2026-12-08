@@ -321,8 +321,8 @@ def test_fortran_suite_benchmark_summary_records_source_reports_and_gates() -> N
     assert "https://github.com/landreman/sfincs" in payload["metadata"]["literature"]
     assert payload["metadata"]["source_case_counts"] == {"cpu": 39, "gpu": 39}
     assert payload["metadata"]["source_reports"] == {
-        "cpu": "tests/scaled_example_suite_release_cpu_2026-05-08_production_tokamak/suite_report.json",
-        "gpu": "tests/scaled_example_suite_gpu_bounded_default_2026-05-08_lu3000_pas/suite_report.json",
+        "cpu": "tests/scaled_example_suite_release_cpu_2026-05-08_production_tokamak/suite_report.json.xz",
+        "gpu": "tests/scaled_example_suite_gpu_bounded_default_2026-05-08_lu3000_pas/suite_report.json.xz",
     }
     assert payload["metadata"]["reported_case_counts"] == {"cpu": 24, "gpu": 24}
     assert payload["metadata"]["min_fortran_runtime_s"] == 10.0
@@ -338,9 +338,9 @@ def test_production_gpu_report_preserves_trace_backed_solver_metadata() -> None:
         Path(__file__).resolve().parents[1]
         / "tests"
         / "scaled_example_suite_gpu_bounded_default_2026-05-08_lu3000_pas"
-        / "suite_report.json"
+        / "suite_report.json.xz"
     )
-    rows = {str(row["case"]): row for row in json.loads(report.read_text())}
+    rows = {str(row["case"]): row for row in load_suite_report(report)}
 
     expected = {
         "tokamak_1species_FPCollisions_noEr": ("xblock_sparse_pc_gmres", 60),
@@ -362,9 +362,9 @@ def test_production_cpu_report_uses_xblock_for_tokamak_fp_er_rows() -> None:
         Path(__file__).resolve().parents[1]
         / "tests"
         / "scaled_example_suite_release_cpu_2026-05-08_production_tokamak"
-        / "suite_report.json"
+        / "suite_report.json.xz"
     )
-    rows = {str(row["case"]): row for row in json.loads(report.read_text())}
+    rows = {str(row["case"]): row for row in load_suite_report(report)}
 
     expected = {
         "tokamak_1species_FPCollisions_withEr_DKESTrajectories": 160,

@@ -23,7 +23,7 @@ outside Git and referenced by checksum.
 | Path | What it is |
 | --- | --- |
 | `registry.toml` | The index: one entry per artifact with its capability, status, claim, limitations, inputs, command, commits and checksum. |
-| `*_v1.json` (28) | Sealed evidence summaries, one per registry entry. Do not edit: the checksum in the registry is the seal. |
+| `*_v1.json` (18) | Sealed evidence summaries, one per registry entry. Do not edit: the checksum in the registry is the seal. |
 | `inputs/` | The exact DKX decks and native cases each artifact was produced from. Artifacts record these paths and checksums, so they cannot move without resealing. |
 | `beidler2011_w7x_monoenergetic.csv` | Reference data, not a sealed artifact: D11*, D31*, D33* of W7-X standard at rho = 0.5 digitized from Figs 17, 21, 26 of Beidler et al. (2011); method and errors in its header. Read by `tests/test_beidler_w7x_reference.py`. |
 | `capabilities.toml` | Capability status and open evidence gaps; every registry entry names one. |
@@ -67,16 +67,22 @@ longer write-ups are in `docs/benchmarks/validation_matrix.md`.
 | `w7x_seeded_bracket_discovery` | accepted_limited | Low-resolution discovery gives topology `[1, 3]`; every candidate is replayed to a strict sign change in 8 instead of 98 solves. |
 | `w7x_admitted_grid_seeded_envelope` | accepted_limited | Admitted-grid roots 12.681640625 and 11.533203125 kV/m in explicit intervals; not a global root search. |
 | `w7x_admitted_grid_uniform_probe_no_go` | negative_result | Uniform all-root search at the admitted grid stopped after 2551 s at 21.9 GB with no surface done: an operational no-go. |
-| `ambipolar_phase_space_ladder` | negative_result | Coarse/reference/fine ladder keeps topology, but a root moves 1.626 kV/m and heat flux 7.81%: `refinement_exhausted`. |
-| `ambipolar_phase_space_axes` | negative_result | Pitch is the dominant unresolved axis; pitch 44 reached 22.3 GB, so pitch 48 is not admitted. |
-| `ambipolar_pitch_budget` | negative_result | Bounded route matches full-factor exactly (≤ `3.6e-11`) at under a tenth of the memory; uniform pitch 22→26→30 changes topology. |
-| `ambipolar_pitch_speed_groups` | diagnostic | Three supported pitch-by-speed rules at fixed work give three different root topologies. |
-| `ambipolar_pitch_explicit_groups` | diagnostic | Fixing high-speed work holds topology `[1, 3]`, but fields and fluxes still move by up to 1.06 kV/m and 9.9%. |
-| `ambipolar_pitch_combined` | negative_result | Raising low and intermediate pitch together keeps `[1, 3]`; further intermediate refinement fails every gate. |
-| `ambipolar_speed_local_pitch` | diagnostic | Sensitivity localizes to speed node 3; raising the pitch ceiling exposes high-speed movement. |
-| `ambipolar_joint_pitch_speed` | diagnostic | Both the speed 6→8 and pitch 44→52 gates fail; the truncated route reports its modal tail as unavailable. |
-| `ambipolar_joint_speed_zeta_tail` | diagnostic | Speed and zeta refinement move fluxes 6.6–9.4%, above the 2% gate; tail bounds are not monotone. |
-| `ambipolar_selected_tail_bound` | diagnostic | Rigorous upper bound on the truncated route's Legendre tail at each selected field; supporting evidence only. |
+
+## Archived refinement studies
+
+The ten early ambipolar pitch, speed and grid diagnostics are available in the
+[archived validation directory](https://github.com/uwplasma/DKX/tree/a651015a9379cd1d82a1b38f4b947e1d0bf24191/validation).
+The registry at that revision includes the replay commands, input paths and
+checksums. Historical paths in the physical-flux certificate's supersession
+record refer to those original artifacts. Some studies verify checksums of earlier
+studies as well as their own inputs. Use an archived checkout to retain these
+dependencies when replaying an audit.
+
+```bash
+git worktree add --detach ../dkx-validation-archive a651015a9379cd1d82a1b38f4b947e1d0bf24191
+cd ../dkx-validation-archive
+python -m tools.release.registry --entry ambipolar_phase_space_ladder
+```
 
 ## Adding evidence
 
