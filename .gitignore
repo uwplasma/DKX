@@ -76,7 +76,6 @@ examples/**/output/
 examples/**/figures/
 examples/additional_examples/run_compare_local/
 outputs/
-tools/publication_figures/output/
 # `dkx run CASE.toml` without --out writes [output].file next to the case.
 examples/tutorials/*.nc
 
