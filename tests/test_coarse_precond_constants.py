@@ -18,6 +18,7 @@ a generator built outside the jit silently drags its closure in.
 from __future__ import annotations
 
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import jax
@@ -176,3 +177,60 @@ def test_the_lazy_projection_first_applied_inside_a_jit_builds_on_every_jax():
     precond = cp._lazy_projected_precond(jnp.ones(2), build)
     out = jax.jit(precond)(jnp.ones(3))
     assert jnp.allclose(out, 1.0 + jnp.arange(3.0) * 6.0)
+
+
+def test_the_coarse_guards_count_the_krylov_programs_copy_of_the_factors(monkeypatch):
+    """XLA's own memory analysis of the GCROT program against what the guards charge.
+
+    On an accelerator the reusable route and the speed triangle index their factors
+    inside a loop, and XLA copies them once into the program (an RTX A4000 measured
+    0.94-1.06 times the stored bytes); the dense route reads unstacked rows and makes
+    no copy, and XLA:CPU makes none at all. The GPU guards charge one copy to
+    the reusable route and the speed triangle.
+    """
+    import solvax
+
+    op = _load_op("quick_2species_FPCollisions_noEr")
+    b = op.rhs().reshape(-1)
+
+    def temp(precond) -> float:
+        def run(pc, op, b):
+            return solvax.krylov._gcrot_impl(op.apply, b, precond=pc, m=30, k=10, rtol=1e-8, max_restarts=3).x
+
+        return jax.jit(run).lower(precond, op, b).compile().memory_analysis().temp_size_in_bytes
+
+    unpreconditioned = temp(None)
+    fits, factors_fit = cp._coarse_bands_fit, cp._coarse_factors_fit
+    loop_copies = float(jax.default_backend() == "gpu")
+    for route, charged in (("reusable", loop_copies), ("triangle", loop_copies), ("dense", 0.0)):
+        monkeypatch.setattr(cp, "_coarse_bands_fit", (lambda op, itemsize=8: False) if route == "reusable" else fits)
+        monkeypatch.setattr(cp, "_coarse_factors_fit", (lambda op: True) if route == "reusable" else factors_fit)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            precond, _ = build_coarse_preconditioner(op, retain_speed_triangle=route == "triangle")
+        packed = solvax._reuse._pack(precond)
+        stored = sum(leaf.nbytes for leaf in packed.leaves if leaf.ndim >= 3)
+        assert temp(packed) - unpreconditioned <= (charged + 0.1) * stored, route
+
+    # One copy fits this budget; retaining a second copy during the solve does not.
+    factors = cp.coarse_preconditioner_factor_bytes(op)
+    budget = 1.5 * factors
+    monkeypatch.setattr(cp, "_coarse_memory_budget", lambda: budget)
+    assert factors_fit(op)
+    assert not factors_fit(op, gpu_krylov_memory=(budget, 0))
+
+
+def test_the_triangle_guard_charges_the_loop_copy_on_the_stored_rows():
+    """A truncated ramp copies only the active factor rows, including pivots."""
+    op = _load_op("quick_2species_FPCollisions_noEr")
+    op = replace(op, n_xi_for_x=jnp.asarray([op.n_xi // 2] + [op.n_xi] * (op.n_x - 1)))
+    n_s, n_x, n_xi, n_t, n_z = op.f_shape
+    active_rows = n_s * ((n_x - 1) * n_xi + n_xi // 2)
+    angles = n_t * n_z
+    copied = active_rows * (3 * angles**2 * 8 + 4 * angles)
+    bands = cp.coarse_preconditioner_band_bytes(op)
+    workspace = int(bands * cp._COARSE_BAND_RESIDENT_OVERHEAD)
+    peak = bands + 4 * op.f_size + copied + workspace
+
+    assert cp._coarse_bands_fit(op, indexed_in_loop=True, gpu_krylov_memory=(peak, workspace))
+    assert not cp._coarse_bands_fit(op, indexed_in_loop=True, gpu_krylov_memory=(peak - 1, workspace))
