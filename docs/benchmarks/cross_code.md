@@ -197,7 +197,11 @@ $\nu^* = 4.2$ (2–3%). At $\nu^* = 5\times10^{-3}$ the flow is a near cancellat
 ($-3.5\times10^{-4}$, against $-0.32$ at $\nu^* = 0.15$). There no code is converged in it: both
 ladders move by 15–30% between rungs, and DKX's particle and heat fluxes approach SFINCS
 from above. At SFINCS's own grid, $25 \times 81 \times 140 \times 7$ (2.0 million unknowns),
-DKX runs out of memory on a 40 GB A100 in its recycled Krylov solver. YANCC needs 3–7 GB
+DKX now fits on a 40 GB A100: the memory guard rejects the 89.8 GiB dense-band and 18.7 GiB
+Schur factorizations and picks the checkpointed block-Thomas preconditioner. Perlmutter job
+62830072 (DKX `a651015`) converged in 22 GCROT iterations to a residual of $7.0\times10^{-11}$
+with a sampled GPU peak of 11,449 MiB and 706 s with compilation. Its flow is 1.4 ppm from
+SFINCS. Earlier DKX versions ran out of memory on this grid. YANCC needs 3–7 GB
 on the same problems and is 2–8× faster per solve once compiled. DKX's first solve,
 which includes compilation, takes about 40 s; YANCC's takes 90–115 s. Every value, with
 its job, is stored in the `yancc_full_dke` block of `validation/cross_code_gaps_v1.json`.
