@@ -200,7 +200,7 @@ from above. At SFINCS's own grid, $25 \times 81 \times 140 \times 7$ (2.0 millio
 DKX now fits on a 40 GB A100: the memory guard rejects the 89.8 GiB dense-band and 18.7 GiB
 Schur factorizations and picks the checkpointed block-Thomas preconditioner. Perlmutter job
 62830072 (DKX `a651015`) converged in 22 GCROT iterations to a residual of $7.0\times10^{-11}$
-with a sampled GPU peak of 11,449 MiB and 706 s with compilation. Its flow is 1.4 ppm from
+with a sampled GPU peak of 11,449 MiB and 706 s with compilation. Its flow is 1.37 ppm from
 SFINCS. Earlier DKX versions ran out of memory on this grid. YANCC needs 3–7 GB
 on the same problems and is 2–8× faster per solve once compiled. DKX's first solve,
 which includes compilation, takes about 40 s; YANCC's takes 90–115 s. Every value, with
