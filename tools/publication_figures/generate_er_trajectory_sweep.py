@@ -154,8 +154,8 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--title",
-        default="Trajectory-model sweep against radial electric field (DKX)",
-        help="Figure title.",
+        default=None,
+        help="Figure title. Defaults to one that names the preset geometry.",
     )
     parser.add_argument("--fast", action="store_true", help="Apply a bounded low-resolution override for quicker exploratory sweeps.")
     parser.add_argument("--plot-only", action="store_true", help="Reuse an existing summary JSON and only regenerate the figure.")
@@ -334,6 +334,10 @@ def main() -> int:
     out_dir = Path(args.out_dir)
     summary_json = Path(args.summary_json) if args.summary_json is not None else work_dir / "er_trajectory_sweep_summary.json"
 
+    if args.title is None:
+        geometry = {"tokamak_like": "Tokamak", "stellarator_like": "Stellarator"}.get(args.preset) if args.input is None else None
+        prefix = f"{geometry} trajectory-model sweep" if geometry else "Trajectory-model sweep"
+        args.title = f"{prefix} against radial electric field (DKX)"
     if args.plot_only:
         records = load_summary_json(summary_json)
         plot_er_trajectory_sweep(

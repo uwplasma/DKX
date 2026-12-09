@@ -153,21 +153,30 @@ scans use a bounded sparse-direct cap and strict absolute/relative residual
 gates. LHD FP is accepted only with clean residuals. W7-X FP high-`nu'` has
 a residual-clean sparse-LU route with float32 host factors, exact matrix-free
 residual verification, block-basis sparse-helper materialization, and
-within-solve factor reuse across transport RHS solves. The checked performance
-summary records the representative full-resolution W7-X point, its residual
-diagnostics, and the solver provenance needed to reproduce the figure. Those
+within-solve factor reuse across transport RHS solves.
+
+The W7-X Fokker–Planck point at $\nu' = 17.783$ (full input resolution, three
+transport right-hand sides, residual gate 1e-6) was measured on
+the office workstation on or before 2026-04-25, on one GPU; the bounded Krylov
+route ran on two.
+
+| Route | Wall time | Sparse factorizations | Max relative residual | Peak RSS |
+| --- | --- | --- | --- | --- |
+| 30k active-DOF cap, Krylov rescue | 406.9 s | 0 | 0.975 (fails the gate) | 1.3 GB |
+| Sparse LU, no factor reuse | 2028.0 s | 3 | 6.9e-7 | 19.9 GB |
+| Sparse LU, factor reuse | 582.35 s | 1 | 6.9e-7 | 15.3 GB |
+
+Factor reuse is 3.48 times faster than the no-reuse route and saves 1445.65 s.
+Its per-RHS times are 574.0 s, 2.5 s and 2.4 s, against 672.3 s, 675.5 s and
+677.1 s without reuse; both sparse-LU routes give the same residuals. This is a
+single-point performance measurement, not a physics-validation claim. Those
 residual thresholds are also wired as fail-fast aborts for benchmark runs.
 
-Generate the W7-X high-`nu'` performance figure from the checked summary:
+The figure and its summary come from the measured records in the generator:
 
 ```bash
-python tools/publication_figures/generate_w7x_high_nu_performance.py
+python tools/publication_figures/generate_w7x_high_nu_performance.py --out-dir tools/publication_figures/output
 ```
-
-Pinned outputs:
-- `tools/publication_figures/artifacts/dkx_w7x_high_nu_performance_summary.json`
-- `docs/_static/figures/paper/dkx_w7x_high_nu_performance.png`
-- `docs/_static/figures/paper/dkx_w7x_high_nu_performance.pdf`
 
 Autodiff and sensitivity validation:
 

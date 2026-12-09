@@ -294,7 +294,7 @@ SFINCS 2014 compared DKES, partial and full trajectory models across $E_r$.
 DKX reproduces those sweeps with the same upstream switches:
 
 ```{figure} ../_static/figures/paper/dkx_er_trajectory_sweep_tokamak_reference.png
-:alt: Fluxes and bootstrap current against normalized radial electric field for DKES, partial and full trajectory models on a tokamak.
+:alt: Fluxes and bootstrap current against the radial electric field in kV/m (-30, 0 and 30 kV/m) for DKES, partial and full trajectory models on a tokamak.
 :width: 85%
 
 Tokamak $E_r$ sweep across DKES, partial and full trajectory models; the models
@@ -312,8 +312,11 @@ generated from checked-in JSON by
 :alt: Validation dashboard with LHD and W7-X collisionality scans and trajectory-model sweeps.
 :width: 92%
 
-Publication validation dashboard; summary in
-`tools/publication_figures/artifacts/dkx_publication_validation_dashboard_summary.json`.
+Validation dashboard. Panels A and B show $|L_{11}|$ for Fokker–Planck and
+pitch-angle scattering from $\nu' = 0.1$ to $100$. At $\nu' = 100$ the difference
+between the two, relative to Fokker–Planck, is 13631 on LHD and 3376 on W7-X. Panels C and D show the
+trajectory models against $E_r$. `generate_validation_dashboard.py` draws it and
+writes its summary.
 ```
 
 ## Ambipolar field and impurities

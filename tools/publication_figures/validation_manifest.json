@@ -6,7 +6,7 @@
       "claim_status": "release_ready",
       "blocks_current_release": false,
       "evidence": "checked-in full-resolution LHD summary and figure artifacts",
-      "promotion_gate": "Keep the fixed scan-input writer, seven-point FP/PAS ladder, and FP/PAS separation assertions green before using this as release evidence"
+      "promotion_gate": "Keep the fixed scan-input writer, eleven-point FP/PAS ladder, and FP/PAS separation assertions green before using this as release evidence"
     },
     "kind": "literature_reproduction",
     "literature": [
@@ -21,7 +21,7 @@
     ],
     "claims": [
       "Audited full LHD ion transport matrix elements versus collisionality at Er=0",
-      "The corrected full-resolution branch emits 14 FP/PAS rows on a seven-point collisionality ladder"
+      "The full-resolution scan emits 22 FP/PAS rows on an eleven-point collisionality ladder from nu' = 0.1 to 100"
     ],
     "source_code": [
       "tools/publication_figures/generate_sfincs_paper_figs.py"
@@ -31,7 +31,7 @@
       "tests/test_collisionality_artifact.py"
     ],
     "acceptance_gates": [
-      "Summary artifact contains both Fokker-Planck and PAS labels on the seven-point collisionality ladder",
+      "Summary artifact contains both Fokker-Planck and PAS labels on the eleven-point collisionality ladder",
       "Figure and JSON are generated from the fixed scan-input writer",
       "FP/PAS separation assertions pass before using this lane as a publication-facing artifact"
     ]
@@ -43,7 +43,7 @@
       "claim_status": "release_ready",
       "blocks_current_release": false,
       "evidence": "checked-in full-resolution W7-X summary and figure artifacts",
-      "promotion_gate": "Keep the fixed scan-input writer, seven-point FP/PAS ladder, and FP/PAS separation assertions green before using this as release evidence"
+      "promotion_gate": "Keep the fixed scan-input writer, eleven-point FP/PAS ladder, and FP/PAS separation assertions green before using this as release evidence"
     },
     "kind": "literature_reproduction",
     "literature": [
@@ -58,7 +58,7 @@
     ],
     "claims": [
       "Audited full W7-X ion transport matrix elements versus collisionality at Er=0",
-      "The corrected full-resolution branch emits 14 FP/PAS rows on a seven-point collisionality ladder"
+      "The full-resolution scan emits 22 FP/PAS rows on an eleven-point collisionality ladder from nu' = 0.1 to 100"
     ],
     "source_code": [
       "tools/publication_figures/generate_sfincs_paper_figs.py"
@@ -68,7 +68,7 @@
       "tests/test_collisionality_artifact.py"
     ],
     "acceptance_gates": [
-      "Summary artifact contains both Fokker-Planck and PAS labels on the seven-point collisionality ladder",
+      "Summary artifact contains both Fokker-Planck and PAS labels on the eleven-point collisionality ladder",
       "Figure and JSON are generated from the fixed scan-input writer",
       "FP/PAS separation assertions pass before using this lane as a publication-facing artifact"
     ]
@@ -201,7 +201,7 @@
     "release_gate": {
       "claim_status": "release_ready",
       "blocks_current_release": false,
-      "evidence": "checked-in dashboard summary and figure generated from other validation artifacts",
+      "evidence": "dashboard figure generated from the checked-in validation artifacts",
       "promotion_gate": "Regenerate only from gated source artifacts; do not hand-edit dashboard data"
     },
     "kind": "literature_validation",
@@ -213,7 +213,6 @@
       "tools/publication_figures/generate_validation_dashboard.py"
     ],
     "artifacts": [
-      "tools/publication_figures/artifacts/dkx_publication_validation_dashboard_summary.json",
       "docs/_static/figures/paper/dkx_publication_validation_dashboard.png"
     ],
     "claims": [
@@ -230,8 +229,8 @@
       "tests/test_validation_artifacts.py"
     ],
     "acceptance_gates": [
-      "Summary JSON records the input artifact filenames and literature links",
-      "FP/PAS collisionality records contain both labels on the seven-point grid before plotting",
+      "The generated summary JSON records the input artifact filenames and literature links",
+      "FP/PAS collisionality records contain both labels on the eleven-point grid before plotting",
       "Trajectory sweeps retain exact zero-field agreement across DKES, partial, and full models while resolving nonzero-field spread"
     ]
   },
