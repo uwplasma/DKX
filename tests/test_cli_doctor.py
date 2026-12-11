@@ -16,6 +16,7 @@ import os
 import re
 import socket
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -98,6 +99,7 @@ def test_a_gpu_hidden_on_purpose_gets_no_reinstall_advice(monkeypatch, report) -
     """``CUDA_VISIBLE_DEVICES=`` or ``JAX_PLATFORMS=cpu`` on a GPU node is a choice, not a CPU-only jaxlib."""
     fake = copy.deepcopy(report)
     fake["backend"] = "cpu"
+    fake["gpu_stack"] = {**fake["gpu_stack"], "driver": None, "cuda_plugins": {}}
     monkeypatch.setattr(doctor.os.path, "exists", lambda path: path.startswith("/dev/nvidia"))
     monkeypatch.delenv("JAX_PLATFORMS", raising=False)
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
@@ -109,6 +111,10 @@ def test_a_gpu_hidden_on_purpose_gets_no_reinstall_advice(monkeypatch, report) -
 
 def test_a_deck_larger_than_the_free_memory_is_warned_about(monkeypatch, report) -> None:
     """An HSX deck estimated at 78 GiB on a host with 10 GiB free printed nothing; unknown free memory stays silent."""
+    import jax
+
+    cpu = Mock(platform="cpu")
+    monkeypatch.setattr(jax, "local_devices", lambda: [cpu])
     monkeypatch.setattr(doctor, "_deck_route", lambda path, chunk: {"peak_estimate_bytes": 78 * doctor._GIB})
     fake = copy.deepcopy(report)
     fake["machine"]["ram_available_bytes"] = 10 * doctor._GIB
