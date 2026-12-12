@@ -77,6 +77,7 @@ def test_doctor_routes_a_named_deck() -> None:
 
     deck = doctor._deck_route(str(REPO / "examples/tutorials/03_sfincs_namelist.namelist"), auto_chunk_size)
     assert deck["unknowns"] == 22890 and deck["route"] == "block_tridiagonal_truncated"
+    assert deck["fokker_planck"] is False
     assert 1 <= deck["chunk_for_32_points"] <= 32 and deck["peak_estimate_bytes"] > 0
     assert "error" in doctor._deck_route(str(REPO / "missing.namelist"), auto_chunk_size)
 
@@ -115,7 +116,7 @@ def test_a_deck_larger_than_the_free_memory_is_warned_about(monkeypatch, report)
 
     cpu = Mock(platform="cpu")
     monkeypatch.setattr(jax, "local_devices", lambda: [cpu])
-    monkeypatch.setattr(doctor, "_deck_route", lambda path, chunk: {"peak_estimate_bytes": 78 * doctor._GIB})
+    monkeypatch.setattr(doctor, "_deck_route", lambda path, chunk, *, device: {"peak_estimate_bytes": 78 * doctor._GIB})
     fake = copy.deepcopy(report)
     fake["machine"]["ram_available_bytes"] = 10 * doctor._GIB
     fake["auto"] = doctor._auto(fake["machine"], fake["devices"], "hsx.namelist")
@@ -125,7 +126,61 @@ def test_a_deck_larger_than_the_free_memory_is_warned_about(monkeypatch, report)
     assert fake["auto"]["deck"]["free_bytes"] is None and "exceeds" not in "\n".join(doctor._warnings(fake))
     gpu = [{"id": "cuda:0", "kind": "A4000", "bytes_limit": 16 * doctor._GIB, "pool_bytes": None,
             "bytes_in_use": 6 * doctor._GIB}]
-    assert doctor._free_memory("gpu", fake["machine"], gpu) == ("cuda:0", 10 * doctor._GIB)
+    gpu.append({**gpu[0], "id": "cuda:1", "bytes_in_use": 8 * doctor._GIB})
+    assert doctor._free_memory("gpu", fake["machine"], gpu, "cuda:1") == ("cuda:1", 8 * doctor._GIB)
+
+
+@pytest.mark.parametrize(
+    ("flags", "level"),
+    [
+        ("", "default"),
+        ('--xla_dump_to="/tmp/--xla_gpu_autotune_level=0 path"', "default"),
+        ("--xla_gpu_autotune_level=0 --xla_gpu_autotune_level=2", 2),
+        ('--xla_gpu_autotune_level=2 --xla_gpu_autotune_level="0"', 0),
+        ("--xla_gpu_autotune_level 0", None),
+        ('--xla_gpu_autotune_level="0', None),
+        ("flags.txt", None),
+    ],
+)
+def test_doctor_reads_inline_gpu_autotune_level(flags, level) -> None:
+    assert doctor._gpu_autotune_level(flags) == level
+
+
+@pytest.mark.parametrize(
+    ("backend", "kind", "deck_changes", "level", "warns"),
+    [
+        ("gpu", "NVIDIA A100-SXM4-40GB", {}, "default", True),
+        ("cpu", "NVIDIA A100-SXM4-40GB", {}, "default", False),
+        ("gpu", "NVIDIA RTX A1000", {}, "default", False),
+        ("gpu", None, {}, "default", False),
+        ("gpu", "NVIDIA A100-SXM4-40GB", None, "default", False),
+        ("gpu", "NVIDIA A100-SXM4-40GB", {"fokker_planck": False}, "default", False),
+        ("gpu", "NVIDIA A100-SXM4-40GB", {"preconditioner": "coarse"}, "default", False),
+        ("gpu", "NVIDIA A100-SXM4-40GB", {"route": "block_tridiagonal"}, "default", False),
+        ("gpu", "NVIDIA A100-SXM4-40GB", {"requested_method": "direct"}, "default", False),
+        ("gpu", "NVIDIA A100-SXM4-40GB", {}, 0, False),
+        ("gpu", "NVIDIA A100-SXM4-40GB", {}, None, False),
+    ],
+)
+def test_doctor_limits_autotune_advice_to_the_reported_route(backend, kind, deck_changes, level, warns) -> None:
+    deck = None if deck_changes is None else {
+        "fokker_planck": True, "route": "gmres", "preconditioner": "coupled",
+        "requested_method": "auto", "runs_on": "cuda:1", **deck_changes,
+    }
+    report = {
+        "backend": backend,
+        "devices": [{"id": "cuda:0", "kind": "NVIDIA A100-SXM4-40GB"}, {"id": "cuda:1", "kind": kind}],
+        "gpu_stack": {"driver": "550.54.14", "cuda_plugins": {}, "autotune_level": level},
+        "environment": {"variables": {}, "slurm": {}},
+        "machine": {"cgroup_cpus": None, "cores_granted": 1},
+        "auto": {"scan_devices_refused": None, "xla_threads": None, "deck": deck},
+        "packages": {},
+        "compile_cache": {"path": None},
+    }
+    text = "\n".join(doctor._warnings(report))
+    assert ("--xla_gpu_autotune_level=0" in text) is warns
+    if warns:
+        assert "If your solve fails during autotune profiling" in text
 
 
 def test_doctor_reads_the_cuda_plugin_and_the_driver_or_says_unknown(monkeypatch) -> None:
@@ -136,13 +191,21 @@ def test_doctor_reads_the_cuda_plugin_and_the_driver_or_says_unknown(monkeypatch
                         else (_ for _ in ()).throw(metadata.PackageNotFoundError(name)))
     monkeypatch.setenv("XLA_FLAGS", "--xla_gpu_deterministic_ops=true")
     assert doctor._gpu_stack() == {"driver": "550.54.14", "cuda_plugins": {"jax-cuda12-plugin": "0.6.2"},
-                                   "gpu_repeatable": True}
+                                   "gpu_repeatable": True, "autotune_level": "default"}
     monkeypatch.setattr(doctor, "_run", lambda cmd: "NVIDIA-SMI has failed because it couldn't communicate")
     monkeypatch.setattr(doctor, "_read", lambda path: "NVRM version: NVIDIA UNIX x86_64 Kernel Module  535.183.01  Sun"
                         if path == "/proc/driver/nvidia/version" else "")
     assert doctor._gpu_stack()["driver"] == "535.183.01"
     monkeypatch.setattr(doctor, "_read", lambda path: "")
     assert doctor._gpu_stack()["driver"] is None
+
+
+def test_doctor_formats_the_gpu_autotune_level(report) -> None:
+    fake = {**report, "backend": "gpu"}
+    for level in ("default", 0, None):
+        fake["gpu_stack"] = {**report["gpu_stack"], "autotune_level": level}
+        expected = "unknown" if level is None else level
+        assert f"GPU autotune level (XLA_FLAGS): {expected}" in doctor.format_report(fake)
 
 
 def test_a_cpu_only_jaxlib_next_to_an_nvidia_driver_is_named(monkeypatch, report) -> None:

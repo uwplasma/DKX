@@ -20,6 +20,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import socket
 import subprocess
 import sys
@@ -165,6 +166,21 @@ def _devices() -> list[dict]:
 _CUDA_PLUGINS = ("jax-cuda12-plugin", "jax-cuda12-pjrt", "jax-cuda13-plugin", "jax-cuda13-pjrt")
 
 
+def _gpu_autotune_level(flags: str) -> int | str | None:
+    """Read an inline setting, with None for flags whose level is unknown."""
+    if flags.strip() and not flags.lstrip().startswith("--"):
+        return None  # XLA_FLAGS can name a flag file.
+    name = "--xla_gpu_autotune_level"
+    try:
+        for flag in reversed(shlex.split(flags)):
+            option, _, value = flag.partition("=")
+            if option == name:
+                return int(value) if re.fullmatch(r"[+-]?[0-9]+", value) else None
+    except ValueError:
+        return None
+    return "default"
+
+
 def _gpu_stack() -> dict:
     """The NVIDIA driver version (``None`` when neither ``nvidia-smi`` nor the kernel module answers) and the
     installed JAX CUDA plugin distributions."""
@@ -180,8 +196,9 @@ def _gpu_stack() -> dict:
             pass
     flags = os.environ.get("XLA_FLAGS", "")
     # Fresh GPU compiles autotune their kernels, so repeated runs can differ at the solve tolerance.
-    repeatable = any(f in flags for f in ("--xla_gpu_deterministic_ops=true", "--xla_gpu_autotune_level=0"))
-    return {"driver": driver, "cuda_plugins": plugins, "gpu_repeatable": repeatable}
+    level = _gpu_autotune_level(flags)
+    repeatable = level == 0 or "--xla_gpu_deterministic_ops=true" in flags
+    return {"driver": driver, "cuda_plugins": plugins, "gpu_repeatable": repeatable, "autotune_level": level}
 
 
 def _compile_cache() -> dict:
@@ -248,31 +265,35 @@ def _auto(machine: dict, devices: list[dict], deck: str | None) -> dict:
         "mem_fraction": os.environ.get("XLA_PYTHON_CLIENT_MEM_FRACTION", "JAX default (0.75)"),
     }
     if deck:
-        out["deck"] = _deck_route(deck, auto_chunk_size)
-        out["deck"]["runs_on"], out["deck"]["free_bytes"] = _free_memory(local[0].platform, machine, devices)
+        out["deck"] = _deck_route(deck, auto_chunk_size, device=local[0])
+        out["deck"]["runs_on"], out["deck"]["free_bytes"] = _free_memory(
+            local[0].platform, machine, devices, str(local[0]),
+        )
     return out
 
 
-def _free_memory(platform: str, machine: dict, devices: list[dict]) -> tuple[str, float | None]:
-    """Where a deck would run and the memory free there: available host RAM for the CPU, the first
-    device's limit minus its use for an accelerator; ``None`` when the backend does not say."""
+def _free_memory(platform: str, machine: dict, devices: list[dict], device_id: str) -> tuple[str, float | None]:
+    """Report available RAM for the CPU or the selected accelerator's available allocator bytes."""
     if platform == "cpu":
         return "the host", machine["ram_available_bytes"]
-    first = devices[0]
-    free = None if first["bytes_limit"] is None else first["bytes_limit"] - (first["bytes_in_use"] or 0)
-    return first["id"], free
+    device = next((row for row in devices if row["id"] == device_id), None)
+    if device is None or device["bytes_limit"] is None:
+        return device_id, None
+    return device_id, device["bytes_limit"] - (device["bytes_in_use"] or 0)
 
 
-def _deck_route(path: str, auto_chunk_size) -> dict:
+def _deck_route(path: str, auto_chunk_size, *, device=None) -> dict:
     from .solve import _auto_route_structural, auto_solve_peak_memory_bytes  # noqa: PLC0415
     from .solve_krylov import _auto_preconditioner  # noqa: PLC0415
 
     try:
+        method = "auto"
         if path.endswith((".toml", ".json")):
             from .api import prepare_er_scan  # noqa: PLC0415
             from .config import Case  # noqa: PLC0415
 
-            op = prepare_er_scan(Case.from_file(path)).operator
+            problem = prepare_er_scan(Case.from_file(path))
+            op, method = problem.operator, problem.solve_method
         else:
             from .namelist import read_sfincs_input  # noqa: PLC0415
             from .operator_build import kinetic_operator_from_namelist  # noqa: PLC0415
@@ -281,7 +302,8 @@ def _deck_route(path: str, auto_chunk_size) -> dict:
         route = _auto_route_structural(op)
         return {
             "unknowns": int(op.total_size), "shape": list(op.f_shape), "route": route,
-            "preconditioner": _auto_preconditioner(op, None) if route == "gmres" else None,
+            "preconditioner": _auto_preconditioner(op, None, device=device) if route == "gmres" else None,
+            "fokker_planck": op.fp is not None, "requested_method": method,
             "peak_estimate_bytes": float(auto_solve_peak_memory_bytes(op)),
             "chunk_for_32_points": auto_chunk_size(op, 32),
         }
@@ -377,11 +399,19 @@ def _warnings(report: dict) -> list[str]:
                        "(--gpu-bind=none, or no CUDA_VISIBLE_DEVICES).")
     if auto["scan_devices_refused"]:
         out.append(f"Batched scans refuse to start: {auto['scan_devices_refused']}")
-    deck = auto.get("deck", {})
+    deck = auto.get("deck") or {}
     if deck.get("free_bytes") is not None and deck.get("peak_estimate_bytes", 0) > deck["free_bytes"]:
         out.append(f"The deck's peak memory estimate of {_gib(deck['peak_estimate_bytes'])} exceeds the "
                    f"{_gib(deck['free_bytes'])} free on {deck['runs_on']}: the solve will swap or run out of "
                    "memory; free memory, use a larger machine or lower the resolution.")
+    kind = next((d["kind"] or "" for d in report["devices"] if d["id"] == deck.get("runs_on")), "")
+    if (backend in ("gpu", "cuda") and re.search(r"\bA100\b", kind)
+            and deck.get("requested_method") in ("auto", "gmres")
+            and deck.get("route") == "gmres" and deck.get("preconditioner") == "coupled"
+            and deck.get("fokker_planck") and stack.get("autotune_level") not in (None, 0)):
+        out.append("An HSX Fokker-Planck solve with the coupled preconditioner can fail during XLA autotune "
+                   "profiling on A100. If your solve fails during autotune profiling, "
+                   "set --xla_gpu_autotune_level=0 in XLA_FLAGS for that retry.")
     threads = auto["xla_threads"] or 0
     granted = m["cgroup_cpus"] or m["cores_granted"]
     if threads > granted:
@@ -471,9 +501,10 @@ def format_report(r: dict) -> str:
     g = r["gpu_stack"]
     lines.append(f"GPU stack:   NVIDIA driver {g['driver'] or 'unknown'}; JAX CUDA plugin "
                  + (", ".join(f"{k} {v}" for k, v in g["cuda_plugins"].items()) or "not installed")
-                 + ("" if not g["cuda_plugins"] else "; kernels deterministic (XLA_FLAGS)"
-                    if g.get("gpu_repeatable") else
-                    "; kernels autotuned (XLA_FLAGS=--xla_gpu_deterministic_ops=true for repeatable runs)"))
+                 + ("; repeatability flag set (XLA_FLAGS)" if g["cuda_plugins"] and g.get("gpu_repeatable") else ""))
+    if r["backend"] in ("gpu", "cuda"):
+        level = g.get("autotune_level")
+        lines.append(f"GPU autotune level (XLA_FLAGS): {level if level is not None else 'unknown'}")
     lines.append("Compile cache: " + (
         f"{_gib(c['bytes'])} in {c['files']} files, {'writable' if c['writable'] else 'NOT writable'}, {c['path']}"
         if c["path"] else "off"))
