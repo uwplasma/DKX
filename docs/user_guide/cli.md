@@ -59,8 +59,8 @@ dkx doctor [DECK] [--format text|json] [--show-host]
 
 Reports the install, the machine (cores, memory, devices), the NVIDIA driver
 and JAX CUDA plugin versions (`unknown` or `not installed` when nothing answers),
-whether GPU kernels are autotuned or deterministic (`XLA_FLAGS`; fresh compiles
-of autotuned kernels can differ at the solve tolerance),
+the GPU autotune level set in `XLA_FLAGS` and any repeatability flag (fresh
+autotuned compiles can differ at the solve tolerance),
 the environment in two groups (the variables you set, and the ones DKX and JAX
 set at startup, such as `NPROC`, `_DKX_NPROC_DEFAULTED` and
 `XLA_PYTHON_CLIENT_PREALLOCATE`), what `auto` chooses here, and runs a
@@ -73,6 +73,12 @@ device's limit minus its use on a GPU). It also warns about a CPU-only jaxlib
 on a machine with an NVIDIA driver, and about GPU preallocation, under which a
 second process on the same GPU runs out of memory. `--format table` is the
 same as `text`. Exits 1 on a blocking failure.
+
+An HSX Fokker-Planck solve with the coupled preconditioner can fail during
+XLA autotune profiling on an NVIDIA A100. If you see that profiling failure,
+set `--xla_gpu_autotune_level=0` in `XLA_FLAGS` for that retry and keep your other
+flags. Include the JAX, jaxlib and CUDA plugin versions and the profiling error
+when reporting the failure.
 
 ### `dkx template`
 
