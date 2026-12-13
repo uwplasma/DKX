@@ -103,3 +103,11 @@ def test_min_bmn_to_load_drops_the_boozer_harmonics_v3_skips(tmp_path: Path, sch
     for key, value in reference.items():
         np.testing.assert_allclose(got[key], value, rtol=1e-12, atol=1e-14, err_msg=key)
     assert np.max(np.abs(full["b_hat"] - got["b_hat"])) > 1e-4
+    # The output path (writer) also builds |grad psi|^2 from the R, Z and toroidal-shift harmonics of the kept modes.
+    from dkx.magnetic_geometry import FluxSurfaceGeometry
+
+    theta, zeta = np.linspace(0, 2 * np.pi, 15, endpoint=False), np.linspace(0, 2 * np.pi / 5, 15, endpoint=False)
+    metric = lambda path, t: np.asarray(FluxSurfaceGeometry.from_boozer(  # noqa: E731
+        path, theta=theta, zeta=zeta, r_n_wish=0.5, vmec_radial_option=0, geometry_scheme=scheme,
+        min_bmn_to_load=t, compute_gpsipsi=True).gpsipsi)
+    np.testing.assert_allclose(metric(source, threshold), metric(filtered, 0.0), rtol=1e-12, atol=1e-14)
