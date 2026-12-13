@@ -202,6 +202,7 @@ def _geometry_and_radial(
             r_n_wish=r_n_wish,
             vmec_radial_option=vmec_radial_option,
             geometry_scheme=scheme,
+            min_bmn_to_load=_get_float(geom_params, "MIN_BMN_TO_LOAD", 0.0),
             compute_grad_psi_dot_grad_b=compute_grad_psi_dot_grad_b,
         )
         return geom, RadialCoordinates(psi_a_hat=float(header.psi_a_hat), a_hat=float(header.a_hat), r_n=r_n)
