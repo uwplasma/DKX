@@ -46,18 +46,24 @@ def nu_prime_for_nu_over_v(
 
 
 def e_star_for_er_over_v(er_over_v: float, *, g_hat: float, iota: float, b0_over_bbar: float, psi_p: float) -> float:
-    """Map a DKES/MONKES ``E_r/v`` (V s/m^2) to DKX's ``EStar`` input.
+    """Magnitude of DKX's ``EStar`` for a DKES/MONKES ``E_r/v`` (V s/m^2).
 
     MONKES, reading a DKES input, takes ``E_r = -dPhi/dr`` with the input's ``psi_p = d psi/d r``, so
-    ``E* = (E_r/v) |G| / (B0 |iota| psi_p)``. DKX's own radius gives ``psi_p = B0 r_hat``;
-    using it in place of the reference's ``psi_p`` scales the field by ``B0 r_hat/psi_p``
-    (3.7% on W7-X EIM at ``s = 0.2``).
+    ``|E*| = |E_r/v| |G| / (B0 |iota| |psi_p|)``. Using DKX's own ``B0 r_hat`` in place of the input's
+    ``psi_p`` multiplies ``E*`` by ``psi_p/(B0 r_hat)`` (0.964 on W7-X EIM at ``s = 0.2``: a field 3.6% weak).
+
+    Only the magnitude is mapped. ``EStar = (alpha Delta/2) (G/(iota B0)) dPhiHat/dpsiHat`` while
+    ``E_r = -dPhi/dr``, so the sign depends on the orientation of ``psi``, ``G`` and ``iota`` of both codes,
+    and no comparison here checks it: in a stellarator-symmetric field every monoenergetic ``D*`` is even
+    in ``E_r``. Use the result for such even responses only.
     """
 
-    b0, iota_abs, psi_p_abs = abs(float(b0_over_bbar)), abs(float(iota)), abs(float(psi_p))
-    if b0 == 0.0 or iota_abs == 0.0 or psi_p_abs == 0.0:
-        raise ValueError("B0, iota and psi_p must be nonzero")
-    return float(er_over_v) * abs(float(g_hat)) / (b0 * iota_abs * psi_p_abs)
+    values = [float(v) for v in (er_over_v, g_hat, iota, b0_over_bbar, psi_p)]
+    if not all(math.isfinite(v) for v in values):
+        raise ValueError(f"e_star_for_er_over_v needs finite inputs, got {values}")
+    if any(v == 0.0 for v in values[1:]):
+        raise ValueError("e_star_for_er_over_v needs nonzero G, iota, B0 and psi_p")
+    return abs(values[0]) * abs(values[1]) / (abs(values[3]) * abs(values[2]) * abs(values[4]))
 
 
 def dkes_to_beidler(

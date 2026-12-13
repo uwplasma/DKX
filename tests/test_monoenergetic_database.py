@@ -698,8 +698,9 @@ def test_w7x_eim_field_effect_matches_monkes_at_low_collisionality(tmp_path) -> 
 
     MONKES ``examples/W7X-EIM/dkes_input`` database (``add6c3f``, ``(31, 61, 160)``), raw ``D11``; DKX at
     ``(15, 31, 40)``. The ratio ``D11(E_r)/D11(0)`` cancels the grid error both rows share. Taking the field
-    per DKX's ``r_hat`` instead of MONKES's ``psip`` makes it 3.7% weak, and the change comes out 7.1% and 6.0%
-    too small; with :func:`e_star_for_er_over_v` it is within 1.6% and 0.12%.
+    per DKX's ``r_hat`` instead of MONKES's ``psip`` multiplies ``E*`` by ``psip/(B0 r_hat)`` = 0.964 (3.6% weak),
+    and the change comes out 7.1% and 6.0% too small; with :func:`e_star_for_er_over_v` it is within 1.6% and
+    0.12%. Only ``|E*|`` is mapped; ``D11*`` is even in ``E_r``.
     """
     from dkx.monoenergetic import monoenergetic_database
     from tools.release.artifacts import e_star_for_er_over_v, nu_prime_for_nu_over_v
@@ -722,3 +723,21 @@ def test_w7x_eim_field_effect_matches_monkes_at_low_collisionality(tmp_path) -> 
     for i, (nu, tol) in enumerate(((3e-4, 0.03), (1e-3, 0.01))):
         reference = monkes_d11[nu, 3e-4] / monkes_d11[nu, 0.0] - 1.0
         assert d11[i, 1] / d11[i, 0] - 1.0 == pytest.approx(reference, rel=tol), nu
+
+
+def test_e_star_for_er_over_v_is_a_magnitude_and_rejects_bad_inputs() -> None:
+    from tools.release.artifacts import e_star_for_er_over_v
+
+    kw = dict(g_hat=14.0876, iota=0.86156, b0_over_bbar=2.4311, psi_p=0.5237)
+    value = e_star_for_er_over_v(3e-4, **kw)
+    assert value == pytest.approx(3e-4 * 14.0876 / (2.4311 * 0.86156 * 0.5237), rel=1e-14)
+    flipped = dict(g_hat=-14.0876, iota=-0.86156, b0_over_bbar=-2.4311, psi_p=-0.5237)
+    assert e_star_for_er_over_v(-3e-4, **flipped) == value
+    for key in kw:
+        with pytest.raises(ValueError, match="nonzero"):
+            e_star_for_er_over_v(3e-4, **{**kw, key: 0.0})
+        for bad in (float("nan"), float("inf")):
+            with pytest.raises(ValueError, match="finite"):
+                e_star_for_er_over_v(3e-4, **{**kw, key: bad})
+    with pytest.raises(ValueError, match="finite"):
+        e_star_for_er_over_v(float("nan"), **kw)
