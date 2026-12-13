@@ -691,3 +691,40 @@ def test_w7x_eim_reproduces_the_monkes_example_database(tmp_path) -> None:
         )
         reference = [monkes[f"D{ij}_star"] for ij in ("11", "31", "13", "33")]
         assert list(got[nus.index(nu), ers.index(er)]) == pytest.approx(reference, rel=2e-4), (nu, er)
+
+
+def test_er_reversal_parity_holds_only_with_stellarator_symmetry(tmp_path) -> None:
+    """``D*(E_r) = D*(-E_r)`` on a stellarator-symmetric field, and only there.
+
+    Reversing ``theta``, ``zeta``, ``xi`` and ``E_r`` maps the DKES-trajectory monoenergetic equation onto
+    itself when ``B(-theta, -zeta) = B(theta, zeta)`` (Landreman et al., Phys. Plasmas 21, 042503 (2014),
+    section VI), so every coefficient is even in ``E_r``. A sine harmonic breaks it, and the same reflection
+    then maps the field with ``+b_mns`` at ``E_r`` onto ``-b_mns`` at ``-E_r``. W7-X EIM deck (MONKES
+    ``dkes_input``) at ``(9, 15, 16)``, ``nu' = 1e-2, 1e-3``, ``E* = +-0.05``. Measured: 5.6e-13 (``D11*``)
+    on the symmetric field; with ``b_11^s = 0.02``, ``D31*`` changes by 122% and ``D11*`` by 0.22% on
+    reversal. The reflected pair agrees to 1e-13 in ``D31*``, ``D33*``; in ``D11*`` and ``D13*`` it differs
+    by a discretization error that falls with the grid (D11*: 4.2e-3 at ``(9, 15, 16)``, 4.5e-6 at ``(15, 31, 32)``;
+    the same at ``E_r = 0``), so only ``D31*`` and ``D33*`` of the pair are checked here.
+    """
+    from dkx.monoenergetic import monoenergetic_database
+
+    deck = (Path(__file__).resolve().parents[1] / "validation/inputs/w7x_eim_dkes_mdke.input.namelist").read_text()
+    for key, value in (("Ntheta", 9), ("Nzeta", 15), ("Nxi", 16)):
+        deck, count = re.subn(rf"(?m)^(\s*{key}\s*=).*$", rf"\g<1> {value}", deck)
+        assert count == 1, key
+
+    def coefficients(sine: float, e_star: float) -> np.ndarray:
+        path = tmp_path / f"w7x_{sine:+.2f}_{e_star:+.2f}.namelist"
+        extra = f"  boozer_bmns(1,1) = {sine:.6e}\n" if sine else ""
+        path.write_text(deck.replace("  boozer_bmnc(0,0) =", extra + "  boozer_bmnc(0,0) ="))
+        db = monoenergetic_database(path, [1e-2, 1e-3], [e_star], tol=1e-11)
+        return np.stack([np.ravel(getattr(db, f"d{ij}_star")) for ij in ("11", "31", "13", "33")])
+
+    symmetric = coefficients(0.0, 0.05)
+    np.testing.assert_allclose(coefficients(0.0, -0.05), symmetric, rtol=1e-9, atol=1e-12)
+    broken = coefficients(0.02, 0.05)
+    reversed_field = coefficients(0.02, -0.05)
+    assert np.max(np.abs(reversed_field[1] / broken[1] - 1.0)) > 0.5  # D31*
+    assert np.max(np.abs(reversed_field[0] / broken[0] - 1.0)) > 1e-3  # D11*
+    reflected = coefficients(-0.02, -0.05)
+    np.testing.assert_allclose(reflected[[1, 3]], broken[[1, 3]], rtol=1e-9, atol=1e-12)
