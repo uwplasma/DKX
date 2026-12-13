@@ -45,6 +45,21 @@ def nu_prime_for_nu_over_v(
     return g_plus / abs(float(b0_over_bbar)) * float(nu_over_v) / float(nu_d_hat_x0)
 
 
+def e_star_for_er_over_v(er_over_v: float, *, g_hat: float, iota: float, b0_over_bbar: float, psi_p: float) -> float:
+    """Map a DKES/MONKES ``E_r/v`` (V s/m^2) to DKX's ``EStar`` input.
+
+    MONKES, reading a DKES input, takes ``E_r = -dPhi/dr`` with the input's ``psi_p = d psi/d r``, so
+    ``E* = (E_r/v) |G| / (B0 |iota| psi_p)``. DKX's own radius gives ``psi_p = B0 r_hat``;
+    using it in place of the reference's ``psi_p`` scales the field by ``B0 r_hat/psi_p``
+    (3.7% on W7-X EIM at ``s = 0.2``).
+    """
+
+    b0, iota_abs, psi_p_abs = abs(float(b0_over_bbar)), abs(float(iota)), abs(float(psi_p))
+    if b0 == 0.0 or iota_abs == 0.0 or psi_p_abs == 0.0:
+        raise ValueError("B0, iota and psi_p must be nonzero")
+    return float(er_over_v) * abs(float(g_hat)) / (b0 * iota_abs * psi_p_abs)
+
+
 def dkes_to_beidler(
     *,
     d11: float,

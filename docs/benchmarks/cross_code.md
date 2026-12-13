@@ -103,8 +103,13 @@ assembled matrix reproduces DKX's $D^*$ to $10^{-13}$, while MONKES differs ther
 $D_{11}^*$. The separation does not matter physically: these rows are under-resolved in
 pitch, and the ladder above shows both codes reaching the same value from $N_\xi = 280$.
 At $15 \times 31 \times 40$ DKX is within $2\times10^{-5}$ of the database for
-$\nu/v \ge 3\times10^{-3}$ at $E_r = 0$, and within $7\times10^{-5}$ of the
-$E_r/v = 3\times10^{-4}$ rows. A test anchors four rows ($\nu/v = 0.1, 0.01$; both $E_r$).
+$\nu/v \ge 3\times10^{-3}$ at $E_r = 0$ and of the $E_r/v = 3\times10^{-4}$ rows at
+$\nu/v = 0.1, 0.01$, which a test anchors. MONKES takes $E_r$ per the input's
+$\psi' = d\psi/dr$ (`psip` = 0.5237), so $E^* = (E_r/v)\,|G|/(B_0|\iota|\psi')$
+(`tools.release.artifacts.e_star_for_er_over_v`); DKX's $\psi' = B_0\hat r$ would make the field
+3.7% weaker. At $\nu/v = 10^{-3}$ and $3\times10^{-4}$ the change of $D_{11}^*$ caused by
+$E_r/v = 3\times10^{-4}$ then matches the database within 0.12% and 1.6% at $15 \times 31 \times 40$
+(6.0% and 7.1% too small with $B_0\hat r$).
 The rows are stored with the W7-X case of
 `validation/independent_cross_code_v1.json`.
 
