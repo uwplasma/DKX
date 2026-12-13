@@ -45,11 +45,15 @@ def nu_prime_for_nu_over_v(
     return g_plus / abs(float(b0_over_bbar)) * float(nu_over_v) / float(nu_d_hat_x0)
 
 
-def e_star_for_er_over_v(er_over_v: float, *, g_hat: float, iota: float, b0_over_bbar: float, psi_p: float) -> float:
+def e_star_for_er_over_v(
+    er_over_v: float, *, g_hat: float, iota: float, b0_over_bbar: float, psi_p: float, r_bar: float = 1.0
+) -> float:
     """Magnitude of DKX's ``EStar`` for a DKES/MONKES ``E_r/v`` (V s/m^2).
 
     MONKES, reading a DKES input, takes ``E_r = -dPhi/dr`` with the input's ``psi_p = d psi/d r``, so
-    ``|E*| = |E_r/v| |G| / (B0 |iota| |psi_p|)``. Using DKX's own ``B0 r_hat`` in place of the input's
+    ``|E*| = |E_r/v| |G| / (|B0| |iota| |psi_p|)``. ``er_over_v`` is in V s/m^2 (= T) and ``psi_p`` in T m;
+    ``g_hat = G/(B_bar R_bar)`` and ``b0_over_bbar = B0/B_bar`` are DKX's normalised values with the DKX
+    reference length ``r_bar = R_bar`` in metres (default 1 m). ``B_bar`` cancels, so it is not an input. Using DKX's own ``B0 r_hat`` in place of the input's
     ``psi_p`` multiplies ``E*`` by ``psi_p/(B0 r_hat)`` (0.964 on W7-X EIM at ``s = 0.2``: a field 3.6% weak).
 
     Only the magnitude is mapped. ``EStar = (alpha Delta/2) (G/(iota B0)) dPhiHat/dpsiHat`` while
@@ -58,12 +62,13 @@ def e_star_for_er_over_v(er_over_v: float, *, g_hat: float, iota: float, b0_over
     in ``E_r``. Use the result for such even responses only.
     """
 
-    values = [float(v) for v in (er_over_v, g_hat, iota, b0_over_bbar, psi_p)]
+    values = [float(v) for v in (er_over_v, g_hat, iota, b0_over_bbar, psi_p, r_bar)]
     if not all(math.isfinite(v) for v in values):
         raise ValueError(f"e_star_for_er_over_v needs finite inputs, got {values}")
     if any(v == 0.0 for v in values[1:]):
-        raise ValueError("e_star_for_er_over_v needs nonzero G, iota, B0 and psi_p")
-    return abs(values[0]) * abs(values[1]) / (abs(values[3]) * abs(values[2]) * abs(values[4]))
+        raise ValueError("e_star_for_er_over_v needs nonzero G, iota, B0, psi_p and R_bar")
+    e_r, g, io, b0, psi_p, r_bar = (abs(v) for v in values)
+    return e_r * g * r_bar / (b0 * io * psi_p)
 
 
 def dkes_to_beidler(

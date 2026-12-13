@@ -739,5 +739,11 @@ def test_e_star_for_er_over_v_is_a_magnitude_and_rejects_bad_inputs() -> None:
         for bad in (float("nan"), float("inf")):
             with pytest.raises(ValueError, match="finite"):
                 e_star_for_er_over_v(3e-4, **{**kw, key: bad})
-    with pytest.raises(ValueError, match="finite"):
-        e_star_for_er_over_v(float("nan"), **kw)
+    for bad in (float("nan"), float("-inf")):
+        with pytest.raises(ValueError, match="finite"):
+            e_star_for_er_over_v(bad, **kw)
+    assert e_star_for_er_over_v(0.0, **kw) == 0.0
+    # The same physical surface with R_bar = 2 m: G_hat and the field halve per unit, E* is unchanged.
+    assert e_star_for_er_over_v(3e-4, **{**kw, "g_hat": 14.0876 / 2.0}, r_bar=2.0) == pytest.approx(value, rel=1e-14)
+    with pytest.raises(ValueError, match="nonzero"):
+        e_star_for_er_over_v(3e-4, **kw, r_bar=0.0)
