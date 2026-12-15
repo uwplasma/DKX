@@ -174,7 +174,7 @@ def _geometry_extras(
         geom_g = FluxSurfaceGeometry.from_boozer(
             path, theta=grids.theta, zeta=grids.zeta, r_n_wish=r_n_wish,
             vmec_radial_option=inp.geometry.vmec_radial_option,
-            geometry_scheme=scheme, compute_gpsipsi=True,
+            geometry_scheme=scheme, min_bmn_to_load=inp.geometry.min_bmn_to_load, compute_gpsipsi=True,
         )  # fmt: skip
         header, surfaces = read_boozer_bc(path, geometry_scheme=scheme)
         surf_old, surf_new = _bracketing_surfaces(surfaces, r_n_wish)

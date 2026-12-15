@@ -32,7 +32,7 @@ loops).  File readers are plain-NumPy pure functions in their own modules,
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 # The JAX backend is imported below; dkx/runtime.py explains why this is here.
@@ -609,6 +609,17 @@ def _u_and_bsubpsi(
                         b_sub_psi += (d_dzeta_amp / float(n) / float(n_periods)) * cos2d
     return b_sub_psi, db_sub_psi_dtheta, db_sub_psi_dzeta
 
+def _drop_small_boozer_modes(surface, min_bmn_to_load: float):
+    """``surface`` without the harmonics v3 skips at this ``min_Bmn_to_load`` (cosine amplitude, strict ``>``)."""
+    m, n = np.asarray(surface.m), np.asarray(surface.n)
+    parity, b = np.asarray(surface.parity, dtype=bool), np.asarray(surface.b_amp)
+    cosine = {(int(mm), int(nn)): abs(float(bb)) for mm, nn, pp, bb in zip(m, n, parity, b) if pp}
+    keep = np.array([cosine.get((int(mm), int(nn)), 0.0) > min_bmn_to_load for mm, nn in zip(m, n)], dtype=bool)
+    return replace(
+        surface, **{k: np.array(getattr(surface, k))[keep] for k in ("m", "n", "parity", "b_amp", "r_amp", "z_amp", "dz_amp")}
+    )
+
+
 def _from_boozer_data(
     cls,
     data: BoozerBcData,
@@ -617,10 +628,15 @@ def _from_boozer_data(
     zeta: jnp.ndarray,
     r_n_wish: float,
     vmec_radial_option: int = 1,
+    min_bmn_to_load: float = 0.0,
     compute_gpsipsi: bool = False,
     compute_grad_psi_dot_grad_b: bool = False,
 ) -> FluxSurfaceGeometry:
     """Boozer geometry from parsed native ``.bc`` data.
+
+    ``min_Bmn_to_load`` > 0 drops every harmonic whose ``|B|`` amplitude in the file (T) is not above it,
+    as v3 ``geometry.F90`` does while reading schemes 11 and 12 (for scheme 12 the cosine amplitude decides
+    for both parities of the mode, and R, Z and the toroidal-angle shift of the mode go with it).
 
     Follows the sign switches and nearby-surface interpolation of v3
     ``geometry.F90``: the two surfaces bracketing ``r_n_wish`` supply radial
@@ -631,6 +647,8 @@ def _from_boozer_data(
     geometry_scheme = int(data.geometry_scheme)
     header, surfaces = data.header, data.surfaces
     surf_old, surf_new = _bracketing_surfaces(surfaces, float(r_n_wish))
+    if float(min_bmn_to_load) > 0.0:
+        surf_old, surf_new = (_drop_small_boozer_modes(s, float(min_bmn_to_load)) for s in (surf_old, surf_new))
 
     r_old, r_new = float(surf_old.r_n), float(surf_new.r_n)
     if r_new == r_old:
@@ -775,6 +793,7 @@ def _from_boozer(
     r_n_wish: float,
     vmec_radial_option: int = 1,
     geometry_scheme: int = 11,
+    min_bmn_to_load: float = 0.0,
     compute_gpsipsi: bool = False,
     compute_grad_psi_dot_grad_b: bool = False,
 ) -> FluxSurfaceGeometry:
@@ -790,6 +809,7 @@ def _from_boozer(
         zeta=zeta,
         r_n_wish=r_n_wish,
         vmec_radial_option=vmec_radial_option,
+        min_bmn_to_load=min_bmn_to_load,
         compute_gpsipsi=compute_gpsipsi,
         compute_grad_psi_dot_grad_b=compute_grad_psi_dot_grad_b,
     )
