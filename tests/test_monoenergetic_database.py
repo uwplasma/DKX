@@ -641,16 +641,16 @@ def test_w7x_eim_reproduces_the_monkes_example_database(tmp_path) -> None:
     ``nu/v = 0.3`` to ``3e-4`` to 5e-11 (same Fourier-collocation and Legendre
     discretization, same 100 modes); below that the two codes separate (1.0e-5 at
     ``1e-4``, 2.4e-2 at ``1e-5``). At ``(15, 31, 40)`` DKX is within 1.6e-5 of the
-    ``E_r = 0`` rows at ``nu/v = 0.1`` and ``0.01`` and within 7.3e-5 of the
-    ``E_r/v = 3e-4`` rows (``D11*`` at ``0.1`` is 0.25% below its ``E_r = 0`` row);
-    the tolerance is 2e-4. ``E* = (E_r/v)/B_0 / (|iota| r/R_0)``.
+    ``E_r = 0`` rows at ``nu/v = 0.1`` and ``0.01`` and of the ``E_r/v = 3e-4`` rows
+    (7.3e-5 with the field taken per DKX's ``r_hat``; ``D11*`` at ``0.1`` is 0.25% below its ``E_r = 0`` row);
+    the tolerance is 2e-4. ``E*`` is :func:`e_star_for_er_over_v` with MONKES's ``psip``.
 
     ``GHat = -bzeta`` is the toroidal-angle convention of the translation:
     ``(G, I) -> (-G, -I)`` describes the same field, so with ``IHat = 0`` both signs
     of ``GHat`` must give the same coefficients, and do, to round-off.
     """
     from dkx.monoenergetic import monoenergetic_database
-    from tools.release.artifacts import dkes_to_beidler
+    from tools.release.artifacts import dkes_to_beidler, e_star_for_er_over_v
 
     root = Path(__file__).resolve().parents[1]
     deck = (root / "validation/inputs/w7x_eim_dkes_mdke.input.namelist").read_text()
@@ -672,7 +672,7 @@ def test_w7x_eim_reproduces_the_monkes_example_database(tmp_path) -> None:
     rows[0.01, 3e-4] = (3.404803761412895e-03, -3.962835731974645e-02, 3.962835731974804e-02,
                         5.800881358244631e01, 6.628557164949895e01)
     nus, ers = (0.1, 0.01), (0.0, 3e-4)
-    e_star_per_er_over_v = g_hat / (b0 * b0 * iota * r_hat)  # E* = (E_r/v)/B0 / (|iota| r/R0), R0 = G/B0
+    e_star_per_er_over_v = e_star_for_er_over_v(1.0, g_hat=g_hat, iota=iota, b0_over_bbar=b0, psi_p=psi_p)
 
     def scan(sign, nu_values, er_values):
         path = tmp_path / f"w7x_{sign:+.0f}.namelist"
@@ -691,3 +691,138 @@ def test_w7x_eim_reproduces_the_monkes_example_database(tmp_path) -> None:
         )
         reference = [monkes[f"D{ij}_star"] for ij in ("11", "31", "13", "33")]
         assert list(got[nus.index(nu), ers.index(er)]) == pytest.approx(reference, rel=2e-4), (nu, er)
+
+
+def test_w7x_eim_field_effect_matches_monkes_at_low_collisionality(tmp_path) -> None:
+    """The change of ``D11*`` caused by ``E_r/v = 3e-4`` at ``nu/v = 3e-4`` and ``1e-3`` matches MONKES.
+
+    MONKES ``examples/W7X-EIM/dkes_input`` database (``add6c3f``, ``(31, 61, 160)``), raw ``D11``; DKX at
+    ``(15, 31, 40)``. The ratio ``D11(E_r)/D11(0)`` cancels the grid error both rows share. Taking the field
+    per DKX's ``r_hat`` instead of MONKES's ``psip`` multiplies ``E*`` by ``psip/(B0 r_hat)`` = 0.964 (3.6% weak),
+    and the change comes out 7.1% and 6.0% too small; with :func:`e_star_for_er_over_v` it is within 1.6% and
+    0.12%. Only ``|E*|`` is mapped; ``D11*`` is even in ``E_r``.
+    """
+    from dkx.monoenergetic import monoenergetic_database
+    from tools.release.artifacts import e_star_for_er_over_v, nu_prime_for_nu_over_v
+
+    deck = (Path(__file__).resolve().parents[1] / "validation/inputs/w7x_eim_dkes_mdke.input.namelist").read_text()
+    for key, value in (("Ntheta", 15), ("Nzeta", 31), ("Nxi", 40)):
+        deck, count = re.subn(rf"(?m)^(\s*{key}\s*=).*$", rf"\g<1> {value}", deck)
+        assert count == 1, key
+    (tmp_path / "w7x.namelist").write_text(deck)
+    g_hat, iota, b0, psi_p = 14.0876, 0.4512 / 0.5237, 2.4311, 0.5237  # bzeta, chip/psip, borbi(0,0), psip
+    monkes_d11 = {(3e-4, 0.0): 4.279607172778349e-03, (3e-4, 3e-4): 4.191516535237899e-03,
+                  (1e-3, 0.0): 2.447678833565718e-03, (1e-3, 3e-4): 2.441053561136054e-03}
+    nus = (3e-4, 1e-3)
+    db = monoenergetic_database(
+        tmp_path / "w7x.namelist",
+        [nu_prime_for_nu_over_v(nu, g_hat=g_hat, i_hat=0.0, iota=iota, b0_over_bbar=b0, nu_d_hat_x0=0.8360276804879032) for nu in nus],
+        [0.0, e_star_for_er_over_v(3e-4, g_hat=g_hat, iota=iota, b0_over_bbar=b0, psi_p=psi_p)],
+    )
+    d11 = np.asarray(db.d11_star)
+    for i, (nu, tol) in enumerate(((3e-4, 0.03), (1e-3, 0.01))):
+        reference = monkes_d11[nu, 3e-4] / monkes_d11[nu, 0.0] - 1.0
+        assert d11[i, 1] / d11[i, 0] - 1.0 == pytest.approx(reference, rel=tol), nu
+
+
+def test_e_star_for_er_over_v_is_a_magnitude_and_rejects_bad_inputs() -> None:
+    from tools.release.artifacts import e_star_for_er_over_v
+
+    kw = dict(g_hat=14.0876, iota=0.86156, b0_over_bbar=2.4311, psi_p=0.5237)
+    value = e_star_for_er_over_v(3e-4, **kw)
+    assert value == pytest.approx(3e-4 * 14.0876 / (2.4311 * 0.86156 * 0.5237), rel=1e-14)
+    flipped = dict(g_hat=-14.0876, iota=-0.86156, b0_over_bbar=-2.4311, psi_p=-0.5237)
+    assert e_star_for_er_over_v(-3e-4, **flipped) == value
+    for key in kw:
+        with pytest.raises(ValueError, match="nonzero"):
+            e_star_for_er_over_v(3e-4, **{**kw, key: 0.0})
+        for bad in (float("nan"), float("inf")):
+            with pytest.raises(ValueError, match="finite"):
+                e_star_for_er_over_v(3e-4, **{**kw, key: bad})
+    for bad in (float("nan"), float("-inf")):
+        with pytest.raises(ValueError, match="finite"):
+            e_star_for_er_over_v(bad, **kw)
+    assert e_star_for_er_over_v(0.0, **kw) == 0.0
+    # The same physical surface with R_bar = 2 m: G_hat and the field halve per unit, E* is unchanged.
+    assert e_star_for_er_over_v(3e-4, **{**kw, "g_hat": 14.0876 / 2.0}, r_bar=2.0) == pytest.approx(value, rel=1e-14)
+    with pytest.raises(ValueError, match="nonzero"):
+        e_star_for_er_over_v(3e-4, **kw, r_bar=0.0)
+
+
+def test_er_reversal_parity_holds_only_with_stellarator_symmetry(tmp_path) -> None:
+    """``D*(E_r) = D*(-E_r)`` on a stellarator-symmetric field, and only there.
+
+    Reversing ``theta``, ``zeta``, ``xi`` and ``E_r`` maps the DKES-trajectory monoenergetic equation onto
+    itself when ``B(-theta, -zeta) = B(theta, zeta)`` (Landreman et al., Phys. Plasmas 21, 042503 (2014),
+    section VI), so every coefficient is even in ``E_r``. A sine harmonic breaks it, and the same reflection
+    then maps the field with ``+b_mns`` at ``E_r`` onto ``-b_mns`` at ``-E_r``. W7-X EIM deck (MONKES
+    ``dkes_input``) at ``(9, 15, 16)``, ``nu' = 1e-2, 1e-3``, ``E* = +-0.05``. Measured: 5.6e-13 (``D11*``)
+    on the symmetric field; with ``b_11^s = 0.02``, ``D31*`` changes by 122% and ``D11*`` by 0.22% on
+    reversal. The reflected pair agrees to 1e-13 in ``D31*``, ``D33*``; in ``D11*`` and ``D13*`` it differs
+    by a discretization error that falls with the grid (D11*: 4.2e-3 at ``(9, 15, 16)``, 4.5e-6 at ``(15, 31, 32)``;
+    the same at ``E_r = 0``), so only ``D31*`` and ``D33*`` of the pair are checked here.
+    """
+    from dkx.monoenergetic import monoenergetic_database
+
+    deck = (Path(__file__).resolve().parents[1] / "validation/inputs/w7x_eim_dkes_mdke.input.namelist").read_text()
+    for key, value in (("Ntheta", 9), ("Nzeta", 15), ("Nxi", 16)):
+        deck, count = re.subn(rf"(?m)^(\s*{key}\s*=).*$", rf"\g<1> {value}", deck)
+        assert count == 1, key
+
+    def coefficients(sine: float, e_star: float) -> np.ndarray:
+        path = tmp_path / f"w7x_{sine:+.2f}_{e_star:+.2f}.namelist"
+        extra = f"  boozer_bmns(1,1) = {sine:.6e}\n" if sine else ""
+        path.write_text(deck.replace("  boozer_bmnc(0,0) =", extra + "  boozer_bmnc(0,0) ="))
+        db = monoenergetic_database(path, [1e-2, 1e-3], [e_star], tol=1e-11)
+        return np.stack([np.ravel(getattr(db, f"d{ij}_star")) for ij in ("11", "31", "13", "33")])
+
+    symmetric = coefficients(0.0, 0.05)
+    np.testing.assert_allclose(coefficients(0.0, -0.05), symmetric, rtol=1e-9, atol=1e-12)
+    broken = coefficients(0.02, 0.05)
+    reversed_field = coefficients(0.02, -0.05)
+    assert np.max(np.abs(reversed_field[1] / broken[1] - 1.0)) > 0.5  # D31*
+    assert np.max(np.abs(reversed_field[0] / broken[0] - 1.0)) > 1e-3  # D11*
+    reflected = coefficients(-0.02, -0.05)
+    np.testing.assert_allclose(reflected[[1, 3]], broken[[1, 3]], rtol=1e-9, atol=1e-12)
+
+
+@pytest.mark.slow
+def test_w7x_eim_finite_er_resolution_ladder_converges_onto_monkes(tmp_path) -> None:
+    """In the sqrt(nu) regime with E_r, DKX converges onto the MONKES database as the grid is refined.
+
+    W7-X EIM DKES deck, ``nu/v = 3e-5`` 1/m, ``E_r/v = 0`` and ``3e-4`` V s/m^2 (MONKES ``add6c3f``,
+    ``examples/W7X-EIM/dkes_input``, ``31 x 61 x 160``, raw ``D11``; ``E*`` per the deck's ``psip``). Measured
+    ``D11*`` against MONKES (Perlmutter CPU, JAX 0.12.1): ``15 x 31 x 64`` -6.6% / -4.4%, ``19 x 41 x 96``
+    -2.1% / -1.1%, ``25 x 51 x 128`` -0.7% / -0.4%, ``31 x 61 x 160`` -0.3% / -0.2% (E_r = 0 / E_r). The test
+    runs the first two rungs and asserts that the error falls by at least 2x and is within 2.5% and 1.5%
+    on the second rung (4 min on a shared 4-core host).
+    """
+    from dkx.monoenergetic import monoenergetic_database
+    from tools.release.artifacts import dkes_to_beidler, e_star_for_er_over_v, nu_prime_for_nu_over_v
+
+    base = (Path(__file__).resolve().parents[1] / "validation/inputs/w7x_eim_dkes_mdke.input.namelist").read_text()
+    g_hat, iota, b0, psi_p = 14.0876, 0.4512 / 0.5237, 2.4311, 0.5237
+    r_hat = (2 * 0.2 * 0.30319016659006065 / b0) ** 0.5
+    nu = 3e-5
+    monkes = {0.0: 2.810661936903304e-02, 3e-4: 1.560611355971947e-02}
+    reference = {er: dkes_to_beidler(d11=d11, d31=0.0, d13=0.0, d33=1.0, d33_spitzer=1.0, nu_over_v=nu, g_hat=g_hat, iota=iota,
+                                     b0_over_bbar=b0, r_hat=r_hat, raw_b0_over_bbar=b0, psi_p=psi_p)["D11_star"]
+                 for er, d11 in monkes.items()}
+    errors = []
+    for i, grid in enumerate(((15, 31, 64), (19, 41, 96))):
+        deck = base
+        for key, value in zip(("Ntheta", "Nzeta", "Nxi"), grid):
+            deck, count = re.subn(rf"(?m)^(\s*{key}\s*=).*$", rf"\g<1> {value}", deck)
+            assert count == 1, key
+        path = tmp_path / f"w7x_{i}.namelist"
+        path.write_text(deck)
+        db = monoenergetic_database(
+            path,
+            [nu_prime_for_nu_over_v(nu, g_hat=g_hat, i_hat=0.0, iota=iota, b0_over_bbar=b0, nu_d_hat_x0=0.8360276804879032)],
+            [e_star_for_er_over_v(er, g_hat=g_hat, iota=iota, b0_over_bbar=b0, psi_p=psi_p) if er else 0.0 for er in monkes],
+            tol=1e-10,
+        )
+        d11 = np.ravel(db.d11_star)
+        errors.append([abs(d11[j] / reference[er] - 1.0) for j, er in enumerate(monkes)])
+    assert all(fine < coarse / 2.0 for coarse, fine in zip(*errors)), errors
+    assert errors[1][0] < 0.025 and errors[1][1] < 0.015, errors
