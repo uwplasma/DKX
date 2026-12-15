@@ -784,3 +784,45 @@ def test_er_reversal_parity_holds_only_with_stellarator_symmetry(tmp_path) -> No
     assert np.max(np.abs(reversed_field[0] / broken[0] - 1.0)) > 1e-3  # D11*
     reflected = coefficients(-0.02, -0.05)
     np.testing.assert_allclose(reflected[[1, 3]], broken[[1, 3]], rtol=1e-9, atol=1e-12)
+
+
+@pytest.mark.slow
+def test_w7x_eim_finite_er_resolution_ladder_converges_onto_monkes(tmp_path) -> None:
+    """In the sqrt(nu) regime with E_r, DKX converges onto the MONKES database as the grid is refined.
+
+    W7-X EIM DKES deck, ``nu/v = 3e-5`` 1/m, ``E_r/v = 0`` and ``3e-4`` V s/m^2 (MONKES ``add6c3f``,
+    ``examples/W7X-EIM/dkes_input``, ``31 x 61 x 160``, raw ``D11``; ``E*`` per the deck's ``psip``). Measured
+    ``D11*`` against MONKES (Perlmutter CPU, JAX 0.12.1): ``15 x 31 x 64`` -6.6% / -4.4%, ``19 x 41 x 96``
+    -2.1% / -1.1%, ``25 x 51 x 128`` -0.7% / -0.4%, ``31 x 61 x 160`` -0.3% / -0.2% (E_r = 0 / E_r). The test
+    runs the first two rungs and asserts that the error falls by at least 2x and is within 2.5% and 1.5%
+    on the second rung (4 min on a shared 4-core host).
+    """
+    from dkx.monoenergetic import monoenergetic_database
+    from tools.release.artifacts import dkes_to_beidler, e_star_for_er_over_v, nu_prime_for_nu_over_v
+
+    base = (Path(__file__).resolve().parents[1] / "validation/inputs/w7x_eim_dkes_mdke.input.namelist").read_text()
+    g_hat, iota, b0, psi_p = 14.0876, 0.4512 / 0.5237, 2.4311, 0.5237
+    r_hat = (2 * 0.2 * 0.30319016659006065 / b0) ** 0.5
+    nu = 3e-5
+    monkes = {0.0: 2.810661936903304e-02, 3e-4: 1.560611355971947e-02}
+    reference = {er: dkes_to_beidler(d11=d11, d31=0.0, d13=0.0, d33=1.0, d33_spitzer=1.0, nu_over_v=nu, g_hat=g_hat, iota=iota,
+                                     b0_over_bbar=b0, r_hat=r_hat, raw_b0_over_bbar=b0, psi_p=psi_p)["D11_star"]
+                 for er, d11 in monkes.items()}
+    errors = []
+    for i, grid in enumerate(((15, 31, 64), (19, 41, 96))):
+        deck = base
+        for key, value in zip(("Ntheta", "Nzeta", "Nxi"), grid):
+            deck, count = re.subn(rf"(?m)^(\s*{key}\s*=).*$", rf"\g<1> {value}", deck)
+            assert count == 1, key
+        path = tmp_path / f"w7x_{i}.namelist"
+        path.write_text(deck)
+        db = monoenergetic_database(
+            path,
+            [nu_prime_for_nu_over_v(nu, g_hat=g_hat, i_hat=0.0, iota=iota, b0_over_bbar=b0, nu_d_hat_x0=0.8360276804879032)],
+            [e_star_for_er_over_v(er, g_hat=g_hat, iota=iota, b0_over_bbar=b0, psi_p=psi_p) if er else 0.0 for er in monkes],
+            tol=1e-10,
+        )
+        d11 = np.ravel(db.d11_star)
+        errors.append([abs(d11[j] / reference[er] - 1.0) for j, er in enumerate(monkes)])
+    assert all(fine < coarse / 2.0 for coarse, fine in zip(*errors)), errors
+    assert errors[1][0] < 0.025 and errors[1][1] < 0.015, errors
