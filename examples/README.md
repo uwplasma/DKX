@@ -54,10 +54,37 @@ check convergence before quoting a number.
 | GPU | [18_gpu.py](tutorials/18_gpu.py) | device placement, CPU vs GPU timing | 29 s |
 | plotting | [19_plotting.py](tutorials/19_plotting.py) | `dkx.plot` panels and your own figure | 29 s |
 | cross-code conversion | [20_cross_code_conversion.py](tutorials/20_cross_code_conversion.py) | YANCC, SFINCS and MONKES coefficients in DKX's `D*` convention, against a 2% gate | 5 s |
+| booz_xform_jax geometry | [21_booz_xform_jax_geometry.py](tutorials/21_booz_xform_jax_geometry.py) | a Boozer spectrum made in memory, `jax.grad` with respect to `B_mn` (needs `booz_xform_jax`) | 48 s CPU (M4) |
+| MONKES, live | [22_monkes_comparison.py](tutorials/22_monkes_comparison.py) | W7-X EIM from a DKES input: `D11*`, `D31*`, `D33*` against MONKES, `jax.grad` of `D11*` | 27 s CPU (M4) |
+| SFINCS, live | [23_sfincs_comparison.py](tutorials/23_sfincs_comparison.py) | a VMEC `wout` deck and a Boozer `.bc` deck against the Fortran SFINCS v3 output | 16 s CPU (M4) |
 
 Unless the row names another machine, times are wall clock on the shared 36-core Linux office node with a load
 average of 90 to 150 from other jobs, compilation included, so they are upper
 bounds; a quiet machine is several times faster.
+
+## Inputs from other codes and comparisons with other codes
+
+| Source | How DKX reads it | Script |
+| --- | --- | --- |
+| VMEC `wout` (NetCDF or LIBSTELL text) | `[geometry] format = "vmec"`, or `geometryScheme = 5` | `tutorials/04_vmec_geometry.py`, `tutorials/23_sfincs_comparison.py` |
+| VMEX | the `wout` it writes, as above | `tutorials/17_vmex_geometry.py` |
+| Boozer `.bc` file | `[geometry] format = "boozer"`, or `geometryScheme = 11` / `12` | `tutorials/05_boozer_geometry.py`, `tutorials/23_sfincs_comparison.py` |
+| `booz_xform_jax` output | `kinetic_operator_on_boozer_surface` (traceable in `B_mn`) | `tutorials/21_booz_xform_jax_geometry.py` |
+| any Boozer `\|B\|` spectrum (a DKES input, for example) | `geometryScheme = 13` with `boozer_bmnc(m,n)` in the deck | `tutorials/22_monkes_comparison.py` |
+| SFINCS deck | read unchanged | `tutorials/03_sfincs_namelist.py`, `tutorials/23_sfincs_comparison.py` |
+
+| Code | Reference in the repository | Script |
+| --- | --- | --- |
+| MONKES | W7-X EIM database rows of commit add6c3f, live | `tutorials/22_monkes_comparison.py` |
+| MONKES, YANCC | sealed values of `validation/independent_cross_code_v1.json` | `tutorials/20_cross_code_conversion.py` |
+| SFINCS v3 | Fortran `sfincsOutput.h5` of the same deck in `tests/ref`, live | `tutorials/23_sfincs_comparison.py`, `tutorials/20_cross_code_conversion.py` |
+
+Not covered by a script: DESC has no reader in DKX (a DESC equilibrium can reach
+DKX only as a VMEC `wout` or a Boozer spectrum written by DESC, which no test
+covers), and no DKES output that can be redistributed is in the repository (the
+hydra_Np04 record stores agreement statistics only; the W7-X ICNTS points in
+`validation/beidler2011_w7x_monoenergetic.csv` need the release-hosted W7-X
+equilibrium).
 
 ## Advanced
 

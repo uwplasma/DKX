@@ -29,7 +29,8 @@ TUTORIALS = REPO_ROOT / "examples" / "tutorials"
 OUT_DIR = REPO_ROOT / "examples" / "output"
 SCRIPTS = sorted(TUTORIALS.glob("[0-9][0-9]_*.py"))
 ADVANCED = sorted((REPO_ROOT / "examples" / "advanced").glob("*.py"))
-OPTIONAL = {"17_vmex_geometry": "vmex"}  # tutorials that need an optional package
+# tutorials that need an optional package
+OPTIONAL = {"17_vmex_geometry": "vmex", "21_booz_xform_jax_geometry": "booz_xform_jax"}
 STEPS = ("# 1. Imports", "# 2. Input parameters", "# 3. Run", "# 4. Plot, save and print")
 
 # Assignments run before step 3: coarser grids and shorter scans, nothing else.
@@ -79,6 +80,10 @@ EXPECTED = {
                "first scan batch complete, route=", "E_r point 16/16", "all converged: True"),
     "19_plotting": ("panels.png", "heatFlux_vm_psiHat"),
     "20_cross_code_conversion": ("YANCC dshape", "MONKES w7x", "SFINCS tiny", "against the 2% gate: pass"),
+    "21_booz_xform_jax_geometry": ("recorded booz_xform_jax 0.4.0 spectrum", "Boozer route",
+                                   "central difference to 1e-5: True"),
+    "22_monkes_comparison": ("MONKES add6c3f", "within 2e-4 of MONKES: True", "central difference to 1e-5: True"),
+    "23_sfincs_comparison": ("VMEC wout (scheme 5)", "Boozer .bc (scheme 12)", "within 1e-5 of SFINCS: True"),
 }
 
 
@@ -123,4 +128,4 @@ def test_example_obeys_the_style_contract(script: Path) -> None:
         assert None not in positions, f"{script.name}: missing step comments"
         assert positions == sorted(positions), f"{script.name}: steps out of order"
         functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
-        assert functions <= {"bootstrap_current", "particle_flux"}, functions
+        assert functions <= {"bootstrap_current", "particle_flux", "d11_star"}, functions
