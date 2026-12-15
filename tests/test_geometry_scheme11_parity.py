@@ -55,3 +55,59 @@ def test_geometry_scheme11_matches_fortran_fixture() -> None:
             # Geometric quantities include many transcendental evaluations and long reductions,
             # so we allow small platform-dependent differences.
             np.testing.assert_allclose(got, ref, rtol=0.0, atol=1e-8, err_msg=f"Mismatch for {key}")
+
+
+def _geometry_from_deck(tmp_path: Path, equilibrium: Path, scheme: int, extra: str = ""):
+    deck = tmp_path / f"deck_{equilibrium.stem}_{len(extra)}.namelist"
+    deck.write_text(
+        f'&general\n/\n&geometryParameters\n  geometryScheme = {scheme}\n  equilibriumFile = "{equilibrium}"\n'
+        f"  rN_wish = 0.5\n  VMECRadialOption = 0\n{extra}/\n&speciesParameters\n/\n&physicsParameters\n/\n"
+        "&resolutionParameters\n  Ntheta = 15\n  Nzeta = 15\n  Nxi = 4\n  Nx = 2\n/\n"
+    )
+    inp = load_sfincs_input(deck)
+    geom, _radial = _geometry_and_radial(nml=inp.raw, grids=_grids_from_input(inp, inp.raw))
+    return {k: np.asarray(getattr(geom, k)) for k in ("b_hat", "db_hat_dtheta", "db_hat_dzeta", "db_hat_dpsi_hat", "d_hat")}
+
+
+@pytest.mark.parametrize(("scheme", "threshold"), [(11, 1e-3), (12, 0.06)])
+def test_min_bmn_to_load_drops_the_boozer_harmonics_v3_skips(tmp_path: Path, scheme: int, threshold: float) -> None:
+    """``min_Bmn_to_load`` on a ``.bc`` deck equals deleting the modes v3 ``geometry.F90`` does not load.
+
+    v3 skips a harmonic of schemes 11 and 12 while reading when ``|B_mn|`` in the file (the cosine column for
+    scheme 12) is not above ``min_Bmn_to_load``; the (0,0) line is always read. The reference is the same file
+    with those lines deleted, read with no threshold. W7-X standard (scheme 11, 1e-3 T against B00 = 2.8 T)
+    and the tiny non-stellarator-symmetric file (scheme 12, 0.06: drops the mode of the inner surface only).
+    """
+    from dkx.paths import resolve_existing_path
+
+    source = (
+        resolve_existing_path(Path("w7x_standardConfig.bc")).path
+        if scheme == 11
+        else Path(__file__).parent / "ref" / "nonStelSym_tiny_geometryScheme12.bc"
+    )
+    column = 5 if scheme == 11 else 8  # m, n, R, Z, Dz, B  /  m, n, Rc, Rs, Zc, Zs, Dc, Ds, Bc, Bs
+    kept, dropped = [], 0
+    for line in source.read_text().splitlines():
+        tokens = line.split()
+        is_mode = len(tokens) == (6 if scheme == 11 else 10) and all(t.lstrip("-").isdigit() for t in tokens[:2])
+        if is_mode and tokens[:2] != ["0", "0"] and abs(float(tokens[column])) <= threshold:
+            dropped += 1
+            continue
+        kept.append(line)
+    assert dropped > 0
+    filtered = tmp_path / f"filtered{source.suffix}"
+    filtered.write_text("\n".join(kept) + "\n")
+    got = _geometry_from_deck(tmp_path, source, scheme, f"  min_Bmn_to_load = {threshold}\n")
+    reference = _geometry_from_deck(tmp_path, filtered, scheme)
+    full = _geometry_from_deck(tmp_path, source, scheme)
+    for key, value in reference.items():
+        np.testing.assert_allclose(got[key], value, rtol=1e-12, atol=1e-14, err_msg=key)
+    assert np.max(np.abs(full["b_hat"] - got["b_hat"])) > 1e-4
+    # The output path (writer) also builds |grad psi|^2 from the R, Z and toroidal-shift harmonics of the kept modes.
+    from dkx.magnetic_geometry import FluxSurfaceGeometry
+
+    theta, zeta = np.linspace(0, 2 * np.pi, 15, endpoint=False), np.linspace(0, 2 * np.pi / 5, 15, endpoint=False)
+    metric = lambda path, t: np.asarray(FluxSurfaceGeometry.from_boozer(  # noqa: E731
+        path, theta=theta, zeta=zeta, r_n_wish=0.5, vmec_radial_option=0, geometry_scheme=scheme,
+        min_bmn_to_load=t, compute_gpsipsi=True).gpsipsi)
+    np.testing.assert_allclose(metric(source, threshold), metric(filtered, 0.0), rtol=1e-12, atol=1e-14)
