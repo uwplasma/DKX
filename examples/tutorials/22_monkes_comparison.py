@@ -13,7 +13,7 @@ Boozer ``.bc`` file and read that as ``05_boozer_geometry.toml`` does.
 DKX runs the deck at (Ntheta, Nzeta, Nxi) = (15, 31, 40) for nu/v = 0.1 and
 0.01 1/m and E_r/v = 0 and 3e-4 V s/m^2, maps MONKES's raw DKES-scaled rows of
 the same input (its own run at (31, 61, 160), copied from
-``tests/test_monoenergetic_database.py``) to DKX's D* with ``dkes_to_beidler``,
+``tests/test_monoenergetic_database.py``) to DKX's D* as tutorial 20 does,
 and prints both with the relative difference.  Then ``jax.grad`` gives dD11*/dA,
 where A scales every |B| harmonic except B00 (A = 1 is W7-X EIM), checked
 against a central difference.
@@ -23,8 +23,8 @@ Runtime:          about 30 s of CPU time on an Apple M4 laptop, compilation incl
 """
 
 # 1. Imports
+import math
 import re
-import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -60,8 +60,6 @@ MONKES = {
 }
 FD_STEP = 1.0e-3  # central-difference step in A
 N_PERIODS = 5  # Nperiods of the deck
-sys.path.insert(0, str(ROOT))  # the D* conversions below are the tested ones in tools/release
-from tools.release.artifacts import dkes_to_beidler, e_star_for_er_over_v  # noqa: E402
 
 # 3. Run
 OUT.mkdir(parents=True, exist_ok=True)
@@ -73,15 +71,18 @@ deck = deck.replace("&otherNumericalParameters", "&otherNumericalParameters\n  t
 path = OUT / "w7x_eim.input.namelist"
 path.write_text(deck)
 nu_prime = [G_HAT / B0 / NU_D_X0 * nu for nu in NU_OVER_V]  # nuPrime = |G + iota I| / B0 (nu/v) / nuD(x0)
-e_star = [e_star_for_er_over_v(er, g_hat=G_HAT, iota=IOTA, b0_over_bbar=B0, psi_p=PSI_P) for er in ER_OVER_V]
+e_star = [er * G_HAT / (B0 * IOTA * PSI_P) for er in ER_OVER_V]  # |E*| for a DKES E_r/v; sign not mapped
 print("DKX monoenergetic scan (includes compilation)")
 db = monoenergetic_database(path, nu_prime, e_star, emit=print)
+# DKES-scaled rows to Beidler D* (tutorial 20); ratio = MONKES's psi_p over DKX's dpsi/dr = B0 r_hat.
+r_major, ratio = G_HAT / B0, PSI_P / (B0 * db.r_hat)
+eps_t = db.r_hat / r_major
 rows = []  # (nu/v, E_r/v, coefficient, DKX, MONKES)
 for (i, nu), (j, er) in ((a, b) for a in enumerate(NU_OVER_V) for b in enumerate(ER_OVER_V)):
     d11, d31, d13, d33, spitzer = MONKES[nu, er]
-    ref = dkes_to_beidler(d11=d11, d31=d31, d13=d13, d33=d33, d33_spitzer=spitzer, nu_over_v=nu, g_hat=G_HAT,
-                          iota=IOTA, b0_over_bbar=B0, r_hat=db.r_hat, raw_b0_over_bbar=B0, psi_p=PSI_P)
-    rows += [(nu, er, c, float(getattr(db, c.lower().replace("*", "_star"))[i, j]), ref[c.replace("*", "_star")])
+    ref = {"D11*": d11 * (8.0 * r_major * B0 * B0 * IOTA / math.pi) * ratio**2,
+           "D31*": d31 * (1.5 * IOTA * eps_t * B0 / (1.46 * math.sqrt(eps_t))) * ratio, "D33*": d33 / spitzer}
+    rows += [(nu, er, c, float(getattr(db, c.lower().replace("*", "_star"))[i, j]), ref[c])
              for c in ("D11*", "D31*", "D33*")]
 
 print("jax.grad of D11* with respect to the |B| harmonics (nu/v = 0.01, E_r = 0)")
