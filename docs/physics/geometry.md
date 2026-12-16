@@ -12,7 +12,7 @@ $|\nabla\hat\psi|^2$. Every source produces the same frozen container,
 
 | `geometryScheme` | Model | Coordinates | Constructor | Native case |
 | --- | --- | --- | --- | --- |
-| 1 | Three-helicity analytic model | Boozer | `FluxSurfaceGeometry.from_scheme(1, ...)` | `format = "analytic"`, `file = "tokamak"` |
+| 1 | Three-helicity analytic model | Boozer | `FluxSurfaceGeometry.from_scheme(1, ...)` | `format = "analytic"`, `file = "tokamak"` (with $\epsilon_h = 0$) |
 | 2 | LHD standard (Beidler et al. 2011 table) | Boozer | `from_scheme(2, ...)` | `file = "lhd_standard"` |
 | 3 | LHD inward-shifted | Boozer | `from_scheme(3, ...)` | `file = "lhd_inward"` |
 | 4 | W7-X standard | Boozer | `from_scheme(4, ...)` | `file = "w7x_standard"` |

@@ -136,8 +136,8 @@ def _read(format_: str, path: str, stamp: float) -> Any:
 
 def field_shapes(format_: str, file: Path, surfaces: Sequence[float], base_dir: Path) -> tuple[FieldShape, ...] | None:
     """Shape of ``|B|`` on each surface, or ``None`` when the geometry cannot be read."""
+    from dkx.execution import ANALYTIC_OVERRIDES
     from dkx.magnetic_geometry import FluxSurfaceGeometry  # noqa: PLC0415
-    from dkx.execution import ANALYTIC_OVERRIDES  # noqa: PLC0415
     from dkx.phase_space import make_grids  # noqa: PLC0415
 
     try:

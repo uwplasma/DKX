@@ -26,15 +26,17 @@ distribution is smooth and a modest grid converges. Its stated grid
 (`theta=9, pitch=8, speed=4`) is deliberately coarse. The report (about 10 s):
 
 ```text
-  theta     pitch=8 speed=4 theta=14 zeta=1      worst change    19.9%
-  pitch     pitch=12 speed=4 theta=9 zeta=1      worst change     0.0%
-  speed     pitch=8 speed=6 theta=9 zeta=1       worst change     4.4%
-  all axes  pitch=12 speed=6 theta=14 zeta=1     worst change    18.1%
+  theta     pitch=8 speed=4 theta=14 zeta=1      worst change      0.0%
+  pitch     pitch=12 speed=4 theta=9 zeta=1      worst change      0.0%
+  speed     pitch=8 speed=6 theta=9 zeta=1       worst change      8.5%
+  all axes  pitch=12 speed=6 theta=14 zeta=1     worst change      8.5%
   converged at 2%: False
 ```
 
-`pitch` moves nothing here only because `theta` is the limiting axis: the
-per-axis rows alone would be a poor guide, which is why the joint row exists.
+In this axisymmetric, collisional case $|B|$ has one poloidal harmonic, which
+the spectral angles resolve exactly, and the collisional distribution is smooth
+in pitch, so `speed` is the only axis that moves. In general the axes couple,
+which is why the joint row exists ({doc}`../user_guide/convergence`).
 
 ## A resolution ladder
 
@@ -50,12 +52,12 @@ for n_theta, n_pitch, n_speed in LADDER:
 
 ```text
   ladder (theta/pitch/speed): particle flux, heat flux, <j.B> at the first surface
-    9/ 8/4  +8.1087e+20  +1.0841e+05  -4.0834e+04
-   13/12/5  +8.6168e+20  +1.1216e+05  -4.6574e+04
-   17/16/5  +8.6140e+20  +1.1314e+05  -4.7402e+04
-   21/20/6  +8.4898e+20  +1.1258e+05  -4.7379e+04
-   25/24/6  +8.4754e+20  +1.1246e+05  -4.7453e+04
-   33/32/6  +8.4623e+20  +1.1230e+05  -4.7487e+04
+    9/ 8/4  +9.4227e+20  +1.3191e+05  +1.2181e+04
+   13/12/5  +9.1324e+20  +1.3077e+05  +1.2681e+04
+   17/16/5  +9.1324e+20  +1.3077e+05  +1.2681e+04
+   21/20/6  +9.2385e+20  +1.3170e+05  +1.2765e+04
+   25/24/6  +9.2385e+20  +1.3170e+05  +1.2765e+04
+   33/32/6  +9.2385e+20  +1.3170e+05  +1.2765e+04
 ```
 
 ```{figure} ../_static/figures/tutorials/convergence.png
@@ -66,19 +68,25 @@ Left: worst relative change per refinement against the tolerance. Right: each
 output along the ladder, relative to the finest rung.
 ```
 
-What to read: from `13/12/5` on, no rung moves the three outputs by 2% or more,
-and from `21/20/6` on none moves them by more than 0.2%. `21/20/6` is the first
-rung whose own `dkx converge` passes:
+What to read: only the `speed` steps move the outputs (4 -> 5 by 4%, 5 -> 6 by
+1.2%); from `13/12/5` on no rung moves them by 2% or more, and from `21/20/6`
+on none moves them at all. `21/20/6` passes its own `dkx converge`:
 
 ```text
-  theta=21 pitch=20 speed=6: worst change 0.8%, converged at 2%: True
+  theta=21 pitch=20 speed=6: worst change 0.5%, converged at 2%: True
 ```
+
+The case asks for a relative residual of `1e-7`. At `speed = 9`, the joint
+refinement of `21/20/6`, this dense, cold plasma gives a linear system on which
+the structured, sparse-direct and GCROT solvers all stop between `1e-9` and
+`1.3e-8`, so `1e-8` would refuse a correct state.
 
 A number may be quoted only from a rung where the next rung changes it by less
 than the precision you need, and where the refinement was joint. At 62 times
-lower collisionality (`n = 8e19 m^-3`, `T = 1 keV`) `theta` alone still moves
-the particle flux by 17% from 25 to 33 points and by 8% to 41; such cases need
-the finer grids of {doc}`../user_guide/convergence`. For a production grid:
+lower collisionality (`n = 8e19 m^-3`, `T = 1 keV`) this axisymmetric case
+still settles early (`theta` 25 to 41 moves the particle flux by under 1e-12,
+`pitch` 32 to 128 by 0.03%); stellarators at low collisionality need the finer
+grids of {doc}`../user_guide/convergence`. For a production grid:
 
 - start from the smallest grid that runs, then walk up the ladder until
   `dkx converge` exits zero, or add `--check-grid` to `dkx run` for a one-solve,

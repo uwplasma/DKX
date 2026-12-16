@@ -5,15 +5,17 @@ collision operator (cross-species friction and energy exchange).  The
 quantities to look at are
 
 * the particle flux Gamma_s of each species, and
-* the radial current  J_r = e sum_s Z_s Gamma_s.  In an exactly
-  axisymmetric tokamak the fluxes are intrinsically ambipolar (J_r = 0 for
-  any E_r).  The built-in ``tokamak`` field carries a small l=2, n=10 helical
-  ripple, so here J_r is not zero; tutorial 08 finds the E_r that zeroes it.
+* the radial current  J_r = e sum_s Z_s Gamma_s.  The built-in ``tokamak``
+  field is axisymmetric and the collisions conserve momentum, so the fluxes
+  are intrinsically ambipolar (J_r = 0 for any E_r) up to discretization
+  error; in a stellarator they are not, and tutorial 08 finds the E_r that
+  zeroes J_r.
 
 A highly charged impurity (C6+, Z = 6) is strongly coupled to the main ions by
 friction.  Whether it is pulled in (accumulation) or pushed out (temperature
 screening) depends on the sign of its flux, which the summary prints.
 Quasineutrality n_e = sum_i Z_i n_i is imposed by the electron density below.
+In a TOML case each species is one [[species]] block, as in 02_cli_case.toml.
 
 Run:              python examples/tutorials/07_species_and_impurity.py
 Runtime:          about 46 s on a loaded 36-core CPU node, compilation included.

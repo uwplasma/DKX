@@ -600,7 +600,7 @@ def test_recorded_example_case_ids_survive_the_implicit_version() -> None:
         "tutorials/02_cli_case.toml": "2ca9e2e8db568238b5230334709e5141b9ca13149f63d0caeae86632f3a86343",
         "tutorials/04_vmec_geometry.toml": "579b31bb76b2482f925d5dc9e14ce7a861525acceef8ae106908278a63f18811",
         "tutorials/08_ambipolar_er_w7x.toml": "508e9513e8e4e0859deac7fe3743a47eff6949c1201d49085ec55940b240f5f2",
-        "tutorials/13_convergence.toml": "43e8e393b098e96509e81dce46e9a82a3f360f45b35d89c9bef196ab74c8ebb0",
+        "tutorials/13_convergence.toml": "2dd31e8e33222b4e7ed126ed9721986b0b099fdf2c2ab52d5f600cab0958ec2e",
     }
     for name, case_id in recorded.items():
         assert Case.from_file(REPO_ROOT / "examples" / name).case_id == case_id

@@ -146,7 +146,7 @@ workflow: profile; surfaces: 3; species: 1
 │ surfaces      │ 3                           │
 │ species       │ 1                           │
 │ converged     │ yes                         │
-│ true residual │ 4.274e-15                   │
+│ true residual │ 1.427e-14                   │
 │ solver route  │ block_tridiagonal_truncated │
 │ wall time     │ 3.92 s                      │
 ```
