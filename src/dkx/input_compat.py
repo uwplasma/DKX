@@ -460,20 +460,22 @@ _FIXED_ANALYTIC_RADIAL: Mapping[int, tuple[float, float, float]] = {
 #: ``geometryScheme=1`` reads its three-helicity model from the deck, but the
 #: native route builds ``file = "tokamak"`` from the ``globalVariables.F90``
 #: defaults with ``epsilon_h = 0`` (``dkx.execution.ANALYTIC_OVERRIDES``), so only
-#: a deck with that model describes the same magnetic field.
-_SCHEME1_PINNED_MODEL: tuple[tuple[str, float], ...] = (
-    ("epsilon_t", -0.07053),
-    ("epsilon_h", 0.0),
-    ("epsilon_antisymm", 0.0),
-    ("iota", 0.4542),
-    ("GHat", 3.7481),
-    ("IHat", 0.0),
-    ("B0OverBBar", 1.0),
-    ("helicity_l", 2.0),
-    ("helicity_n", 10.0),
-    ("helicity_antisymm_l", 1.0),
-    ("helicity_antisymm_n", 0.0),
-    ("aHat", 0.5585),
+#: a deck with that model describes the same magnetic field.  ``(key, SFINCS
+#: default, value the native route builds)``: a key the deck omits takes the
+#: SFINCS default, so a deck silent on ``epsilon_h`` keeps the helical term.
+_SCHEME1_PINNED_MODEL: tuple[tuple[str, float, float], ...] = (
+    ("epsilon_t", -0.07053, -0.07053),
+    ("epsilon_h", 0.05067, 0.0),
+    ("epsilon_antisymm", 0.0, 0.0),
+    ("iota", 0.4542, 0.4542),
+    ("GHat", 3.7481, 3.7481),
+    ("IHat", 0.0, 0.0),
+    ("B0OverBBar", 1.0, 1.0),
+    ("helicity_l", 2.0, 2.0),
+    ("helicity_n", 10.0, 10.0),
+    ("helicity_antisymm_l", 1.0, 1.0),
+    ("helicity_antisymm_n", 0.0, 0.0),
+    ("aHat", 0.5585, 0.5585),
 )
 
 _COLLISION_OPERATORS: Mapping[int, str] = {
@@ -616,14 +618,18 @@ def _analytic_geometry(nml: Any, scheme: int) -> tuple[str, float, float, float]
         geom_params=geom_params, phys_params=phys_params, default=0.15596
     )
     a_hat = config_float(nml, ("geometryParameters",), "aHat", 0.5585)
-    for key, pinned in _SCHEME1_PINNED_MODEL:
-        value = config_float(nml, ("geometryParameters",), key, pinned)
+    for key, sfincs_default, pinned in _SCHEME1_PINNED_MODEL:
+        value = config_float(nml, ("geometryParameters",), key, sfincs_default)
         if value != pinned:
             _refuse(
                 "geometryParameters",
                 key,
                 value,
                 f"{pinned!r}, the native analytic tokamak",
+                "epsilon_h (SFINCS default 0.05067) is the l = 2, n = 10 helical term, "
+                "and geometry.file = 'tokamak' is axisymmetric. Set epsilon_h = 0 to "
+                "convert, or run the deck through the SFINCS-compatibility path."
+                if key == "epsilon_h" else
                 "geometryScheme=1 is the three-helicity analytic model, and a case "
                 "names it by the token geometry.file = 'tokamak' only -- the case "
                 "schema has nowhere to put a modified epsilon/iota/GHat/helicity, "

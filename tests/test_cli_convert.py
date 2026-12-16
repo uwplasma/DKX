@@ -331,7 +331,7 @@ def test_every_radial_wish_key_selects_the_same_surface(
         f"wish_{key}",
         replace=(
             "geometryScheme = 4",
-            f"geometryScheme = 1\n  inputRadialCoordinate = {coordinate}\n"
+            f"geometryScheme = 1\n  epsilon_h = 0.0d+0\n  inputRadialCoordinate = {coordinate}\n"
             f"  {key} = {value!r}",
         ),
     )
