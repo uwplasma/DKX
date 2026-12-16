@@ -762,6 +762,7 @@ def test_native_normalization_matches_the_accepted_kernel_path(
     mass_hat = case.species[0].mass_amu * 1.66053906892e-27 / 1.67262192369e-27
     legacy = dkx.run(
         geometryScheme=1,
+        epsilon_h=0.0,
         inputRadialCoordinate=3,
         rN_wish=0.4,
         Zs=[1.0],

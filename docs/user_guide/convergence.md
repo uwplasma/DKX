@@ -25,7 +25,9 @@ surface are kept (`primal_residual`, `primal_rhs_norm`) with
 whether the state was complete ({doc}`outputs`).
 
 Choose `relative_tolerance` well below the relative accuracy you need from the
-observables. The default is $10^{-10}$; the examples use $10^{-8}$. A
+observables. The default is $10^{-10}$; the examples use $10^{-8}$, except
+`13_convergence.toml` at $10^{-7}$, whose refined grids reach only
+$10^{-9}$–$1.3\times10^{-8}$ with each of the structured, sparse-direct and GCROT solvers ({doc}`../tutorials/05_scans_resolution`). A
 tolerance below what rounding allows can admit an eager full-state direct
 solve when the residual is within
 $\min(32\,\epsilon_{64}(\lVert A\rVert\lVert x\rVert+\lVert b\rVert),\,10^{-6}\lVert b\rVert)$
@@ -125,11 +127,11 @@ and status.
 ### Why the joint run matters
 
 Axes couple. A resolution that looks adequate in $\theta$ may only look so
-because $N_\xi$ is too coarse to expose the error. The checked-in
-`examples/tutorials/02_cli_case.toml` records the case: at `pitch = 8` the
-`theta` refinement moves the outputs by 0.2%, and at `pitch = 40` the same
-refinement moves them by 74%. On that teaching grid `theta` 9 → 14 alone moves
-the particle flux by 1187%. When the joint change exceeds twice the largest
+because $N_\xi$ is too coarse to expose the error. On the checked-in
+`examples/tutorials/02_cli_case.toml` the effect is small, because the analytic
+tokamak has one poloidal harmonic: `theta` 9 → 14 moves the outputs by under
+1e-8 at `pitch = 8` and by 0.4% at `pitch = 40`, while `pitch` 8 → 12 moves them
+by 29% and `speed` 4 → 6 by 49%. When the joint change exceeds twice the largest
 single-axis change, `dkx converge` says the per-axis rows are not a safe summary
 of the case.
 
@@ -211,7 +213,7 @@ radius. `[run] check_grid = true` in the case does the same as the bare flag. In
 On the tutorial case (`examples/tutorials/13_convergence.toml`, 2 s each):
 
 ```text
-theta=9,  pitch=8,  speed=4   grid check  NOT RESOLVED (worst change 46.5% under theta, zeta, pitch, speed x1.25)
+theta=9,  pitch=8,  speed=4   grid check  NOT RESOLVED (worst change 3.1% under theta, zeta, pitch, speed x1.25)
 theta=21, pitch=20, speed=6   grid check  resolved (worst change 0.3% under theta, zeta, pitch, speed x1.25)
 ```
 

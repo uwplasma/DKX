@@ -35,9 +35,9 @@ For `02_cli_case.toml` the relevant entries are:
 ```text
 converged: True
 solver_route: block_tridiagonal_truncated
-residual_norm: 4.274e-15
-primal_residual: [1.85e-15, 3.22e-15, 4.27e-15]    # one per surface
-primal_rhs_norm: [2.44e-03, 2.30e-03, 2.40e-03]
+residual_norm: 1.427e-14
+primal_residual: [8.50e-15, 5.55e-15, 1.43e-14]    # one per surface
+primal_rhs_norm: [1.43e-03, 1.35e-03, 1.41e-03]
 precision: float64    device: cpu:cpu
 ```
 

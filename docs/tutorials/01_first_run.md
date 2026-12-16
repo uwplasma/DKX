@@ -68,10 +68,10 @@ result.plot("result.png")
 The printed summary (22 s including JAX compilation):
 
 ```text
-  psi_N=0.09  Gamma=+2.230e+20 m^-2 s^-1  Q=+1.309e+05 W m^-2  <j.B>=-2.695e+05 A T m^-2
-  psi_N=0.16  Gamma=+1.481e+20 m^-2 s^-1  Q=+6.540e+04 W m^-2  <j.B>=-1.826e+05 A T m^-2
-  psi_N=0.25  Gamma=+1.043e+20 m^-2 s^-1  Q=+3.359e+04 W m^-2  <j.B>=-1.222e+05 A T m^-2
-  converged: True  route: block_tridiagonal_truncated  residual: 3.0e-14
+  psi_N=0.09  Gamma=+1.784e+21 m^-2 s^-1  Q=+1.015e+06 W m^-2  <j.B>=+7.783e+05 A T m^-2
+  psi_N=0.16  Gamma=+1.011e+21 m^-2 s^-1  Q=+4.608e+05 W m^-2  <j.B>=+4.815e+05 A T m^-2
+  psi_N=0.25  Gamma=+5.896e+20 m^-2 s^-1  Q=+2.054e+05 W m^-2  <j.B>=+2.808e+05 A T m^-2
+  converged: True  route: block_tridiagonal_truncated  residual: 2.1e-14
 ```
 
 The inputs, one by one:
@@ -146,7 +146,7 @@ workflow: profile; surfaces: 3; species: 1
 │ surfaces      │ 3                           │
 │ species       │ 1                           │
 │ converged     │ yes                         │
-│ true residual │ 4.274e-15                   │
+│ true residual │ 1.427e-14                   │
 │ solver route  │ block_tridiagonal_truncated │
 │ wall time     │ 3.92 s                      │
 ```
@@ -167,7 +167,8 @@ for the case above.
 
 Fluxes are positive (outward, down the gradients) and fall with $\psi_N$ as the
 gradients and the density fall; $E_r$ is zero because the case prescribes it.
-The tokamak bootstrap current is negative in this sign convention.
+$\langle j\cdot B\rangle$ has the sign of $-G\,(dp/d\psi)/\iota$, as in Redl et al. (2021):
+positive here, where $G$, $\iota$ and $\psi$ are positive and the pressure falls outward.
 
 ## Next
 

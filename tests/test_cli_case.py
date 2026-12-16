@@ -39,7 +39,7 @@ def test_run_check_grid_certifies_each_radius(tmp_path, capsys) -> None:
     """The deliberately coarse tutorial grid must come back unresolved, per radius, in the file."""
     out = tmp_path / "result.nc"
     code = cli.main(["run", str(REPO_ROOT / "examples/tutorials/13_convergence.toml"), "--out", str(out),
-                     "--quiet", "--check-grid", "theta", "pitch"])
+                     "--quiet", "--check-grid", "speed"])
     assert code == 0
     assert "NOT RESOLVED" in capsys.readouterr().out
     from dkx.result import Result  # noqa: PLC0415

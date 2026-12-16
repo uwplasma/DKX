@@ -3,8 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 
+from dkx.config import CaseValidationError
 from dkx.input_compat import (
+    _analytic_geometry,
     _resolve_equilibrium_file_from_namelist,
     bool_config_values,
     canonical_equilibrium_override,
@@ -460,3 +463,17 @@ def test_operator_prefers_v3_default_gradients_for_mixed_phi1_fixture() -> None:
     assert np.allclose(np.asarray(op.dn_hat_dpsi_hat), ddrhat2ddpsihat * np.asarray([-0.5]))
     assert np.allclose(np.asarray(op.dt_hat_dpsi_hat), ddrhat2ddpsihat * np.asarray([-2.0]))
     assert np.isclose(float(op.dphi_hat_dpsi_hat), 0.0)
+
+
+def test_scheme1_deck_converts_to_the_tokamak_only_without_the_helical_term(tmp_path: Path) -> None:
+    """A deck silent on ``epsilon_h`` has SFINCS's 0.05067 helical term, not the axisymmetric alias."""
+    def geometry(extra: str):
+        path = tmp_path / "input.namelist"
+        path.write_text(f"&geometryParameters\n  geometryScheme = 1\n{extra}/\n", encoding="utf-8")
+        return _analytic_geometry(read_sfincs_input(path), 1)
+
+    assert geometry("  epsilon_h = 0.0d+0\n") == ("tokamak", 0.15596, 0.5585, 0.25)
+    for extra, supplied in (("", 0.05067), ("  epsilon_h = 0.03d+0\n", 0.03)):
+        with pytest.raises(CaseValidationError, match="helical term") as refused:
+            geometry(extra)
+        assert refused.value.args[0].startswith(f"geometryParameters.epsilon_h: supplied {supplied}")

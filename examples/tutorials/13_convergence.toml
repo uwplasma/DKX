@@ -38,7 +38,7 @@ speed = 4
 
 [solver]
 method = "auto"
-relative_tolerance = 1.0e-8
+relative_tolerance = 1.0e-7
 memory_fraction = 0.75
 reuse = "auto"
 

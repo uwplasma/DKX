@@ -12,7 +12,7 @@ $|\nabla\hat\psi|^2$. Every source produces the same frozen container,
 
 | `geometryScheme` | Model | Coordinates | Constructor | Native case |
 | --- | --- | --- | --- | --- |
-| 1 | Three-helicity analytic model | Boozer | `FluxSurfaceGeometry.from_scheme(1, ...)` | `format = "analytic"`, `file = "tokamak"` |
+| 1 | Three-helicity analytic model | Boozer | `FluxSurfaceGeometry.from_scheme(1, ...)` | `format = "analytic"`, `file = "tokamak"` (with $\epsilon_h = 0$) |
 | 2 | LHD standard (Beidler et al. 2011 table) | Boozer | `from_scheme(2, ...)` | `file = "lhd_standard"` |
 | 3 | LHD inward-shifted | Boozer | `from_scheme(3, ...)` | `file = "lhd_inward"` |
 | 4 | W7-X standard | Boozer | `from_scheme(4, ...)` | `file = "w7x_standard"` |
@@ -56,10 +56,11 @@ dependence, no radial derivatives and a zero $|\nabla\hat\psi|^2$ placeholder, s
 cannot be used with magnetic drift schemes or classical fluxes.
 
 ```{note}
-The native alias `tokamak` builds scheme 1 with the default parameters above
-(`_geometry_context` in `src/dkx/execution.py`), which include the $l=2$, $n=10$ helical
-term $\epsilon_h = 0.05067$. It is therefore a three-helicity model field, not an
-axisymmetric tokamak. The same field is used on every listed surface; only the radial
+The native alias `tokamak` builds scheme 1 with the default parameters above and
+$\epsilon_h = 0$ (`ANALYTIC_OVERRIDES` in `src/dkx/execution.py`): an axisymmetric
+tokamak, run on one toroidal point. With the helical term on one toroidal point, $B$
+would carry it but the $\zeta$ derivatives of $f$ would not, and the bootstrap current
+changes sign. The same field is used on every listed surface; only the radial
 conversion factors change with $\psi_N$.
 ```
 
