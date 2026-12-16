@@ -56,10 +56,11 @@ dependence, no radial derivatives and a zero $|\nabla\hat\psi|^2$ placeholder, s
 cannot be used with magnetic drift schemes or classical fluxes.
 
 ```{note}
-The native alias `tokamak` builds scheme 1 with the default parameters above
-(`_geometry_context` in `src/dkx/execution.py`), which include the $l=2$, $n=10$ helical
-term $\epsilon_h = 0.05067$. It is therefore a three-helicity model field, not an
-axisymmetric tokamak. The same field is used on every listed surface; only the radial
+The native alias `tokamak` builds scheme 1 with the default parameters above and
+$\epsilon_h = 0$ (`ANALYTIC_OVERRIDES` in `src/dkx/execution.py`): an axisymmetric
+tokamak, run on one toroidal point. With the helical term on one toroidal point, $B$
+would carry it but the $\zeta$ derivatives of $f$ would not, and the bootstrap current
+changes sign. The same field is used on every listed surface; only the radial
 conversion factors change with $\psi_N$.
 ```
 

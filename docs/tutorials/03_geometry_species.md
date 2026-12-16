@@ -26,8 +26,8 @@ choice is one field of the case:
 | `"vmec"` | a VMEC `wout_*.nc` | fixed-boundary equilibrium, including `lasym` |
 | `"boozer"` | a Boozer `.bc` file | the format stellarator neoclassical work circulates in |
 
-The analytic `tokamak` is SFINCS geometry scheme 1 at its defaults, which keeps
-a small $l = 2$, $n = 10$ helical term: close to, not exactly, axisymmetric.
+The analytic `tokamak` is SFINCS geometry scheme 1 at its defaults without the
+$l = 2$, $n = 10$ helical term: axisymmetric, so one toroidal point resolves it.
 
 ### VMEC
 
@@ -63,7 +63,7 @@ dkx run examples/tutorials/04_vmec_geometry.toml --out vmec.nc
 The VMEC case.
 ```
 
-The fluxes are two orders of magnitude above the tokamak because this
+The fluxes are an order of magnitude above the tokamak because this
 equilibrium has strong helical ripple. The geometry SHA-256 records which
 equilibrium was used. For your own `wout`, keep the surfaces inside the plasma:
 the axis is singular for radial derivatives, and the last surface has no outer
@@ -145,9 +145,9 @@ In TOML this is three `[[species]]` blocks with the same keys. With Fokker-Planc
 collisions on the analytic tokamak (12 s):
 
 ```text
-  psi_N=0.09  Gamma: deuterium=+1.903e+20  carbon=-1.088e+18  electron=+1.904e+19  |sum_s Z_s Gamma_s| / Gamma_D = 8.66e-01
-  psi_N=0.16  Gamma: deuterium=+1.240e+20  carbon=-1.318e+18  electron=+1.194e+19  |sum_s Z_s Gamma_s| / Gamma_D = 8.40e-01
-  psi_N=0.25  Gamma: deuterium=+8.476e+19  carbon=-1.175e+18  electron=+8.051e+18  |sum_s Z_s Gamma_s| / Gamma_D = 8.22e-01
+  psi_N=0.09  Gamma: deuterium=+1.402e+20  carbon=-6.001e+18  electron=+1.067e+20  |sum_s Z_s Gamma_s| / Gamma_D = 1.77e-02
+  psi_N=0.16  Gamma: deuterium=+7.350e+19  carbon=-3.176e+18  electron=+5.572e+19  |sum_s Z_s Gamma_s| / Gamma_D = 1.74e-02
+  psi_N=0.25  Gamma: deuterium=+3.981e+19  carbon=-1.724e+18  electron=+2.992e+19  |sum_s Z_s Gamma_s| / Gamma_D = 1.15e-02
   carbon flux is inward (accumulating) on every surface: True
 ```
 
@@ -160,10 +160,10 @@ Per-species particle flux.
 
 The carbon flux is **inward**: neoclassical impurity accumulation, friction
 with the main ions pushing a high-$Z$ impurity up the main-ion density
-gradient. In an exactly axisymmetric tokamak the fluxes are ambipolar at any
-$E_r$; the built-in field's small helical ripple makes
-$\sum_s Z_s\Gamma_s$ about 0.8 of $\Gamma_D$, so the next steps find the
-$E_r$ that zeroes it (page 6). The classical impurity flux is algebraic and is
+gradient. In an axisymmetric field with momentum-conserving collisions the fluxes
+are ambipolar at any $E_r$: $\sum_s Z_s\Gamma_s$ is 1-2% of $\Gamma_D$ at this
+grid and falls with resolution. In a stellarator it is not, and page 6 finds the
+$E_r$ that zeroes it. The classical impurity flux is algebraic and is
 in `dkx.impurity`; with more than a trace of impurity, $\Phi_1$ matters
 (page 8).
 

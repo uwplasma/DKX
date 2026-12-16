@@ -137,6 +137,7 @@ def _read(format_: str, path: str, stamp: float) -> Any:
 def field_shapes(format_: str, file: Path, surfaces: Sequence[float], base_dir: Path) -> tuple[FieldShape, ...] | None:
     """Shape of ``|B|`` on each surface, or ``None`` when the geometry cannot be read."""
     from dkx.magnetic_geometry import FluxSurfaceGeometry  # noqa: PLC0415
+    from dkx.execution import ANALYTIC_OVERRIDES  # noqa: PLC0415
     from dkx.phase_space import make_grids  # noqa: PLC0415
 
     try:
@@ -147,7 +148,6 @@ def field_shapes(format_: str, file: Path, surfaces: Sequence[float], base_dir: 
             path = file if file.is_absolute() else base_dir / file
             source = _read(format_, str(path), path.stat().st_mtime)
             nfp = int(source.header.n_periods) if format_ == "boozer" else int(source.nfp)
-        # The analytic tokamak is run on one toroidal point: its helical content is not part of the field.
         n_zeta = 1 if (format_ == "analytic" and name == _TOKAMAK_ANALYTIC) else 65
         grids = make_grids(
             n_theta=33, n_zeta=n_zeta, n_xi=4, n_x=2, n_l=2, n_periods=nfp,
@@ -156,7 +156,8 @@ def field_shapes(format_: str, file: Path, surfaces: Sequence[float], base_dir: 
         shapes = []
         for psi in surfaces:
             if source is None:
-                geometry = FluxSurfaceGeometry.from_scheme(scheme, theta=grids.theta, zeta=grids.zeta)
+                geometry = FluxSurfaceGeometry.from_scheme(scheme, theta=grids.theta, zeta=grids.zeta,
+                                                           **ANALYTIC_OVERRIDES.get(scheme, {}))
             elif format_ == "boozer":
                 geometry = FluxSurfaceGeometry.from_boozer_data(
                     source, theta=grids.theta, zeta=grids.zeta, r_n_wish=math.sqrt(psi), vmec_radial_option=0

@@ -68,3 +68,23 @@ def test_full_fokker_planck_matches_redl_in_a_tokamak(epsilon: float, density: f
     )  # fmt: skip
     j = float(np.asarray(run.moments["FSABjHat"]).reshape(())) * PARALLEL_CURRENT
     assert j / redl == pytest.approx(1.0, abs=0.03), f"<j.B> = {j:.4e}, Redl {redl:.4e}"
+
+
+def test_the_analytic_tokamak_alias_is_axisymmetric() -> None:
+    """``file = "tokamak"`` runs on one toroidal point, so its field must not depend on ``zeta``.
+
+    With the ``l = 2, n = 10`` term of scheme 1 the ``zeta = 1`` run kept that term in ``B`` but
+    not in the ``zeta`` derivatives of ``f``: ``<j.B>`` came out -2.2e5 A T m^-2 against
+    +8.3e5 with ``zeta >= 9``, opposite to Redl for ``G``, ``iota``, ``psi_a > 0``.
+    """
+    case = {"name": "tokamak", "run": {"workflow": "profile"},
+            "geometry": {"format": "analytic", "file": "tokamak", "surfaces": [0.09, 0.16, 0.25]},
+            "species": [{"name": "deuterium", "charge": 1, "mass_amu": 2.014,
+                         "density_m3": [8.0e19, 7.0e19, 5.8e19], "temperature_keV": [1.0, 0.8, 0.6]}],
+            "physics": {"collisions": "pitch_angle_scattering"},
+            "electric_field": {"mode": "prescribed", "value_kV_m": 0.0}, "solver": {"method": "auto"}}  # fmt: skip
+    j = [np.asarray(dkx.run(dkx.Case.from_mapping(
+        {**case, "resolution": {"theta": 13, "zeta": nz, "pitch": 16, "speed": 5}})).arrays["parallel_current_A_T_m2"])
+        for nz in (1, 9)]  # fmt: skip
+    assert np.all(j[0] > 0.0)
+    np.testing.assert_allclose(j[0], j[1], rtol=1e-9)

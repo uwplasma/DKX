@@ -458,12 +458,12 @@ _FIXED_ANALYTIC_RADIAL: Mapping[int, tuple[float, float, float]] = {
 }
 
 #: ``geometryScheme=1`` reads its three-helicity model from the deck, but the
-#: native route calls ``FluxSurfaceGeometry.from_scheme(1)`` with no overrides,
-#: so only a deck that leaves the model at the ``globalVariables.F90`` defaults
-#: describes the same magnetic field.
+#: native route builds ``file = "tokamak"`` from the ``globalVariables.F90``
+#: defaults with ``epsilon_h = 0`` (``dkx.execution.ANALYTIC_OVERRIDES``), so only
+#: a deck with that model describes the same magnetic field.
 _SCHEME1_PINNED_MODEL: tuple[tuple[str, float], ...] = (
     ("epsilon_t", -0.07053),
-    ("epsilon_h", 0.05067),
+    ("epsilon_h", 0.0),
     ("epsilon_antisymm", 0.0),
     ("iota", 0.4542),
     ("GHat", 3.7481),
@@ -623,7 +623,7 @@ def _analytic_geometry(nml: Any, scheme: int) -> tuple[str, float, float, float]
                 "geometryParameters",
                 key,
                 value,
-                f"{pinned!r}, the globalVariables.F90 default",
+                f"{pinned!r}, the native analytic tokamak",
                 "geometryScheme=1 is the three-helicity analytic model, and a case "
                 "names it by the token geometry.file = 'tokamak' only -- the case "
                 "schema has nowhere to put a modified epsilon/iota/GHat/helicity, "

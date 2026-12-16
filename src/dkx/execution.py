@@ -47,6 +47,12 @@ def _unsupported(path: str, value: Any, expected: str, correction: str) -> None:
     raise CaseValidationError(path, value, expected, correction)
 
 
+#: The ``tokamak`` alias is scheme 1 without its ``l = 2, n = 10`` helical term.  It runs
+#: on one toroidal point, where that term would enter ``B`` but not the ``zeta`` derivatives
+#: of ``f``, and flip the sign of the bootstrap current.
+ANALYTIC_OVERRIDES: dict[int, dict[str, float]] = {1: {"epsilon_h": 0.0}}
+
+
 def _analytic_scheme(case: Case) -> int:
     token = str(case.geometry.file).lower().replace("-", "_")
     aliases = {
@@ -274,7 +280,8 @@ def _geometry_context(
     r_n = math.sqrt(psi_n)
     if case.geometry.format == "analytic":
         geometry = FluxSurfaceGeometry.from_scheme(
-            int(geometry_state.source), theta=grids.theta, zeta=grids.zeta
+            int(geometry_state.source), theta=grids.theta, zeta=grids.zeta,
+            **ANALYTIC_OVERRIDES.get(int(geometry_state.source), {}),
         )
     elif case.geometry.format == "boozer":
         geometry = FluxSurfaceGeometry.from_boozer_data(
