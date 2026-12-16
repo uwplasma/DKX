@@ -122,6 +122,8 @@ from .collisions import (  # noqa: E402
 )
 from .constants import (  # noqa: E402
     RadialCoordinates,
+    _is_traced,
+    _scalar,
     d_phi_hat_d_psi_hat_from_e_star,
     nu_n_from_nu_prime,
 )
@@ -428,7 +430,7 @@ def _operator_at(
     if op.rhs_mode != 3 or op.pas is None:
         raise ValueError("_operator_at expects an RHSMode=3 operator with PAS collisions.")
     nu_n = nu_n_from_nu_prime(
-        nu_prime=float(nu_prime), b0_over_bbar=b0_over_bbar, g_hat=g_hat, i_hat=i_hat, iota=iota
+        nu_prime=nu_prime, b0_over_bbar=b0_over_bbar, g_hat=g_hat, i_hat=i_hat, iota=iota
     )
     pas = make_pitch_angle_scattering_v3_operator(
         x=op.x,
@@ -437,14 +439,14 @@ def _operator_at(
         n_hats=op.n_hat,
         t_hats=op.t_hat,
         nu_n=nu_n,
-        krook=float(op.pas.krook),
+        krook=_scalar(op.pas.krook),
         n_xi_for_x=op.n_xi_for_x,
         n_xi=op.n_xi,
     )
     dphi = d_phi_hat_d_psi_hat_from_e_star(
-        e_star=float(e_star),
-        alpha=float(op.alpha),
-        delta=float(op.delta),
+        e_star=e_star,
+        alpha=op.alpha,
+        delta=op.delta,
         iota=iota,
         b0_over_bbar=b0_over_bbar,
         g_hat=g_hat,
@@ -481,39 +483,45 @@ def monoenergetic_database_from_operator(
     whose geometry fields are traced JAX values (e.g. via
     ``FluxSurfaceGeometry.from_fourier`` and ``dataclasses.replace``),
     ``jax.grad`` differentiates any database entry or :func:`energy_convolution`
-    output with respect to geometry inputs.
+    output with respect to geometry inputs; traced ``nuPrime``, ``EStar``,
+    ``iota``, ``GHat``, ``IHat`` (and ``B0OverBBar``, ``r_hat``) work the same
+    way, and the scan runs under ``jax.jit``.
 
     Args:
         op: RHSMode=3 operator built from the deck (PAS collisions).
-        nu_prime_grid: ``nuPrime`` values (must be nonzero).
-        e_star_grid: ``EStar`` values (default: the single value 0).
-        g_hat, i_hat, iota, b0_over_bbar: deck flux functions (static
-            Python floats; also used for the ``nu_n``/``dPhiHat`` rules).
+        nu_prime_grid: ``nuPrime`` values (must be nonzero; checked for
+            concrete values).  May hold JAX tracers.
+        e_star_grid: ``EStar`` values (default: the single value 0).  May
+            hold JAX tracers.
+        g_hat, i_hat, iota, b0_over_bbar: deck flux functions (also used
+            for the ``nu_n``/``dPhiHat`` rules).  Floats, or JAX tracers to
+            differentiate the database with respect to them.
         r_hat: effective radius of the surface (``sqrt(2 psiHat/B0)``).
         solve_method, tol: forwarded to :func:`dkx.solve.solve`.
         differentiable: use implicit-differentiation solves and skip host
             convergence checks (keeps the scan traceable).
         deck_text: provenance string stored on the database.
-        emit: optional per-point progress sink (e.g. ``print``).
+        emit: optional per-point progress sink (e.g. ``print``); it formats
+            the values, so leave it ``None`` under ``jax.grad``/``jax.jit``.
 
     Returns:
         A :class:`MonoenergeticDatabase` (arrays are ``jnp`` values; wrap
         with :func:`save_database` to store as ``.npz``).
     """
-    nu_values = [float(v) for v in nu_prime_grid]
-    er_values = [float(v) for v in e_star_grid]
+    # Concrete scan values become Python floats (as before); JAX tracers pass
+    # through, so jax.grad/jit reach nuPrime, EStar and the flux functions.
+    nu_values = [_scalar(v) for v in nu_prime_grid]
+    er_values = [_scalar(v) for v in e_star_grid]
     if not nu_values or not er_values:
         raise ValueError("nu_prime_grid and e_star_grid must be non-empty.")
-    if any(v == 0.0 for v in nu_values):
+    if any(not _is_traced(v) and v == 0.0 for v in nu_values):
         raise ValueError("RHSMode=3 requires nonzero nuPrime at every scan point.")
 
-    x0 = float(np.asarray(op.x)[0])
-    w0 = float(np.asarray(op.x_weights)[0])
-    nu_d_hat_x0 = float(
-        np.asarray(
-            nu_d_hat_pitch_angle_scattering_v3(
-                x=op.x, z_s=op.z_s, m_hats=op.m_hat, n_hats=op.n_hat, t_hats=op.t_hat
-            )
+    x0 = _scalar(op.x[0])
+    w0 = _scalar(op.x_weights[0])
+    nu_d_hat_x0 = _scalar(
+        nu_d_hat_pitch_angle_scattering_v3(
+            x=op.x, z_s=op.z_s, m_hats=op.m_hat, n_hats=op.n_hat, t_hats=op.t_hat
         )[0, 0]
     )
 
@@ -600,14 +608,14 @@ def monoenergetic_database_from_operator(
         x0=x0,
         w0=w0,
         nu_d_hat_x0=nu_d_hat_x0,
-        delta=float(op.delta),
-        alpha=float(op.alpha),
-        g_hat=float(g_hat),
-        i_hat=float(i_hat),
-        iota=float(iota),
-        b0_over_bbar=float(b0_over_bbar),
+        delta=_scalar(op.delta),
+        alpha=_scalar(op.alpha),
+        g_hat=_scalar(g_hat),
+        i_hat=_scalar(i_hat),
+        iota=_scalar(iota),
+        b0_over_bbar=_scalar(b0_over_bbar),
         fsab_hat2=op.fsab_hat2,
-        r_hat=float(r_hat),
+        r_hat=_scalar(r_hat),
         deck_text=deck_text,
     )
 

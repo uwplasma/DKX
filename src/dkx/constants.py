@@ -28,8 +28,9 @@ reference values; all code-level quantities are the dimensionless "Hat" ratios.
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 # --- Reference numerical constants (globalVariables.F90 lines 16-17). -------------------
 # v3 hard-codes 15-digit literals rather than computing pi to machine precision;
@@ -156,16 +157,30 @@ class RadialCoordinates:
         )
 
 
+def _is_traced(value: Any) -> bool:
+    """True for a JAX tracer (never imports JAX: without it nothing can be traced)."""
+    jax = sys.modules.get("jax")
+    return jax is not None and isinstance(value, jax.core.Tracer)
+
+
+def _scalar(value: Any) -> Any:
+    """``float(value)`` for a concrete input; a JAX tracer passes through unchanged."""
+    return value if _is_traced(value) else float(value)
+
+
 def nu_n_from_nu_prime(*, nu_prime: float, b0_over_bbar: float, g_hat: float, i_hat: float, iota: float) -> float:
     """RHSMode=3 collisionality overwrite: ``nu_n = nuPrime*B0OverBBar/(GHat+iota*IHat)``.
 
     Matches ``sfincs_main.F90`` line 153 (and ``outputs/writer.py``'s RHSMode=3 branch).
+    Concrete inputs give a Python float; any argument may instead be a JAX
+    tracer (``jax.grad`` with respect to it), and then the result is traced.
+    The zero-denominator check runs when ``GHat``, ``IHat`` and ``iota`` are
+    concrete.
     """
-    denom = float(g_hat) + float(iota) * float(i_hat)
-    if denom == 0.0:
+    denom = _scalar(g_hat) + _scalar(iota) * _scalar(i_hat)
+    if not _is_traced(denom) and denom == 0.0:
         raise ZeroDivisionError("nu_n_from_nu_prime: (GHat + iota*IHat) == 0")
-    return float(nu_prime) * float(b0_over_bbar) / denom
-
+    return _scalar(nu_prime) * _scalar(b0_over_bbar) / denom
 
 
 def d_phi_hat_d_psi_hat_from_e_star(
@@ -174,6 +189,7 @@ def d_phi_hat_d_psi_hat_from_e_star(
     """RHSMode=3 radial-electric-field overwrite.
 
     ``dPhiHatdpsiHat = 2/(alpha*Delta) * EStar * iota * B0OverBBar / GHat``
-    (``sfincs_main.F90`` line 154).
+    (``sfincs_main.F90`` line 154).  Concrete inputs give a Python float;
+    JAX tracers pass through, as in :func:`nu_n_from_nu_prime`.
     """
-    return 2.0 / (float(alpha) * float(delta)) * float(e_star) * float(iota) * float(b0_over_bbar) / float(g_hat)
+    return 2.0 / (_scalar(alpha) * _scalar(delta)) * _scalar(e_star) * _scalar(iota) * _scalar(b0_over_bbar) / _scalar(g_hat)

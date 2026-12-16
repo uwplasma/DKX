@@ -84,6 +84,10 @@ that needs its adjoint passes the stored factors back with
   - `dkx.bootstrap.KineticBootstrapMismatch`
 ```
 
+The monoenergetic database differentiates with respect to its scan inputs
+$\nu'$ and $E^*$ and to $\iota$, $\hat G$, $\hat I$ passed as JAX values, and it
+runs under `jax.jit` (`tests/test_monoenergetic_gradients.py`).
+
 Not differentiable: the file readers (`input.namelist`, `.bc` Boozer files,
 `wout_*.nc`), which are provenance and parity tools, and the host
 NumPy/QUADPACK Fokker–Planck coefficient builder. Full Fokker–Planck profile
