@@ -110,6 +110,19 @@ surfaces (force residuals near $5\times10^{-11}$), then runs the same
 deuterium case on three surfaces. It needs the optional `vmex` package. The
 result is an ordinary DKX result, with the `wout` hash in its certificate.
 
+### A Boozer spectrum from booz_xform_jax
+
+An optimization loop passes geometry as arrays, not files.
+`21_booz_xform_jax_geometry.py` transforms one surface of the shipped VMEX
+`wout` with `booz_xform_jax` and builds the operator from its $B_{mn}$, $\iota$,
+$G$ and $I$ with `kinetic_operator_on_boozer_surface`. It prints $\langle
+j\cdot B\rangle$ on this route and on the VMEC-file route, and checks
+`jax.grad` of $\langle j\cdot B\rangle$ with respect to a Boozer harmonic
+against a central difference. It needs the optional `booz_xform_jax` package.
+A Boozer spectrum from any other code can also be written into a SFINCS deck
+as `geometryScheme = 13` (`boozer_bmnc(m,n)`); `22_monkes_comparison.py`
+below does this with a DKES input.
+
 ## Species and impurities
 
 Each `[[species]]` table is one kinetic species: charge in units of $e$, mass

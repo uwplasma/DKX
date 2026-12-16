@@ -134,6 +134,15 @@ $\nu/v$, the $E^*$ and $E_r$ relations, the radial $d\psi/dr$ each code uses
 `transportMatrix` layout. It prints one table, relative error against a 2% gate,
 for the sealed YANCC and MONKES rows and a live SFINCS row ({doc}`../benchmarks/cross_code`).
 
+`22_monkes_comparison.py` runs the MONKES comparison live. The W7-X EIM DKES
+input of MONKES's example is shipped as a `geometryScheme = 13` deck; DKX solves
+it at $(15, 31, 40)$ for two collisionalities and two electric fields and prints
+$D_{11}^*$, $D_{31}^*$ and $D_{33}^*$ beside MONKES's rows of the same input,
+then `jax.grad` of $D_{11}^*$ with respect to the amplitude of the $|B|$
+harmonics. `23_sfincs_comparison.py` runs two SFINCS decks whose geometry comes
+from files, a VMEC `wout` (scheme 5) and a Boozer `.bc` (scheme 12), and compares
+the output with the Fortran SFINCS v3 file of the same deck.
+
 ## Next
 
 {doc}`08_phi1_bootstrap_gradients`: $\Phi_1$, the bootstrap current and
