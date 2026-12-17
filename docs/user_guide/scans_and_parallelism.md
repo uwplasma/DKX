@@ -123,7 +123,7 @@ across chunks: measure a gradient's peak memory separately.
 selects distinct devices. On a shared machine, `DKX_DEVICES=N` (or
 `dkx --devices N`) limits `"auto"` to the first `N` local devices, and `1`
 keeps every batch on one; `CUDA_VISIBLE_DEVICES` chooses which cards JAX sees
-at all. JAX `shard_map` runs the memory-budgeted map on each
+at all. `solvax.chunk_map(mesh=)` runs the memory-budgeted map on each
 device's share of the batch, including inside `jax.jit` and `jax.grad`. With
 fewer than two devices, or fewer cases than devices, the single-device path
 runs. The batch is padded by repeating its last case to equal shares and

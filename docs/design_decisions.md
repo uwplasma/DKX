@@ -240,7 +240,7 @@ Single precision halves memory and doubles GPU throughput on consumer cards.
 
 **Choice.** Every solve runs in float64. `dkx.runtime.configure()` enables x64
 and `dkx.require_float64()` refuses to solve without it. The Krylov
-preconditioner's Schur LU is float64 too: float32 factors can change iteration
+preconditioner's Schur LU is float64 too: float32 Schur factors can change iteration
 counts but not the answer, and were not faster.
 
 **Consequence.**
@@ -250,10 +250,10 @@ counts but not the answer, and were not faster.
   measured against a 50-digit reference on analytic decks
   ({doc}`numerics/solver_routes`). No extended-precision residual is needed on
   the decks where a reference exists.
-- Float32 preconditioner factors are free on some decks and expensive on
+- Float32 Schur factors are free on some decks and expensive on
   others: 19 to 24 GCROT iterations on a tokamak deck, but 3 to 228 on a
   pitch-angle deck where the preconditioner is nearly exact (40 to 76 times the
-  work). The default stays float64.
+  work). The Schur LU stays float64.
 - FP64 rate on consumer GPUs is low (1/32 on the RTX A4000), and the structured
   route is FP64-compute-bound there.
 

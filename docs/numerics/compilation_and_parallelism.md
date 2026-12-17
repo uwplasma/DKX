@@ -117,8 +117,8 @@ chunks, so measure a gradient's peak separately.
 ## Multiple devices
 
 `devices="auto"` splits a batch across every local device of the selected
-backend with `jax.shard_map`; each device runs the same memory-budgeted local
-map on its shard, inside `jax.jit` and `jax.grad`. Padding repeats the final
+backend with `solvax.chunk_map(mesh=)`; each device runs the same memory-budgeted
+local map on its shard, inside `jax.jit` and `jax.grad`. Padding repeats the final
 valid case to equalize shards and is trimmed before objectives and derivatives.
 Fewer than two devices, or fewer cases than devices, uses the single-device
 path. `tests/test_batch.py` checks the actual addressable shards, single-device

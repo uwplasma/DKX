@@ -463,9 +463,13 @@ disabled it. Some preconditioner factors are stored in float32, which changes
 iteration counts and not the converged solution:
 
 - The coarse preconditioner keeps its eliminated rows in float32 when its float64
-  bands do not fit the memory budget but float32 ones do (#465). The elimination
-  itself runs in float64. On GPUs those factors are applied at float32 matmul
-  precision (#524).
+  bands do not fit the memory budget but float32 ones do. This fallback is
+  skipped when `retain_speed_triangle` is on. With `include_phi1` the kept rows
+  of the banded route and the bordered `A^-1 B` matrix are float32. The elimination itself
+  runs in float64.
+- These coarse float32 factors are applied in float32 on every backend. Products use
+  `Precision.HIGHEST`, so Ampere-class GPUs do not round float32 operands
+  to TF32.
 - The tail factors of `preconditioner="coupled"` are float32 on every backend (above).
 
 A float32 option for the dense Schur LU was measured and is not offered: it was
