@@ -70,3 +70,12 @@ cpu_cores = 10
 memory_bytes = 25769803776
 last_check = "2026-08-30"
 notes = "The host that generated every registered artifact in validation/registry.toml, read out of the artifacts' own environment blocks rather than from prose. It is a third machine, distinct from official-laptop-cpu and local-mac-mini-m2, and it was not reachable during this audit. README.md and docs/performance.rst describe this machine as a MacBook; the artifacts say Mac mini, and the artifacts are the machine-written record."
+
+[[host]]
+id = "perlmutter-cpu"
+role = "evidence_generation"
+official_release_baseline = false
+availability = "unverified"
+processor = "AMD EPYC 7763"
+last_check = "2026-12-13"
+notes = "NERSC Perlmutter CPU nodes, recorded from the environment block of validation/dkes_hydra_np04_v1.json (jobs 63115875-63119471, one solve per 8 or 16 cores). Not contacted by this audit, so its availability is unverified."

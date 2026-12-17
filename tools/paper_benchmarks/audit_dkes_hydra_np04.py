@@ -4,8 +4,8 @@
 The solves need the 19 MB Boozer file, which is not in the repository, and the DKES
 values cannot be redistributed, so this audit does not rerun the solves and the record holds
 agreement statistics, not DKES values. It checks the gates on the stored per-regime
-statistics (``cmul >= 1e-3``). With ``DKX_DKES_HYDRA_DIR`` pointing at the private
-``DKES_rho_<rho>.h5`` files it also recomputes every statistic from the stored DKX values:
+statistics (``cmul >= 1e-3``). With ``DKX_DKES_HYDRA_DIR`` pointing at the directory of the
+private ``hydra_Np04_20190108.dk`` it also recomputes every statistic from the stored DKX values:
 
     python tools/paper_benchmarks/audit_dkes_hydra_np04.py
 """
