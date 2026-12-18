@@ -225,8 +225,10 @@ def _raw_with_validated_overrides(inp: SfincsInput) -> RawNamelist:
     phys["INCLUDEPHI1"] = inp.physics.include_phi1
     phys["INCLUDETEMPERATUREEQUILIBRATIONTERM"] = inp.physics.include_temperature_equilibration_term
     groups.setdefault("resolutionparameters", {})["NX"] = inp.resolution.n_x
+    # validateInput.F90 also resets the species to one unit species with zero gradients.
+    groups["speciesparameters"] = {"ZS": 1.0, "MHATS": 1.0, "NHATS": 1.0, "THATS": 1.0}
     groups.setdefault("othernumericalparameters", {})["NXI_FOR_X_OPTION"] = inp.other.n_xi_for_x_option
-    return replace(raw, groups=groups)
+    return replace(raw, groups=groups, indexed={**raw.indexed, "speciesparameters": {}})
 
 
 def _grids_from_input(inp: SfincsInput, raw: RawNamelist) -> Grids:

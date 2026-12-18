@@ -78,16 +78,6 @@ def _parse_scalar(tok: str) -> Scalar:
         return tok
 
 
-def _parse_key(key: str) -> Tuple[str, Tuple[int, ...] | None]:
-    key = key.strip()
-    if "(" not in key:
-        return key.upper(), None
-    base, rest = key.split("(", 1)
-    rest = rest.rstrip(")")
-    idx = tuple(int(x.strip()) for x in rest.split(",") if x.strip() != "")
-    return base.upper(), idx
-
-
 @dataclass(frozen=True)
 class Namelist:
     groups: Dict[str, Dict[str, Value]]
@@ -96,7 +86,12 @@ class Namelist:
     source_text: str | None = None
 
     def group(self, name: str) -> Dict[str, Value]:
-        return self.groups.get(name.lower(), {})
+        """Scalar keys plus rank-1 indexed assignments (``Zs(1) = 2``) folded into vectors."""
+        from .inputs import _merge_indexed  # noqa: PLC0415
+
+        indexed = self.indexed.get(name.lower())
+        group = self.groups.get(name.lower(), {})
+        return _merge_indexed(dict(group), indexed) if indexed else group
 
 
 def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None) -> Namelist:
@@ -133,6 +128,8 @@ def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None)
     if current_name is not None:
         raise ValueError(f"Namelist &{current_name} not terminated by '/'")
 
+    from .inputs import _apply_assignment  # noqa: PLC0415
+
     parsed_groups: Dict[str, Dict[str, Value]] = {}
     parsed_indexed: Dict[str, Dict[str, Dict[Tuple[int, ...], Scalar]]] = {}
 
@@ -143,33 +140,14 @@ def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None)
 
         matches = list(_ASSIGN_RE.finditer(cleaned))
         for i, m in enumerate(matches):
-            key_raw = m.group("key")
-            key_base, idx = _parse_key(key_raw)
-            val_start = m.end()
             val_end = matches[i + 1].start() if i + 1 < len(matches) else len(cleaned)
-            chunk = cleaned[val_start:val_end].strip()
-            chunk = re.sub(r",\s*$", "", chunk)
-
+            chunk = re.sub(r",\s*$", "", cleaned[m.end() : val_end].strip())
             toks = _tokenize_value_chunk(chunk)
-            if not toks:
-                continue
-            parsed = [_parse_scalar(t) for t in toks]
-            value: Value = parsed[0] if len(parsed) == 1 else parsed
-
-            if idx is None:
-                scalars[key_base] = value
-            else:
-                if key_base not in indexed:
-                    indexed[key_base] = {}
-                if isinstance(value, list):
-                    if len(value) != 1:
-                        raise ValueError(f"Indexed assignment {key_raw} has multiple values")
-                    indexed[key_base][idx] = value[0]
-                else:
-                    indexed[key_base][idx] = value
+            if toks:
+                _apply_assignment(scalars, indexed, m.group("key"), [_parse_scalar(t) for t in toks])
 
         parsed_groups[gname] = scalars
-        parsed_indexed[gname] = {k: v for k, v in indexed.items()}
+        parsed_indexed[gname] = indexed
 
     nml = Namelist(groups=parsed_groups, indexed=parsed_indexed, source_path=source, source_text=text)
     # plan.md operating rule 11: a deck asking for a model dkx does not solve is

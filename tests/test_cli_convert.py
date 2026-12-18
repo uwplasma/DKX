@@ -418,6 +418,12 @@ def test_a_finite_er_becomes_the_prescribed_field_in_kv_per_metre() -> None:
     assert case.electric_field.value_kV_m == pytest.approx(0.6, rel=1e-12)
 
 
+_DKES_TRAJECTORIES = {
+    "physicsParameters": "  useDKESExBDrift = .true.\n  includeXDotTerm = .false.\n"
+    "  includeElectricFieldTermInXiDot = .false."
+}
+
+
 def test_an_ambipolar_deck_becomes_an_ambipolar_workflow_with_its_search_range(
     tmp_path: Path,
 ) -> None:
@@ -426,7 +432,8 @@ def test_an_ambipolar_deck_becomes_an_ambipolar_workflow_with_its_search_range(
         "ambipolar",
         insert={
             "general": "  ambipolarSolve = .true.\n  Er_min = -12.0d+0\n"
-            "  Er_max = 8.0d+0\n  NEr_ambipolarSolve = 7"
+            "  Er_max = 8.0d+0\n  NEr_ambipolarSolve = 7",
+            **_DKES_TRAJECTORIES,
         },
     )
     case = case_from_sfincs_namelist(deck)
@@ -492,7 +499,7 @@ def test_an_ambipolar_case_also_round_trips_through_both_formats(tmp_path: Path)
     deck = _deck_variant(
         tmp_path,
         "ambipolar_rt",
-        insert={"general": "  ambipolarSolve = .true.\n  Er_min = -5.0d+0\n  Er_max = 5.0d+0"},
+        insert={"general": "  ambipolarSolve = .true.\n  Er_min = -5.0d+0\n  Er_max = 5.0d+0", **_DKES_TRAJECTORIES},
     )
     case, written = convert_sfincs_namelist(deck, tmp_path / "amb.toml")
     reloaded = Case.from_file(written)
@@ -525,6 +532,11 @@ REFUSALS: tuple[tuple[str, dict, str], ...] = (
         "normalization_alpha",
         {"insert": {"physicsParameters": "  alpha = 2.0d+0"}},
         "alpha",
+    ),
+    (
+        "trajectories_full_ambipolar",
+        {"insert": {"general": "  ambipolarSolve = .true."}},
+        "useDKESExBDrift",
     ),
     (
         "workflow_transport_matrix",

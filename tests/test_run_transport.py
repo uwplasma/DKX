@@ -251,3 +251,25 @@ def test_a_profile_inside_its_rounding_floor_is_accepted_with_unchanged_moments(
     assert tight.solve_result.converged
     for key in ("particleFlux_vm_psiHat", "heatFlux_vm_psiHat", "FSABFlow"):
         np.testing.assert_allclose(tight.moments[key], reference.moments[key], rtol=1e-12, atol=0)
+
+
+def test_rhsmode3_uses_one_unit_species(tmp_path: Path) -> None:
+    """validateInput.F90 resets Zs, mHats, nHats and THats to 1 for monoenergetic runs."""
+    from dkx.run import run_transport_matrix
+
+    deck = (
+        "&general\n  RHSMode = 3\n/\n&geometryParameters\n  geometryScheme = 1\n/\n"
+        "&speciesParameters\n  Zs = {}\n  mHats = {}\n  nHats = {}\n  THats = {}\n/\n"
+        "&physicsParameters\n  nuPrime = 0.1\n  EStar = 0.0\n/\n"
+        "&resolutionParameters\n  Ntheta = 7\n  Nzeta = 7\n  Nxi = 10\n  Nx = 1\n/\n"
+    )
+    matrices = []
+    indexed = deck.replace("Zs = {}\n  mHats = {}\n  nHats = {}\n  THats = {}",
+                           "Zs(1) = 2\n  mHats(1) = 4\n  nHats(1) = 0.5\n  THats(1) = 3")  # fmt: skip
+    texts = {"unit": deck.format(1, 1, 1, 1), "other": deck.format("2 1", "4 1", "0.5 1", "3 1"), "indexed": indexed}
+    for name, text in texts.items():
+        path = tmp_path / f"{name}.namelist"
+        path.write_text(text)
+        matrices.append(np.asarray(run_transport_matrix(path, emit=None).transport_matrix))
+    np.testing.assert_array_equal(matrices[1], matrices[0])
+    np.testing.assert_array_equal(matrices[2], matrices[0])
