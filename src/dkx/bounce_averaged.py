@@ -513,7 +513,9 @@ def _resolve_grad_psi_avg(geometry, grad_psi_avg, r_eff, b0):
         return jnp.asarray(grad_psi_avg, dtype=jnp.float64)
     gpsipsi = getattr(geometry, "gpsipsi", None)
     if gpsipsi is not None:
-        return jnp.mean(jnp.sqrt(jnp.asarray(gpsipsi, dtype=jnp.float64)))
+        # Flux-surface average: the Jacobian is 1/DHat on the uniform (theta, zeta) grid.
+        inv_d = 1.0 / jnp.asarray(geometry.d_hat, dtype=jnp.float64)
+        return jnp.sum(jnp.sqrt(jnp.asarray(gpsipsi, dtype=jnp.float64)) * inv_d) / jnp.sum(inv_d)
     if r_eff is not None:
         return jnp.asarray(b0, dtype=jnp.float64) * jnp.asarray(r_eff, dtype=jnp.float64)
     return None

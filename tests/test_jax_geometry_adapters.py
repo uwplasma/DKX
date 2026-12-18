@@ -115,6 +115,28 @@ def test_vmec_wout_from_wout_like_rejects_bad_shapes() -> None:
         vmec_wout_from_wout_like(bad)
 
 
+def test_vmec_wout_from_wout_like_keeps_lasym_geometry() -> None:
+    import dataclasses
+
+    wout = read_vmec_wout(Path(__file__).parent / "ref" / "wout_up_down_asymmetric_tokamak.nc")
+    like = SimpleNamespace(**{f.name: getattr(wout, f.name) for f in dataclasses.fields(wout)})
+    converted = vmec_wout_from_wout_like(like)
+    theta = jnp.linspace(0.0, 2.0 * np.pi, 17, endpoint=False)
+    zeta = jnp.zeros(1)
+    ref = FluxSurfaceGeometry.from_vmec(wout, theta=theta, zeta=zeta, psi_n_wish=0.5)
+    out = FluxSurfaceGeometry.from_vmec(converted, theta=theta, zeta=zeta, psi_n_wish=0.5)
+    for name in ("b_hat", "d_hat", "b_hat_sub_theta", "b_hat_sub_zeta"):
+        np.testing.assert_array_equal(np.asarray(getattr(out, name)), np.asarray(getattr(ref, name)))
+
+    del like.bmns
+    with pytest.raises(AttributeError, match="bmns"):
+        vmec_wout_from_wout_like(like)
+    with pytest.raises(ValueError, match="no bmns"):
+        FluxSurfaceGeometry.from_vmec(
+            dataclasses.replace(wout, bmns=None), theta=theta, zeta=zeta, psi_n_wish=0.5
+        )
+
+
 def test_boozer_bhat_from_spectrum_matches_manual_cosine_sum() -> None:
     theta = jnp.asarray([0.0, 0.5 * jnp.pi])
     zeta = jnp.asarray([0.0, 0.1, 0.2])

@@ -90,7 +90,8 @@ def vmec_wout_from_wout_like(wout_like: Any, *, path: str | Path | None = None) 
     This covers the field names used by ``vmex.wout.WoutData`` and by
     :class:`dkx.magnetic_geometry.VmecWout`. Arrays may be stored either as
     ``(radius, mode)`` or ``(mode, radius)``; the returned object always uses the
-    ``dkx`` convention ``(mode, radius)``.  The optional ``path`` argument
+    ``dkx`` convention ``(mode, radius)``.  When ``lasym`` is true the ten
+    asymmetric tables (``bmns``, ``rmns``, ...) are required.  The optional ``path`` argument
     is metadata only and is useful when the source object is produced entirely in
     memory.
     """
@@ -118,6 +119,15 @@ def vmec_wout_from_wout_like(wout_like: Any, *, path: str | Path | None = None) 
     zmns = _mode_radius_attr(wout_like, "zmns", modes=mnmax, radius_options=(ns,))
     lmns = _mode_radius_attr(wout_like, "lmns", modes=mnmax, radius_options=(ns, ns - 1))
 
+    lasym = bool(_attr(wout_like, "lasym", default=False, required=False))
+    asym = {}
+    if lasym:
+        for name in ("bmns", "gmns", "bsubumns", "bsubvmns", "bsubsmnc", "bsupumns", "bsupvmns"):
+            asym[name] = _mode_radius_attr(wout_like, name, modes=mnmax_nyq, radius_options=(ns,))
+        for name in ("rmns", "zmnc"):
+            asym[name] = _mode_radius_attr(wout_like, name, modes=mnmax, radius_options=(ns,))
+        asym["lmnc"] = _mode_radius_attr(wout_like, "lmnc", modes=mnmax, radius_options=(ns, ns - 1))
+
     return VmecWout(
         path=path_value,
         nfp=int(_attr(wout_like, "nfp")),
@@ -126,7 +136,7 @@ def vmec_wout_from_wout_like(wout_like: Any, *, path: str | Path | None = None) 
         ntor=int(_attr(wout_like, "ntor")),
         mnmax=mnmax,
         mnmax_nyq=mnmax_nyq,
-        lasym=bool(_attr(wout_like, "lasym", default=False, required=False)),
+        lasym=lasym,
         aminor_p=float(_attr(wout_like, "aminor_p", "Aminor_p", default=0.0, required=False)),
         phi=np.asarray(_attr(wout_like, "phi"), dtype=np.float64),
         xm=xm,
@@ -145,6 +155,7 @@ def vmec_wout_from_wout_like(wout_like: Any, *, path: str | Path | None = None) 
         lmns=lmns,
         iotas=np.asarray(_attr(wout_like, "iotas"), dtype=np.float64),
         presf=np.asarray(_attr(wout_like, "presf", default=np.zeros((ns,), dtype=np.float64), required=False), dtype=np.float64),
+        **asym,
     )
 
 
