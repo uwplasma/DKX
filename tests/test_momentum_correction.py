@@ -220,6 +220,9 @@ def test_bootstrap_term_collision_model_option() -> None:
     assert KineticBootstrapMismatch(profiles, collision_model="fokker_planck").collision_operator == 0
     with pytest.raises(ValueError, match="collision_model"):
         KineticBootstrapMismatch(profiles, collision_model="sugama")
+    # The corrected solve runs at the fixed er_kV_per_m, so it cannot follow an ambipolar root.
+    with pytest.raises(ValueError, match="ambipolar"):
+        KineticBootstrapMismatch(profiles, collision_model="pas+momentum_correction", ambipolar=True)
 
 
 def test_e_star_follows_landreman_and_flags_a_strong_field() -> None:
@@ -386,3 +389,15 @@ def test_a_cancelling_current_is_flagged() -> None:
     result = momentum_corrected_solve(pas, friction=friction_drives(pas, fp), differentiable=False)
     assert bool(result.cancelling_current)
     assert not bool(result.strong_field)
+
+
+def test_projection_reads_nu_d_without_the_radial_electric_field() -> None:
+    """nu_D(x) is a collision frequency: E_r and a non-stellarator-symmetric field leave it alone."""
+    from dkx.momentum_correction import _projection
+
+    geometry = {"Nzeta = 1": "Nzeta = 7", "epsilon_h = 0.0d+0": "epsilon_h = 0.05d+0\n  epsilon_antisymm = 0.05"}
+    with_er, _ = _operators({**_P_E, **geometry, "Er = 0.0d+0": "Er = 10.0"})
+    no_er, _ = _operators({**_P_E, **geometry})
+    test = np.asarray(_projection(with_er, 3))
+    np.testing.assert_allclose(test, np.asarray(_projection(no_er, 3)), rtol=1e-13, atol=0.0)
+    assert np.all(test[:, 0] > 0.0)

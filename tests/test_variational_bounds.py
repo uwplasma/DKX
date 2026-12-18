@@ -139,3 +139,19 @@ def test_bounds_tight_at_high_collisionality(tmp_path: Path) -> None:
     # measured 2.03e-3 at nuPrime=10 on the base (9, 9, 6) grid: the certificate
     # collapses when collisions dominate (f is near the collisional subspace).
     assert gap < 5e-3
+
+
+def test_bounds_bracket_d11_when_g_plus_iota_i_is_negative(tmp_path: Path) -> None:
+    """GHat < 0 (W7-X convention) makes nu_n = nuPrime B0/(G + iota I) negative; the bounds still hold."""
+    gaps = []
+    for g_hat in ("3.7481d+0", "-3.7481d+0"):
+        deck = _write_deck(tmp_path, name=f"g{g_hat}.namelist")
+        deck.write_text(deck.read_text().replace("GHat = 3.7481d+0", f"GHat = {g_hat}"))
+        run = run_transport_matrix(deck, emit=None)
+        d11 = float(run.transport_matrix[0, 0])
+        lower = float(run.d11_bounds["transportCoeffD11LowerBound"])
+        upper = float(run.d11_bounds["transportCoeffD11UpperBound"])
+        assert lower - _slack(d11) <= d11 <= upper + _slack(d11)
+        gaps.append(float(run.d11_bounds["transportCoeffD11BoundGap"]))
+    assert float(run.operator.pas.nu_n) < 0.0
+    assert gaps[1] == pytest.approx(gaps[0], rel=1e-8)

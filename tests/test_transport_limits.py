@@ -521,16 +521,19 @@ def test_convolution_of_power_law_coefficients_matches_gamma_closed_form() -> No
 
     making every kernel a pure power of ``x``:
 
-        d11 = a11 C_nu^{-1/2} K11 x^{3+2},  d13/d31 = b13/b31 K31 x^2,
+        d11 = a11 C_nu^{-1/2} K11 x^{3+2},  d13/d31 = s b13/b31 K31 x^2,
         d33 = a33 C_nu^{+1/2} K33 x^{5-2},
+
+    with ``s = sign(iota)``, because the stored ``D13*``, ``D31*`` carry Beidler's
+    ``sign(iota)``,
 
     with ``K11``, ``K31``, ``K33`` the Beidler reference values written out in
     ``_reference_prefactors``.  With ``M(m) = (2/sqrt(pi)) Gamma((m+1)/2)`` the
     convolution is then, entry by entry,
 
-        L = [[G11 K11 M(7),  G11 K11 M(9),  b13 K31 M(4)],
-             [G11 K11 M(9),  G11 K11 M(11), b13 K31 M(6)],
-             [b31 K31 M(4),  b31 K31 M(6),  G33 K33 M(5)]].
+        L = [[G11 K11 M(7),    G11 K11 M(9),    s b13 K31 M(4)],
+             [G11 K11 M(9),    G11 K11 M(11),   s b13 K31 M(6)],
+             [s b31 K31 M(4),  s b31 K31 M(6),  G33 K33 M(5)]].
 
     Quadrature is the SFINCS speed grid with ``Nx = 12``, exact for every
     integrand here (highest is ``x^11 e^{-x^2}``, needing ``Nx >= 6``), so the
@@ -594,11 +597,12 @@ def test_convolution_of_power_law_coefficients_matches_gamma_closed_form() -> No
     q = 3.0 - 4.0 * p11  # exponent of x in d11
     t = 5.0 - 4.0 * p33  # exponent of x in d33
     moment = _maxwellian_moment
+    sgn = np.sign(CONV_GEOMETRY["iota"])  # the stored D13*/D31* carry sign(iota)
     expected = np.array(
         [
-            [g11 * k11 * moment(2 + q), g11 * k11 * moment(4 + q), b13 * k31 * moment(4)],
-            [g11 * k11 * moment(4 + q), g11 * k11 * moment(6 + q), b13 * k31 * moment(6)],
-            [b31 * k31 * moment(4), b31 * k31 * moment(6), g33 * k33 * moment(2 + t)],
+            [g11 * k11 * moment(2 + q), g11 * k11 * moment(4 + q), sgn * b13 * k31 * moment(4)],
+            [g11 * k11 * moment(4 + q), g11 * k11 * moment(6 + q), sgn * b13 * k31 * moment(6)],
+            [sgn * b31 * k31 * moment(4), sgn * b31 * k31 * moment(6), g33 * k33 * moment(2 + t)],
         ]
     )
     rel = np.abs(measured - expected) / np.abs(expected)
@@ -622,8 +626,8 @@ def test_convolution_of_constant_coefficients_is_deflection_frequency_free() -> 
     carbon mixture with the code's own ``nuDHat``,
 
         L_11 = a11 K11 M(5),  L_12 = L_21 = a11 K11 M(7),  L_22 = a11 K11 M(9),
-        L_13 = b13 K31 M(4),  L_23 = b13 K31 M(6),
-        L_31 = b31 K31 M(4),  L_32 = b31 K31 M(6),
+        L_13 = s b13 K31 M(4),  L_23 = s b13 K31 M(6),
+        L_31 = s b31 K31 M(4),  L_32 = s b31 K31 M(6),   s = sign(iota),
 
     with ``M(5) = 4/sqrt(pi)``, ``M(7) = 12/sqrt(pi)``, ``M(9) = 48/sqrt(pi)``,
     ``M(4) = 3/2`` and ``M(6) = 15/4``.  ``L_33`` is the one entry that carries
@@ -676,15 +680,16 @@ def test_convolution_of_constant_coefficients_is_deflection_frequency_free() -> 
     assert moment(4) == pytest.approx(1.5, rel=1e-14)
     assert moment(6) == pytest.approx(3.75, rel=1e-14)
 
+    sgn = np.sign(CONV_GEOMETRY["iota"])  # the stored D13*/D31* carry sign(iota)
     for s in range(z_s.size):
         measured = np.asarray(thermal.l_matrix[s])
         ref = _reference_prefactors(z_s[s], m_hats[s], t_hats[s], nu_n)
         k11, k31 = ref["k11"], ref["k31"]
         expected = np.array(
             [
-                [a11 * k11 * moment(5), a11 * k11 * moment(7), b13 * k31 * moment(4)],
-                [a11 * k11 * moment(7), a11 * k11 * moment(9), b13 * k31 * moment(6)],
-                [b31 * k31 * moment(4), b31 * k31 * moment(6), np.nan],
+                [a11 * k11 * moment(5), a11 * k11 * moment(7), sgn * b13 * k31 * moment(4)],
+                [a11 * k11 * moment(7), a11 * k11 * moment(9), sgn * b13 * k31 * moment(6)],
+                [sgn * b31 * k31 * moment(4), sgn * b31 * k31 * moment(6), np.nan],
             ]
         )
         rel = np.abs(measured - expected) / np.abs(expected)

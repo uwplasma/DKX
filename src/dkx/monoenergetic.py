@@ -926,8 +926,9 @@ def energy_convolution(
         d33_ps = v * v * fsab2 / (3.0 * (nu_n * nu_d_hat[s]) * b0 * b0)
 
         d11 = d11s * d11_p
-        d13 = d13s * d31_b
-        d31 = d31s * d31_b
+        # Undo the sign(iota) of the stored Beidler D13*/D31* (see the database builder).
+        d13 = jnp.where(iota_signed < 0.0, -1.0, 1.0) * d13s * d31_b
+        d31 = jnp.where(iota_signed < 0.0, -1.0, 1.0) * d31s * d31_b
         d33 = d33s * d33_ps
 
         h2 = x_q * x_q

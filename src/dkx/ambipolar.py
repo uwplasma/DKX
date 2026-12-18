@@ -247,14 +247,15 @@ def solve_ambipolar_from_scan_dir(
             except Exception:
                 continue
 
-    roots_var_arr = np.sort(np.asarray(roots_var, dtype=np.float64))
+    roots_var_arr = np.asarray(roots_var, dtype=np.float64)
     # Conversion to Er: Er = var * (Er/var).
     conversion_to_er = 1.0
     if var_name != "Er":
-        # Use the ratio from the last run (they are constant for a given setup).
-        v_last = float(var_vals[-1])
-        er_last = float(er_vals[-1])
-        conversion_to_er = float(er_last / v_last)
+        # The ratio is constant for a given setup; take it from the run farthest from var = 0.
+        i_ref = int(np.argmax(np.abs(var_vals)))
+        conversion_to_er = float(er_vals[i_ref]) / float(var_vals[i_ref])
+    # Order the roots by Er, so the labels below hold for either sign of the conversion.
+    roots_var_arr = roots_var_arr[np.argsort(roots_var_arr * conversion_to_er)]
     roots_er_arr = roots_var_arr * float(conversion_to_er)
 
     # Root typing matches upstream heuristic.

@@ -554,6 +554,25 @@ def test_cross_coefficient_sign_is_independent_of_the_iota_orientation(tmp_path)
         assert [d11, d31, d13] == pytest.approx(ref, rel=1e-6)
 
 
+def test_convolved_cross_coefficients_follow_the_iota_orientation(tmp_path) -> None:
+    """The stored D31*/D13* carry sign(iota); the thermal L31/L13 flip with iota like the RHSMode=2 matrix."""
+    from dkx.monoenergetic import energy_convolution, monoenergetic_database
+
+    thermal = {}
+    for iota in (1.31, -1.31):
+        deck = tmp_path / f"i{iota}.namelist"
+        deck.write_text(_SIGN_DECK.format(iota=iota, g_hat=3.7))
+        db = monoenergetic_database(deck, [1e-3], [0.0], tol=1e-9)
+        thermal[iota] = np.asarray(
+            energy_convolution(db, z_s=[1.0], m_hats=[1.0], t_hats=[1.0], n_hats=[1.0], nu_n=1e-3, n_x=8).l_matrix[0]
+        )
+    plus, minus = thermal[1.31], thermal[-1.31]
+    assert abs(plus[2, 0]) > 0.0
+    np.testing.assert_allclose(minus[:2, 2], -plus[:2, 2], rtol=1e-6)
+    np.testing.assert_allclose(minus[2, :2], -plus[2, :2], rtol=1e-6)
+    np.testing.assert_allclose(minus[:2, :2], plus[:2, :2], rtol=1e-6)
+
+
 def test_d33_extrapolates_to_the_circulating_fraction_as_nu_goes_to_zero(tmp_path) -> None:
     """``D33* -> f_c`` as ``nu* -> 0`` (Beidler et al., Nucl. Fusion 51, 076001 (2011), Sec. 2).
 
