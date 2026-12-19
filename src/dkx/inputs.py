@@ -119,7 +119,10 @@ class RawNamelist:
     source_text: str | None = None
 
     def group(self, name: str) -> Dict[str, Value]:
-        return self.groups.get(name.lower(), {})
+        """Scalar keys plus rank-1 indexed assignments (``Zs(1) = 2``) folded into vectors."""
+        indexed = self.indexed.get(name.lower())
+        group = self.groups.get(name.lower(), {})
+        return _merge_indexed(dict(group), indexed) if indexed else group
 
 
 def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None) -> RawNamelist:
@@ -157,22 +160,13 @@ def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None)
         indexed: Dict[str, Dict[Tuple[int, ...], Scalar]] = {}
         matches = list(_ASSIGN_RE.finditer(cleaned))
         for i, m in enumerate(matches):
-            key_base, idx = _parse_key(m.group("key"))
             val_end = matches[i + 1].start() if i + 1 < len(matches) else len(cleaned)
             chunk = re.sub(r",\s*$", "", cleaned[m.end() : val_end].strip())
             toks = _tokenize_value_chunk(chunk)
             if not toks:
                 continue
             parsed = [_parse_scalar(t) for t in toks]
-            value: Value = parsed[0] if len(parsed) == 1 else parsed
-            if idx is None:
-                scalars[key_base] = value
-            else:
-                if isinstance(value, list):
-                    if len(value) != 1:
-                        raise ValueError(f"Indexed assignment {m.group('key')} has multiple values")
-                    value = value[0]
-                indexed.setdefault(key_base, {})[idx] = value
+            _apply_assignment(scalars, indexed, m.group("key"), parsed)
         parsed_groups[gname] = scalars
         parsed_indexed[gname] = indexed
     return RawNamelist(groups=parsed_groups, indexed=parsed_indexed, source_path=source, source_text=text)
@@ -626,6 +620,30 @@ class SfincsInput:
         return out
 
 
+def _apply_assignment(
+    scalars: Dict[str, Value], indexed: Dict[str, Dict[Tuple[int, ...], Scalar]], key: str, values: List[Scalar]
+) -> None:
+    """Apply one namelist assignment in source order, as a Fortran namelist read does.
+
+    ``X = a, b`` writes only the first two elements and keeps the rest of the
+    prior value, including earlier ``X(i) = ...`` entries beyond that prefix.
+    A rank-1 index below 1 raises here, before a later assignment can mask it.
+    """
+    base, idx = _parse_key(key)
+    if idx is not None:
+        if len(values) != 1:
+            raise ValueError(f"Indexed assignment {key} has multiple values")
+        if len(idx) == 1 and idx[0] < 1:
+            raise ValueError(f"{base}: Fortran array indices start at 1, got {key}")
+        indexed.setdefault(base, {})[idx] = values[0]
+        return
+    entries = indexed.pop(base, {})
+    prior = _merge_indexed({base: scalars[base]} if base in scalars else {}, {base: entries}).get(base)
+    old = prior if isinstance(prior, list) else ([] if prior is None else [prior])
+    vec = list(values) + old[len(values) :]
+    scalars[base] = vec if len(vec) != 1 else vec[0]
+
+
 def _merge_indexed(
     group_values: Dict[str, Value], indexed: Mapping[str, Mapping[Tuple[int, ...], Scalar]]
 ) -> Dict[str, Value]:
@@ -635,7 +653,9 @@ def _merge_indexed(
     Boozer |B| spectrum used by geometryScheme=13) are not modeled as a typed
     vector here; the geometry builder reads them directly from
     :attr:`RawNamelist.indexed`.  Such bases are left out of the merged typed
-    section rather than raising.
+    section rather than raising. The parsers fold each whole assignment into
+    the prior value and drop the indexed entries it saw, so the entries left
+    here apply on top of the whole value in source order.
     """
     merged = dict(group_values)
     for base, entries in indexed.items():
@@ -653,7 +673,7 @@ def _merge_indexed(
 
 def _build_section(section_name: str, nml: RawNamelist) -> Any:
     cls = _SECTION_CLASSES[section_name]
-    group = _merge_indexed(dict(nml.group(section_name)), nml.indexed.get(section_name, {}))
+    group = nml.group(section_name)
     kwargs: Dict[str, Any] = {}
     for fld in fields(cls):
         key = fld.metadata.get("nml")

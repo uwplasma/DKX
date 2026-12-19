@@ -69,8 +69,9 @@ drops the $d\hat\Phi/d\hat\psi$ term from the drive so each column isolates one 
 | 3 | 2 | 0 | 0 | 1 |
 
 The $E\times B$ drift itself stays in the operator, so the matrix is evaluated at the given
-$E_r$. `RHSMode = 3` uses the first species only; SFINCS and DKX warn and drop the others
-(`src/dkx/inputs.py`). Its collisionality and field are `nuPrime` and `EStar`
+$E_r$. `RHSMode = 3` uses one species with `Zs = mHats = nHats = THats = 1` and zero
+gradients, as `validateInput.F90` does; SFINCS and DKX warn and drop any other species
+(`src/dkx/inputs.py`, `src/dkx/run.py`). Its collisionality and field are `nuPrime` and `EStar`
 ({doc}`normalizations`).
 
 ## Moments

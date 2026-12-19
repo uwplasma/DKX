@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from dkx.config import CaseValidationError
@@ -359,3 +360,88 @@ def test_omitted_trajectory_switches_inherit_the_fortran_defaults() -> None:
         is True
     )
     assert config_bool(nml, ("physicsParameters",), "useDKESExBDrift", False) is False
+
+
+# --------------------------------------------------------------------------
+# Deck values reach the operator
+# --------------------------------------------------------------------------
+
+
+def _operator(text: str):
+    from dkx.operator_build import kinetic_operator_build_from_namelist  # noqa: PLC0415
+
+    return kinetic_operator_build_from_namelist(parse_sfincs_input_text(text)).operator
+
+
+def test_dphihat_gradient_coordinates_drive_the_er_trajectory_terms(tmp_path: Path) -> None:
+    """radialCoordinates.F90 turns every dPhiHatd* input into one dPhiHatdpsiHat for both sides."""
+    from dkx.run import run_profile  # noqa: PLC0415
+
+    species = "dNHatdrHats = -1\ndTHatdrHats = -0.5"
+    by_er = deck(geometryParameters="inputRadialCoordinateForGradients = 4", speciesParameters=species,
+                 physicsParameters="Er = -5", resolutionParameters="Nzeta = 5")  # fmt: skip
+    by_drhat = deck(geometryParameters="inputRadialCoordinateForGradients = 2", speciesParameters=species,
+                    physicsParameters="dPhiHatdrHat = 5", resolutionParameters="Nzeta = 5")  # fmt: skip
+    op = _operator(by_drhat)
+    assert float(op.dphi_hat_dpsi_hat_kinetic) == float(op.dphi_hat_dpsi_hat) != 0.0
+    assert op.with_exb and op.with_er_xdot
+    fluxes = []
+    for name, text in (("er", by_er), ("drhat", by_drhat)):
+        path = tmp_path / f"{name}.namelist"
+        path.write_text(text)
+        fluxes.append(np.asarray(run_profile(path, emit=None).moments["particleFlux_vm_psiHat"]))
+    np.testing.assert_allclose(fluxes[1], fluxes[0], rtol=1e-10, atol=0.0)
+
+
+def test_adiabatic_species_defaults_match_v3() -> None:
+    """globalVariables.F90: adiabaticZ = -1, adiabaticNHat = 1 when the deck leaves them out."""
+    op = _operator(deck(speciesParameters="withAdiabatic = .true.", physicsParameters="includePhi1 = .true."))
+    assert op.with_adiabatic
+    assert (float(op.adiabatic_z), float(op.adiabatic_n_hat)) == (-1.0, 1.0)
+
+
+def test_rank1_indexed_species_assignments_reach_the_operator() -> None:
+    """``Zs(1) = 2`` is the same Fortran input as ``Zs = 2``."""
+    text = deck().replace("  Zs = 1\n  mHats = 1\n  nHats = 1\n  THats = 1\n",
+                          "  Zs(1) = 2\n  mHats(1) = 4\n  nHats(1) = 0.5\n  THats(1) = 3\n")  # fmt: skip
+    op = _operator(text)
+    got = [float(np.asarray(v).ravel()[0]) for v in (op.z_s, op.m_hat, op.n_hat, op.t_hat)]
+    assert got == [2.0, 4.0, 0.5, 3.0]
+    group = parse_raw_deck(text).group("speciesParameters")  # the dkx.namelist reader
+    assert [float(group[key]) for key in ("ZS", "MHATS", "NHATS", "THATS")] == got
+
+
+
+@pytest.mark.parametrize(
+    ("lines", "z_s"),
+    [("Zs(1) = 2\n  Zs = 1", [1.0]), ("Zs = 1\n  Zs(1) = 2", [2.0]),
+     ("Zs(1) = 2\n  Zs = 1, -1", [1.0, -1.0]), ("Zs = 1, -1\n  Zs(1) = 2", [2.0, -1.0]),
+     ("Zs(2) = -1\n  Zs = 1", [1.0, -1.0]), ("Zs = 2, -1\n  Zs = 1", [1.0, -1.0]),
+     ("Zs(3) = 5\n  Zs = 1, -1", [1.0, -1.0, 5.0])],
+)  # fmt: skip
+def test_species_assignments_apply_in_source_order(lines: str, z_s: list) -> None:
+    """gfortran namelist reads: ``Zs = a, b`` writes the first two elements and keeps the rest."""
+    text = deck().replace("  Zs = 1\n", f"  {lines}\n")
+    for read in (parse_raw_deck, parse_sfincs_input_text):
+        assert np.atleast_1d(read(text).group("speciesParameters")["ZS"]).tolist() == z_s
+    if len(z_s) == 1:
+        assert np.asarray(_operator(text).z_s).ravel().tolist() == z_s
+
+
+@pytest.mark.parametrize("lines", ["Zs = 1\n  Zs(0) = 2", "Zs(0) = 2", "Zs(-1) = 2", "Zs(0) = 2\n  Zs = 1, -1"])
+def test_species_index_below_one_raises(lines: str) -> None:
+    """A rank-1 index below 1 is refused, also when a later whole assignment covers it."""
+    text = deck().replace("  Zs = 1\n", f"  {lines}\n")
+    for read in (parse_raw_deck, parse_sfincs_input_text):
+        with pytest.raises(ValueError, match="ZS"):
+            read(text).group("speciesParameters")
+    with pytest.raises(ValueError, match="ZS"):
+        _operator(text)
+
+
+def test_whole_assignment_keeps_the_indexed_second_species() -> None:
+    """``Zs(2) = -1`` then ``Zs = 1`` is a two-species deck in gfortran, so it builds as one."""
+    second = "  Zs(2) = -1\n  mHats(2) = 0.000545509\n  nHats(2) = 1\n  THats(2) = 1\n"
+    op = _operator(deck().replace("  Zs = 1\n", second + "  Zs = 1\n"))
+    assert np.asarray(op.z_s).ravel().tolist() == [1.0, -1.0]
+    assert np.asarray(op.m_hat).ravel().tolist() == [1.0, 0.000545509]

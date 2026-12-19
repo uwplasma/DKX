@@ -469,8 +469,8 @@ def kinetic_operator_build_from_namelist(nml: Any) -> KineticOperatorBuild:
     # withAdiabatic only enters quasineutrality; for readExternalPhi1 (no QN) it is
     # physically inert but still echoed to output, so track the namelist flag.
     with_adiabatic = include_phi1_input and _get_bool(species_params, "withAdiabatic", False)
-    adiabatic_z = _get_float(species_params, "adiabaticZ", 1.0)
-    adiabatic_n_hat = _get_float(species_params, "adiabaticNHat", 0.0)
+    adiabatic_z = _get_float(species_params, "adiabaticZ", -1.0)
+    adiabatic_n_hat = _get_float(species_params, "adiabaticNHat", 1.0)
     adiabatic_t_hat = _get_float(species_params, "adiabaticTHat", 1.0)
 
     magnetic_drift_scheme = _get_int(phys, "magneticDriftScheme", 0)
@@ -600,12 +600,12 @@ def kinetic_operator_build_from_namelist(nml: Any) -> KineticOperatorBuild:
         )
         dphi_rhs = dphi_kinetic
     else:
-        # The ExB/Er kinetic terms follow the Er input (v3 examples convention).
+        # radialCoordinates.F90: one dPhiHatdpsiHat drives both the RHS and the E_r trajectory terms.
         if er != 0.0 and phi_grad_coord != 4:
             raise NotImplementedError(
                 "Er != 0 with a non-Er inputRadialCoordinateForGradients is not supported."
             )
-        dphi_kinetic = radial.d_dr_hat_to_d_dpsi_hat * (-er)
+        dphi_kinetic = dphi_rhs
 
     # These three defaults must match globalVariables.F90:144-146, because a
     # deck is free to omit the key and inherit it. includeXDotTerm and

@@ -1276,14 +1276,14 @@ def case_from_sfincs_namelist(
     collision_operator = config_int(nml, ("physicsParameters",), "collisionOperator", 0)
     n_xi = config_int(nml, ("resolutionParameters",), "Nxi", 16)
     er_hat = _electric_field_hat(nml)
+    ambipolar = bool(config_bool(nml, ("general",), "ambipolarSolve", False))
     _refuse_unconvertible_physics(
         nml,
         collision_operator=collision_operator,
         n_xi=n_xi,
-        field_is_zero=(er_hat == 0.0),
+        field_is_zero=(er_hat == 0.0 and not ambipolar),
     )
 
-    ambipolar = bool(config_bool(nml, ("general",), "ambipolarSolve", False))
     if ambipolar:
         er_min = config_float(nml, ("general",), "Er_min", -100.0)
         er_max = config_float(nml, ("general",), "Er_max", 100.0)
