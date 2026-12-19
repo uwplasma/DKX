@@ -128,14 +128,16 @@ def test_w7x_standard_follows_neo2_into_the_one_over_nu_regime(
 
 @pytest.mark.slow
 def test_w7x_standard_converged_d11_and_d31_match_neo2_in_the_one_over_nu_regime(tmp_path: Path) -> None:
-    """D11* within 8% and D31* within 15% of NEO-2 at nu* = 1.09e-3, at a grid that is converged.
+    """D11* within 8% and D31* within 15% of NEO-2 at nu* = 1.09e-3, on a converged grid.
 
-    Nxi = 128 is above the 80 that DKX's pitch-resolution warning asks for at this nu*. Ladder
-    (Perlmutter CPU, JAX 0.12.1), D11* / D31*: (21,45,80) 0.4445 / 0.08330, (29,65,80) 0.4432 /
-    0.08342, (29,65,128) 0.4477 / 0.08335, (29,65,192) 0.4477 / 0.08335, (37,85,128) 0.4471 /
-    0.08337. So the test grid is within 0.15% of the finest one, and DKX sits +5.4% (D11*) and +9.1%
-    (D31*) above the NEO-2 points 0.4246 and 0.0764. Those carry a 1-sigma digitization error of 3%
-    and 0.005 (6.5%); the tolerances are the measured deviation plus about one of those sigmas.
+    Nxi = 128 is above the 80 that DKX's pitch-resolution warning asks for at this nu*. D11* / D31*
+    by (Ntheta, Nzeta, Nxi): (21,45,80) 0.4445 / 0.08330, (29,65,128) 0.4477 / 0.08335, (29,65,192)
+    0.4477 / 0.08335, (37,85,128) 0.4471 / 0.08337. The test grid is within 0.15% of the finest, and
+    DKX sits +5.4% (D11*) and +9.1% (D31*) above the NEO-2 points 0.4246 and 0.0764. MONKES on the
+    same |B| spectrum (31 x 61 x 160) gives 0.4488 for D11*, within 0.3% of DKX, so the offset most
+    likely comes from the equilibrium file (iota 0.8719 against 0.8700), the normalization or the
+    digitization, not from the solver. The tolerances are close to the measured deviation plus one
+    sigma of the digitization error in the CSV (3% for D11*, 0.005 for D31*).
     """
     nu_star = 1.09e-3
     got = _database(tmp_path, (29, 65, 128), nu_star, 0.0)
