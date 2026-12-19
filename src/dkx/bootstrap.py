@@ -471,7 +471,8 @@ class KineticBootstrapMismatch:
     (:mod:`dkx.momentum_correction`, three Sonine flow moments per species, two
     more PAS right-hand sides per species and moment, one more solve);
     ``collision_operator=0`` (Fokker-Planck) conserves momentum exactly and
-    costs a Krylov solve.
+    costs a Krylov solve.  The momentum-corrected route runs at the fixed
+    ``er_kV_per_m`` and refuses ``ambipolar=True``.
 
     **Handedness.**  The Boozer route converts VMEC's handedness through
     ``psiAHat = |psi_a| signgs sign(G + iota I)``
@@ -529,6 +530,10 @@ class KineticBootstrapMismatch:
         if collision_model not in (None, "pas", "fokker_planck", "pas+momentum_correction"):
             raise ValueError(f"unknown collision_model {collision_model!r}")
         self.momentum_correction = collision_model == "pas+momentum_correction"
+        if self.momentum_correction and ambipolar:
+            raise ValueError(
+                "collision_model='pas+momentum_correction' runs at er_kV_per_m; it cannot use ambipolar=True"
+            )
         self.collision_operator = (int(collision_operator) if collision_model is None
                                    else int(collision_model != "fokker_planck"))  # fmt: skip
         self.er_kV_per_m = er_kV_per_m

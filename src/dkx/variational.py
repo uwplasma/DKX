@@ -216,8 +216,12 @@ def monoenergetic_d11_bounds(
     # Symmetric-positive collision diagonal (one PAS apply on a ones field)
     # and its pseudo-inverse; the L=0 nullspace column is annihilated, which
     # is exact for the constrained problem (its L=0 balance is enforced by
-    # the constraint rows, not by collisions).
+    # the constraint rows, not by collisions). A negative nu_n (G + iota I < 0)
+    # flips the sign of the whole equation; sign * (V + C) f = sign * S keeps C positive.
     coef = apply_pitch_angle_scattering_v3(op.pas, jnp.ones(op.f_shape, dtype=jnp.float64))
+    sign = jnp.where(jnp.sum(coef) < 0.0, -1.0, 1.0)
+    coef = sign * coef
+    drive = sign * s5
     pinv = jnp.where(coef > 0.0, 1.0 / jnp.where(coef > 0.0, coef, 1.0), 0.0)
 
     ell = jnp.arange(op.n_xi)
@@ -227,7 +231,7 @@ def monoenergetic_d11_bounds(
 
     def apply_v(v5: jnp.ndarray) -> jnp.ndarray:
         """Antisymmetric part carrier: full kinetic f-block apply minus collisions."""
-        return op.apply_f(v5) - coef * v5
+        return sign * op.apply_f(v5) - coef * v5
 
     def wdot(a5: jnp.ndarray, b5: jnp.ndarray) -> jnp.ndarray:
         return jnp.sum(weight * a5 * b5)
@@ -237,10 +241,10 @@ def monoenergetic_d11_bounds(
 
     # Lower functional (Hirshman et al. 1986): maximized by the exact even part.
     vg_odd = v_g * (1.0 - even5)
-    phi_minus = 2.0 * wdot(s5, g5) - wdot(g5, coef * g5) - wdot(vg_odd, pinv * vg_odd)
+    phi_minus = 2.0 * wdot(drive, g5) - wdot(g5, coef * g5) - wdot(vg_odd, pinv * vg_odd)
 
     # Upper functional: minimized by the exact odd part.
-    r_even = (v_h - s5) * even5
+    r_even = (v_h - drive) * even5
     phi_plus = wdot(h5, coef * h5) + wdot(r_even, pinv * r_even)
 
     c = _d11_prefactor(
@@ -270,8 +274,8 @@ def monoenergetic_d11_bounds(
     )[0, 0]  # fmt: skip
 
     d11 = c * wdot(s5, f5) + offset
-    cand_a = c * phi_minus + offset
-    cand_b = c * phi_plus + offset
+    cand_a = c * sign * phi_minus + offset
+    cand_b = c * sign * phi_plus + offset
     lower = jnp.minimum(cand_a, cand_b)
     upper = jnp.maximum(cand_a, cand_b)
     gap = jnp.abs(upper - lower) / jnp.maximum(jnp.abs(d11), jnp.finfo(jnp.float64).tiny)

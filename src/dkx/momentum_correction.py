@@ -78,6 +78,7 @@ _configure_runtime()
 import jax  # noqa: E402
 import jax.numpy as jnp  # noqa: E402
 
+from .collisions import apply_pitch_angle_scattering_v3  # noqa: E402
 from .solve_common import _admit, _is_traced  # noqa: E402
 
 __all__ = ["MomentumCorrectionResult", "friction_drives", "momentum_corrected_solve"]
@@ -148,10 +149,11 @@ def _projection(op: Any, n_sonine: int) -> jnp.ndarray:
     Weighting by the PAS deflection frequency makes the residual ``f - P f``
     carry no PAS momentum, so the model operator conserves total parallel
     momentum exactly and fluxes are intrinsically ambipolar in a symmetric field.
-    ``nu_D`` is read off the PAS operator's ``l = 1`` diagonal on a uniform state.
+    ``nu_D`` is read off the PAS operator's ``l = 1`` diagonal on a uniform state,
+    without the streaming and E_r terms of the full operator.
     """
     ones = jnp.zeros(op.f_shape).at[:, :, 1].set(1.0)
-    nu_d = op.apply_f(ones)[:, :, 1, 0, 0]  # (S, X); -C_PAS = nu_D on l = 1
+    nu_d = apply_pitch_angle_scattering_v3(op.pas, ones)[:, :, 1, 0, 0]  # (S, X); -C_PAS = nu_D on l = 1
     k2 = op.x * op.x
     return _laguerre(k2, n_sonine)[None] * (nu_d * op.x_weights * k2 * op.x)[:, None, :]
 

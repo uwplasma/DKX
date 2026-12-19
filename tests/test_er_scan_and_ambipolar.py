@@ -274,6 +274,28 @@ def test_ambipolar_scan_parser_handles_non_er_scan_variables(tmp_path: Path) -> 
     assert payload["numQuantities"] == len(res.outputs_labels)
 
 
+def test_ambipolar_root_types_follow_er_for_a_reversed_scan_variable(tmp_path: Path) -> None:
+    """Er = -2 dPhiHatdrHat: the ion root is the most negative Er, the electron root the most positive."""
+
+    def scan(name: str, values: np.ndarray, current) -> object:
+        scan_dir = tmp_path / name
+        scan_dir.mkdir()
+        scan_dir.joinpath("input.namelist").write_text("!ss dPhiHatdrHatMin = -2\n!ss dPhiHatdrHatMax = 2\n")
+        for v in values:
+            _write_named_scan_point(scan_dir, var_name="dPhiHatdrHat", var_value=float(v), er=-2.0 * float(v),
+                                    radial_current=float(current(v)))  # fmt: skip
+        return solve_ambipolar_from_scan_dir(scan_dir=scan_dir, write_pickle=False, write_json=False)
+
+    res = scan("three", np.linspace(-2.0, 1.5, 15), lambda v: (v - 1.0) * (v + 0.25) * (v + 1.5))
+    np.testing.assert_allclose(res.roots_er, [-2.0, 0.5, 3.0], atol=1e-6)
+    np.testing.assert_allclose(res.roots_var, [1.0, -0.25, -1.5], atol=1e-6)
+    assert res.root_types == ["ion", "unstable", "electron"]
+
+    res = scan("ends_at_zero", np.linspace(-2.0, 0.0, 5), lambda v: v + 1.0)
+    np.testing.assert_allclose(res.roots_er, [2.0], atol=1e-6)
+    assert res.root_types == ["electron"]
+
+
 def test_ambipolar_scan_parser_reports_no_root_without_fake_extrapolation(tmp_path: Path) -> None:
     """Same-sign radial-current scans produce an empty, explicit root set."""
     scan_dir = tmp_path / "no_root_scan"
