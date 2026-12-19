@@ -10,6 +10,7 @@ completely unaffected.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -445,3 +446,21 @@ def test_whole_assignment_keeps_the_indexed_second_species() -> None:
     op = _operator(deck().replace("  Zs = 1\n", second + "  Zs = 1\n"))
     assert np.asarray(op.z_s).ravel().tolist() == [1.0, -1.0]
     assert np.asarray(op.m_hat).ravel().tolist() == [1.0, 0.000545509]
+
+
+@pytest.mark.parametrize(
+    "lines",
+    ["Zs = 2*1", "Zs = 2*", "Zs = 1, , -1", "Zs = , -1", "Zs(1:2) = 1, -1", "Zs = 1, -1,\n  , 3",
+     "Ntheta = 5, 7", "Ntheta = 5 7", "Zs = " + ", ".join(["1"] * 101), "Zs(101) = 1",
+     "Zs(101) = ,", "Zs(0) = ,", "Zs(1:2) = ,,", "Zs = 1,,"],
+)  # fmt: skip
+def test_value_forms_dkx_does_not_read_raise_with_key_and_line(lines: str) -> None:
+    """Repeat counts, nulls, array sections and surplus values never parse to a wrong deck."""
+    text = deck().replace("  Ntheta = 5\n", "").replace("  Zs = 1\n", f"  {lines}\n")
+    line = 1 + text.splitlines().index(f"  {lines.splitlines()[0]}")
+    key = lines.split("=")[0].strip()
+    for read in (parse_raw_deck, parse_sfincs_input_text):
+        with pytest.raises(ValueError, match=rf"^Line {line}: '{re.escape(key)} = "):
+            read(text)
+    with pytest.raises(ValueError, match=rf"^Line {line}: "):
+        _operator(text)

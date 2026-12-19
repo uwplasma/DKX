@@ -108,12 +108,14 @@ def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None)
     current_name: str | None = None
     current_lines: List[str] = []
 
-    for raw in lines:
+    first_line: Dict[str, int] = {}
+    for lineno, raw in enumerate(lines, 1):
         m = _GROUP_START_RE.match(raw)
         if m:
             if current_name is not None:
                 raise ValueError(f"Nested namelist group found while in &{current_name}")
             current_name = m.group("name").lower()
+            first_line[current_name] = lineno + 1
             current_lines = []
             continue
         if current_name is None:
@@ -141,10 +143,10 @@ def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None)
         matches = list(_ASSIGN_RE.finditer(cleaned))
         for i, m in enumerate(matches):
             val_end = matches[i + 1].start() if i + 1 < len(matches) else len(cleaned)
-            chunk = re.sub(r",\s*$", "", cleaned[m.end() : val_end].strip())
-            toks = _tokenize_value_chunk(chunk)
-            if toks:
-                _apply_assignment(scalars, indexed, m.group("key"), [_parse_scalar(t) for t in toks])
+            chunk = cleaned[m.end() : val_end].strip()
+            toks = _tokenize_value_chunk(re.sub(r",\s*$", "", chunk))
+            line = first_line[gname] + cleaned.count("\n", 0, m.start())
+            _apply_assignment(scalars, indexed, m.group("key"), [_parse_scalar(t) for t in toks], chunk, line)
 
         parsed_groups[gname] = scalars
         parsed_indexed[gname] = indexed

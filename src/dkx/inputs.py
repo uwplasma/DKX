@@ -133,12 +133,14 @@ def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None)
     groups: Dict[str, List[str]] = {}
     current_name: str | None = None
     current_lines: List[str] = []
-    for raw in lines:
+    first_line: Dict[str, int] = {}
+    for lineno, raw in enumerate(lines, 1):
         m = _GROUP_START_RE.match(raw)
         if m:
             if current_name is not None:
                 raise ValueError(f"Nested namelist group found while in &{current_name}")
             current_name = m.group("name").lower()
+            first_line[current_name] = lineno + 1
             current_lines = []
             continue
         if current_name is None:
@@ -161,12 +163,10 @@ def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None)
         matches = list(_ASSIGN_RE.finditer(cleaned))
         for i, m in enumerate(matches):
             val_end = matches[i + 1].start() if i + 1 < len(matches) else len(cleaned)
-            chunk = re.sub(r",\s*$", "", cleaned[m.end() : val_end].strip())
-            toks = _tokenize_value_chunk(chunk)
-            if not toks:
-                continue
-            parsed = [_parse_scalar(t) for t in toks]
-            _apply_assignment(scalars, indexed, m.group("key"), parsed)
+            chunk = cleaned[m.end() : val_end].strip()
+            toks = _tokenize_value_chunk(re.sub(r",\s*$", "", chunk))
+            line = first_line[gname] + cleaned.count("\n", 0, m.start())
+            _apply_assignment(scalars, indexed, m.group("key"), [_parse_scalar(t) for t in toks], chunk, line)
         parsed_groups[gname] = scalars
         parsed_indexed[gname] = indexed
     return RawNamelist(groups=parsed_groups, indexed=parsed_indexed, source_path=source, source_text=text)
@@ -488,6 +488,7 @@ def _build_flat_fields() -> Dict[str, Tuple[str, str, Any]]:
 
 
 _FLAT_FIELDS: Dict[str, Tuple[str, str, Any]] = _build_flat_fields()
+_MAX_SPECIES = 100  # maxNumSpecies, globalVariables.F90
 
 
 @dataclass(frozen=True)
@@ -621,20 +622,41 @@ class SfincsInput:
 
 
 def _apply_assignment(
-    scalars: Dict[str, Value], indexed: Dict[str, Dict[Tuple[int, ...], Scalar]], key: str, values: List[Scalar]
+    scalars: Dict[str, Value],
+    indexed: Dict[str, Dict[Tuple[int, ...], Scalar]],
+    key: str,
+    values: List[Scalar],
+    chunk: str,
+    line: int,
 ) -> None:
     """Apply one namelist assignment in source order, as a Fortran namelist read does.
 
     ``X = a, b`` writes only the first two elements and keeps the rest of the
     prior value, including earlier ``X(i) = ...`` entries beyond that prefix.
     A rank-1 index below 1 raises here, before a later assignment can mask it.
+    Repeat counts (``2*1``), null values (``1, , 3``) and array sections
+    (``Zs(1:2)``) raise: no shipped or SFINCS example deck uses them. More
+    values than a known field holds (one for a scalar, ``maxNumSpecies`` for a
+    species array) raise too, as gfortran does.
     """
+    bare = re.sub(r"'[^']*'|\"[^\"]*\"", "''", chunk)
+    if ":" in key or "*" in bare or re.search(r"^\s*,|,\s*,", bare):
+        raise ValueError(
+            f"Line {line}: '{key} = {chunk}' uses a repeat count, null value or array section, "
+            "which dkx does not read. Write every value out."
+        )
     base, idx = _parse_key(key)
+    entry = _FLAT_FIELDS.get(base)
+    size = None if entry is None else (_MAX_SPECIES if isinstance(entry[2], tuple) else 1)
+    if size is not None and (len(values) > size or (idx is not None and len(idx) == 1 and idx[0] > size)):
+        raise ValueError(f"Line {line}: '{key} = {chunk}' sets more than the {size} value(s) {base} holds.")
+    if idx is not None and len(idx) == 1 and idx[0] < 1:
+        raise ValueError(f"{base}: Fortran array indices start at 1, got {key}")
+    if not values:
+        return
     if idx is not None:
         if len(values) != 1:
             raise ValueError(f"Indexed assignment {key} has multiple values")
-        if len(idx) == 1 and idx[0] < 1:
-            raise ValueError(f"{base}: Fortran array indices start at 1, got {key}")
         indexed.setdefault(base, {})[idx] = values[0]
         return
     entries = indexed.pop(base, {})
