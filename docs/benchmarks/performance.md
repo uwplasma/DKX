@@ -315,7 +315,7 @@ residuals and 0.3–0.5 GB extra storage.
 
 Float32 factors cost nothing on these decks, but are not free in general. On
 analytic decks at $9 \times 9$ angles, $N_\xi = 16$, $N_x = 5$, where the coarse
-operator is nearly exact, float32 factors raise the iteration count from 3 to
+operator is nearly exact, float32 Schur factors raise the iteration count from 3 to
 228 (pitch-angle scattering) and from 12 to 474 (full Fokker–Planck); both still
 reach 1e-10. Iteration counts are only comparable on the same machine and
 commit.
@@ -384,7 +384,7 @@ The coarse operator is cheap to simplify (self-species $x$-diagonal
 collisions, no $L \pm 2$ terms, no magnetic drifts; recycled Krylov corrects
 those in a few extra iterations). It is not cheap to shorten. Memory has to come
 from how the chain is stored, not from how much of it is kept. Storing the Schur
-factors in float32 is one such saving that survives: across four decks it costs
+factors in float32 is one such saving, measured and not offered: across four decks it costs
 between zero and 26% more iterations, and every case still reaches 1e-10.
 
 | Deck | float64 | float32 |

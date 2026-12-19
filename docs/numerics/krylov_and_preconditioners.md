@@ -299,7 +299,7 @@ and `9e-14` transposed.
 
 The Schur LU is always float64.
 
-### Float32 factors (measured, not offered)
+### Float32 Schur factors (measured, not offered)
 
 Taking the Schur factors to float32 changes the preconditioner, never the
 answer, and its cost depends on how exact the preconditioner already was. Where

@@ -123,7 +123,7 @@ across chunks: measure a gradient's peak memory separately.
 selects distinct devices. On a shared machine, `DKX_DEVICES=N` (or
 `dkx --devices N`) limits `"auto"` to the first `N` local devices, and `1`
 keeps every batch on one; `CUDA_VISIBLE_DEVICES` chooses which cards JAX sees
-at all. JAX `shard_map` runs the memory-budgeted map on each
+at all. `solvax.chunk_map(mesh=)` runs the memory-budgeted map on each
 device's share of the batch, including inside `jax.jit` and `jax.grad`. With
 fewer than two devices, or fewer cases than devices, the single-device path
 runs. The batch is padded by repeating its last case to equal shares and
@@ -157,7 +157,7 @@ wait
 
 | Setting | Default | Use |
 | --- | --- | --- |
-| `devices="auto"` (in `batched_er_scan`, `batched_surface_scan`, `batched_solve`) | `None` (single device) | Shards batched scans across all visible GPUs/devices via `jax.shard_map` (pass a device sequence to restrict) |
+| `devices="auto"` (in `batched_er_scan`, `batched_surface_scan`, `batched_solve`) | `None` (single device) | Splits batched scans across all visible GPUs/devices through `solvax.chunk_map(mesh=)`, a one-axis device mesh in which each device maps its own part in chunks (pass a device sequence to restrict) |
 | `memory_budget_gb=`, `max_batch=` | auto from device memory | Bounds per-chunk working set and caps chunk size in batched scans |
 | `DKX_CORES` / `--cores` | XLA `min(8, cores)`, BLAS `min(4, cores)` | Pins XLA threads (`NPROC`) and sets single-thread BLAS to avoid oversubscription; `0` lets XLA size the pool |
 | `DKX_CPU_DEVICES` | unset | Exposes logical host CPU devices before JAX import (for sharding tests; use `DKX_CORES` for CPU speed) |

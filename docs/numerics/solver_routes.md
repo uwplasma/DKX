@@ -457,12 +457,23 @@ solves $A^\mathsf{T}u = b$ from the stored factors ({doc}`factor_reuse`).
 
 ## Precision
 
-Every route runs in float64. `dkx.runtime.configure()` enables JAX x64 before
+Every route solves in float64. `dkx.runtime.configure()` enables JAX x64 before
 the first array exists, and `dkx.require_float64()` refuses to solve if a caller
-disabled it. Float32 Schur factors in the Krylov
-preconditioner change iteration counts and never the answer, but were not
-faster and are not offered; see {doc}`krylov_and_preconditioners` and
-{doc}`../design_decisions`.
+disabled it. Some preconditioner factors are stored in float32, which changes
+iteration counts and not the converged solution:
+
+- The coarse preconditioner keeps its eliminated rows in float32 when its float64
+  bands do not fit the memory budget but float32 ones do. This fallback is
+  skipped when `retain_speed_triangle` is on. With `include_phi1` the kept rows
+  of the banded route and the bordered `A^-1 B` matrix are float32. The elimination itself
+  runs in float64.
+- These coarse float32 factors are applied in float32 on every backend. Products use
+  `Precision.HIGHEST`, so Ampere-class GPUs do not round float32 operands
+  to TF32.
+- The tail factors of `preconditioner="coupled"` are float32 on every backend (above).
+
+A float32 option for the dense Schur LU was measured and is not offered: it was
+not faster. See {doc}`krylov_and_preconditioners` and {doc}`../design_decisions`.
 
 ## Device placement
 
