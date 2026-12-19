@@ -1101,7 +1101,9 @@ def _from_vmec(
     )
     # Stellarator-asymmetric (lasym=T) modes carry a separate min_Bmn_to_load
     # filter driven by the |B| sine table (v3 geometry.F90 antisymmetric block).
-    lasym = bool(w.lasym) and w.bmns is not None
+    lasym = bool(w.lasym)
+    if lasym and w.bmns is None:
+        raise ValueError("lasym=True wout has no bmns table; the asymmetric geometry cannot be built.")
     idx_asym = None
     if lasym:
         idx_asym, _ = _vmec_included_modes(

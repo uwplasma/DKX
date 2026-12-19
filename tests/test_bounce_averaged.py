@@ -340,3 +340,19 @@ def test_a_well_cut_by_the_field_line_ends_is_dropped() -> None:
     gamma_c = _gamma_c_line(b_hat, g_hat, i_hat, iota, n_periods, b0, jnp.asarray(0.5 * math.pi),
                             12, 8, 80, 48, 64, 32, 320)[0]  # fmt: skip
     np.testing.assert_allclose(float(gamma_c), 5.5068002813148004e-11, rtol=0.02)
+
+
+def test_grad_psi_avg_from_metric_is_flux_surface_average():
+    """Nemov (1999) eq. (29) normalises with the flux-surface average of |grad psi|."""
+    geo = FluxSurfaceGeometry.from_boozer(
+        Path(__file__).parent / "ref" / "nonStelSym_tiny_geometryScheme12.bc",
+        theta=jnp.linspace(0.0, 2.0 * math.pi, 33, endpoint=False),
+        zeta=jnp.linspace(0.0, 2.0 * math.pi / 5, 33, endpoint=False),
+        r_n_wish=0.5, geometry_scheme=12, compute_gpsipsi=True,
+    )  # fmt: skip
+    grad_psi = np.sqrt(np.asarray(geo.gpsipsi))
+    weight = 1.0 / np.asarray(geo.d_hat)
+    fsa = float(np.sum(grad_psi * weight) / np.sum(weight))
+    assert abs(fsa / grad_psi.mean() - 1.0) > 5e-3  # the plain grid mean differs by ~1%
+    result = bounce_averaged_transport(geo, n_pitch=16)
+    np.testing.assert_allclose(float(result.grad_psi_avg), fsa, rtol=1e-12)
