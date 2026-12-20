@@ -86,7 +86,9 @@ that needs its adjoint passes the stored factors back with
 
 The monoenergetic database differentiates with respect to its scan inputs
 $\nu'$ and $E^*$ and to $\iota$, $\hat G$, $\hat I$ passed as JAX values, and it
-runs under `jax.jit` (`tests/test_monoenergetic_gradients.py`).
+runs under `jax.jit` (`tests/test_monoenergetic_gradients.py`). With
+`differentiable=True` the scan points are one batched solve (`dkx.batch`), so
+the traced program does not grow with the number of points.
 
 Not differentiable: the file readers (`input.namelist`, `.bc` Boozer files,
 `wout_*.nc`), which are provenance and parity tools, and the host
