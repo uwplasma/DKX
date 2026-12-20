@@ -12,12 +12,15 @@ The fixture is a VMEX solve of ``examples/data/input.minimal_seed_nfp2`` (with
 the rotating-ellipse seed perturbation 0.05) at ``ns = 13`` and the
 ``booz_xform_jax`` spectrum of its half-mesh row 6, with the analytic Redl
 ``<j.B>`` for the same profiles recorded beside it, so this runs without
-either optional package.
+either optional package.  The end-to-end check, the traced row of
+``KineticBootstrapMismatch`` against the file route on a fresh VMEX solve at
+``E_r != 0``, needs both and is marked slow.
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +37,7 @@ from dkx.workflows.geometry_adapters import (
 
 REF = Path(__file__).resolve().parent / "ref"
 FIXTURE = json.loads((REF / "boozer_route_sign_vmex_seed_nfp2.json").read_text())
+SEED = Path(__file__).resolve().parents[1] / "examples" / "data" / "input.minimal_seed_nfp2"
 S = float(FIXTURE["s"])
 N0, T0 = 1.0e19, 2.0e3  # m^-3, eV: n = N0 (1 - s^5), Te = Ti = T0 (1 - s)
 N_HAT, T_HAT = N0 / 1e20 * (1 - S**5), T0 / 1e3 * (1 - S)
@@ -104,3 +108,41 @@ def test_boozer_route_matches_the_vmec_route_and_redl_in_sign(vmec_route: float)
 def test_skipping_the_conversion_flips_the_current(vmec_route: float) -> None:
     naive = _boozer_route(abs(FIXTURE["phi_edge"]) / (2 * np.pi))
     assert naive < 0.0 < vmec_route
+
+
+@pytest.mark.slow
+def test_traced_row_matches_the_vmec_file_route_at_finite_er() -> None:
+    """Both routes on one grid (9 x 9 x 16 x 4) at ``E_r = -5`` kV/m on an ``nfp = 2`` solve.
+
+    Measured: traced / file = 0.978 (+5.40 against +5.52 MA T/m^2) at ``s = 0.458``.  A
+    traced toroidal grid built for 10 field periods gives -0.89 MA T/m^2, the opposite sign.
+    The grid is not converged (11 x 11 x 16 x 4 gives 8.9 against 6.5), so this checks that
+    the two routes discretize one surface alike, not the converged current.
+    """
+    vj = pytest.importorskip("vmex")
+    pytest.importorskip("booz_xform_jax.jax_api", reason="needs booz_xform_jax >= 0.4")
+    import jax
+    from vmex import optimize as opt
+    from vmex.core.bootstrap import KineticProfiles
+
+    from dkx.bootstrap import KineticBootstrapCurrent, KineticBootstrapMismatch
+
+    inp = vj.VmecInput.from_file(SEED)
+    rbc, zbs = inp.rbc.copy(), inp.zbs.copy()
+    rbc[inp.ntor - 1, 1], zbs[inp.ntor - 1, 1] = -0.12, 0.12
+    inp = replace(inp, rbc=rbc, zbs=zbs, delt=0.5).change_resolution(mpol=4, ntor=4, ntheta=14, nzeta=12)
+    eq = opt.solve_equilibrium(replace(inp, ns_array=np.array([13]), ftol_array=np.array([1e-14]),
+                                       niter_array=np.array([20000])))  # fmt: skip
+    assert int(eq.runtime.resolution.nfp) == 2
+    profiles = KineticProfiles(N0 * np.array([1, 0, 0, 0, 0, -1.0]), T0 * np.array([1, -1.0]),
+                               T0 * np.array([1, -1.0]))  # fmt: skip
+    row = KineticBootstrapMismatch(profiles, [0.5], mismatch=False, er_kV_per_m=-5.0,
+                                   minor_radius=float(eq.wout.Aminor_p),
+                                   resolution=dict(Ntheta=9, Nzeta=9, Nxi=16, NL=4, Nx=4))  # fmt: skip
+    s, _, traced = jax.jit(lambda st: row.current_profiles(st, eq.runtime))(eq.state)
+    file_route = KineticBootstrapCurrent(profiles, surfaces=(float(s[0]),), er_kV_per_m=-5.0,
+                                         collision_operator=1,
+                                         resolution={"n_theta": 9, "n_zeta": 9, "n_xi": 16, "n_x": 4})
+    vmec = float(file_route.current_profile(eq)[1][0])
+    assert vmec > 0.0 and float(traced[0]) > 0.0, (float(traced[0]), vmec)
+    assert abs(float(traced[0]) / vmec - 1.0) < 0.1
