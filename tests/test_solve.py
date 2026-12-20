@@ -1634,8 +1634,8 @@ def test_flagship_shaped_fp_cs1_adjoint_is_admitted_by_its_error() -> None:
     """A near-singular adjoint at its rounding floor is admitted when it is right.
 
     Condition number 6e10: the transposed residual stays near 1e-8 ||g|| at any
-    tolerance, yet the adjoint is exact to rounding. The forward-error estimate
-    admits it; the residual rule returned NaN.
+    tolerance, above ``1e-10 ||g||``, yet the adjoint is exact to rounding, and
+    the forward-error estimate admits it.
     """
     op0 = KineticOperator.from_namelist(
         parse_sfincs_input_text(FP_CS1_ER_UNIFORM_TEXT)
@@ -1683,7 +1683,7 @@ def test_electron_flux_gradient_is_right_at_the_default_tolerance(moment) -> Non
     refinement sweeps, and the operator's own forward-mode derivative at the
     dense state. Measured against exactly-rounded refinement on this deck the
     LAPACK adjoint is good to 1e-11, so ``1e-8`` leaves margin while sitting
-    four decades below the old error.
+    four decades below that error.
     """
     op0 = KineticOperator.from_namelist(parse_sfincs_input_text(FP_CS1_ER_UNIFORM_TEXT))
     w = _flux_cotangent(op0, moment, 1)
@@ -1712,10 +1712,9 @@ def test_electron_flux_gradient_is_right_at_the_default_tolerance(moment) -> Non
 
 @pytest.mark.parametrize("method", ["gmres", "block_tridiagonal"])
 def test_rounding_floor_adjoint_gradient_matches_finite_differences(method) -> None:
-    """Two-species Fokker-Planck with E_r, condition 2.5e9: the residual rule rejected
-    this exact adjoint (residual 2e-8 at a limit of 2.7e-9); both routes now
-    return the gradient, equal to central differences at two steps and to each
-    other.
+    """Two-species Fokker-Planck with E_r, condition 2.5e9: an exact adjoint whose
+    residual (2e-8) sits above ``tol ||g||`` (2.7e-9). Both routes return the
+    gradient, equal to central differences at two steps and to each other.
     """
     op0 = _load_op("convert_fp_lhd_withEr_tiny")
     w = jnp.asarray(np.random.default_rng(1).standard_normal(op0.total_size))
@@ -1733,15 +1732,82 @@ def test_rounding_floor_adjoint_gradient_matches_finite_differences(method) -> N
     np.testing.assert_allclose(g, gmres, rtol=1e-8)
 
 
-@pytest.mark.parametrize("method", ["gmres", "block_tridiagonal"])
-def test_numerically_singular_deck_stays_nan(method) -> None:
-    """Condition 1e19: no gradient exists, and refinement must not invent one."""
-    op0 = _load_op("output_scheme4_1species_tiny")
-    w = jnp.asarray(np.random.default_rng(1).standard_normal(op0.total_size))
+@pytest.mark.parametrize("deck,tol,method", [
+    ("output_scheme4_1species_tiny", 1e-10, "gmres"),
+    ("output_scheme4_1species_tiny", 1e-10, "block_tridiagonal"),
+    *((deck, 1e-6, method) for deck in ("output_scheme5_1species_tiny", "output_scheme11_1species_tiny")
+      for method in ("gmres", "auto", "block_tridiagonal")),
+])
+def test_numerically_singular_deck_stays_nan(deck, tol, method) -> None:
+    """Condition 1e19: no gradient exists, and refinement must not invent one.
+
+    At tol 1e-6 the scheme-5 and scheme-11 adjoints carry a null component so
+    large (``||A|| ||y|| / ||g||`` near 1e20 and 1e33) that every correction is
+    relatively small; the conditioning cap rejects them on every route.
+    """
+    op0 = _load_op(deck)
+    w = jnp.asarray(np.random.default_rng(11).standard_normal(op0.total_size))
     def loss(s):
         op = replace(op0, t_hat=op0.t_hat * s)
-        return jnp.dot(w, solve(op, op.rhs(), method=method, differentiable=True, emit=None).x)
-    assert np.isnan(jax.grad(loss)(jnp.asarray(1.0)))
+        return jnp.dot(w, solve(op, op.rhs(), method=method, tol=tol, differentiable=True, emit=None).x)
+    for s in (1.0, float(np.nextafter(1.0, 2.0))):
+        assert np.isnan(jax.grad(loss)(jnp.asarray(s)))
+
+
+@pytest.mark.parametrize("deck", ["output_scheme5_1species_tiny", "output_scheme11_1species_tiny"])
+def test_batched_gradient_of_a_singular_deck_is_nan(deck) -> None:
+    """The batch route differentiates through the same admitted solve and does not certify it."""
+    from dkx.batch import batched_solve
+
+    op0 = _load_op(deck)
+    def flux(s):
+        r = batched_solve(op0, {"t_hat": (op0.t_hat * s)[None]}, solve_method="gmres", tol=1e-6,
+                          differentiable=True, devices=None)
+        return jnp.ravel(r.moments["particleFlux_vm_psiHat"])[-1], r.algebraic_converged
+    gradient, certified = jax.grad(flux, has_aux=True)(jnp.asarray(1.0))
+    assert np.isnan(gradient) and not np.any(certified)
+
+
+def _synthetic_admission(a, exact, start, correction, rtol=None):
+    """``_refined_admission`` at tol 1e-10 on a small dense system: (admitted, normwise error)."""
+    from dkx.solve_common import _refined_admission
+
+    a, exact = jnp.asarray(a), jnp.asarray(exact)
+    def correct(r):
+        dx = correction(r)
+        if rtol is None:
+            return dx, jnp.ones(r.shape[1], bool)
+        return dx, jnp.linalg.norm(a @ dx - r, axis=0) <= rtol * jnp.linalg.norm(r, axis=0)
+    x, ok, _, _ = _refined_admission(jnp.asarray(start)[:, None], lambda v: a @ v, (a @ exact)[:, None],
+                                     (1e-10, 0.0, 1.0), correct)
+    return bool(ok[0]), float(jnp.linalg.norm(x[:, 0] - exact) / jnp.linalg.norm(exact))
+
+
+def _blind_to_second(r):
+    return jnp.stack([r[0], jnp.zeros_like(r[1])])
+
+
+def _blind_to_first(r):
+    return jnp.stack([jnp.zeros_like(r[0]), r[0]])
+
+
+@pytest.mark.parametrize("case,a,exact,start,correction", [
+    # Near-null mode a correction cannot see; it meets a 1e-2 inner tolerance on the first defect.
+    ("near-null", jnp.diag(jnp.array([1.0, 5e-13])), [2.0, 2.0], [2.0 - 1.5e-10, 0.0], _blind_to_second),
+    # Non-normal: the correction cuts the residual by 1e6 and leaves the error 7e-5.
+    ("non-normal", jnp.array([[1e-6, 1.0], [0.0, 1e-6]]), [1.0, 1.0], [1.0 - 1e-4, 1.0 - 1e-16], _blind_to_first),
+])
+def test_refined_admission_rejects_a_correction_blind_to_the_error(case, a, exact, start, correction) -> None:
+    """One sweep would admit a 71% (near-null) or 7e-5 (non-normal) error; the second sweep
+    acts on the defect the first left, which the blind correction cannot reduce."""
+    admitted, error = _synthetic_admission(a, exact, start, correction, rtol=1e-2)
+    assert error > 1e-6 and not admitted
+
+
+def test_refined_admission_is_normwise() -> None:
+    """A component of relative size 1e-10 may stay off by a large fraction: the bound is on ||x||."""
+    admitted, error = _synthetic_admission(jnp.eye(2), [1.0, 1e-10], [1.0, 0.0], lambda r: 0.51 * r)
+    assert admitted and error <= 1e-10
 
 
 @pytest.mark.parametrize("method", ["gmres", "block_tridiagonal"])

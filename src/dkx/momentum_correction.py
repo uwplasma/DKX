@@ -225,8 +225,8 @@ def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int, tol: float
     """``K_PAS^-1 cols`` with ``refine`` refinement steps; ``((n, m), factors)``.
 
     ``factors`` from an earlier call are reused: every later solve is a substitution.
-    The result is held to ``tol`` per column (the rule of ``solve``'s own flag): a
-    miss raises, or returns NaN under tracing.
+    A column passes when ``solve`` admitted it (a differentiable solve) or its
+    residual meets ``tol``: a miss raises, or returns NaN under tracing.
     """
     from .solve import solve  # noqa: PLC0415
 
@@ -242,6 +242,8 @@ def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int, tol: float
         return x, factors  # held to tol by solve() on its retained rows
     residual = cols - jax.vmap(op.apply, in_axes=1, out_axes=1)(x)
     ok, (res, b_norm, _) = _admit(x, residual, cols, (tol, 0.0, 1.0))
+    # A differentiable solve is already admitted by its forward-error estimate (NaN otherwise).
+    ok = ok | (kw["differentiable"] & jnp.all(jnp.isfinite(x), axis=0))
     if not _is_traced(ok) and not bool(jnp.all(ok)):
         raise RuntimeError(
             f"momentum-corrected PAS solve missed tol={tol:g}: relative residuals "
@@ -273,8 +275,9 @@ def momentum_corrected_solve(
         n_sonine: Sonine terms; 2 is the 13-moment method of Sugama & Nishimura,
             3 the ``j_x = 2`` moment technique of Maassberg et al.
         tol, differentiable: passed to :func:`dkx.solve.solve`. Each refined PAS
-            solve must meet ``tol``, or ``loose**(refine + 1)`` when the eager
-            solves are loosened; a miss raises (NaN under tracing).
+            solve is admitted by ``solve`` (differentiable) or must meet ``tol``,
+            or ``loose**(refine + 1)`` when the eager solves are loosened; a miss
+            raises (NaN under tracing).
         refine: iterative-refinement steps on the PAS solves, default 1 for a
             non-differentiable call (whose solves stop at 1e-3) and 0 otherwise
             (the electron Sonine drives are steep in speed; the elimination meets

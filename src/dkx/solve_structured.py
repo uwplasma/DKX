@@ -517,7 +517,7 @@ def _solve_generated_full(
                 check=check_adjoint, diagnostics=diagnostics,
                 correct=lambda r: _single_correction(cached, r, single),
             )
-            # NaN where the column failed, exactly zero where it passed.
+            # Adds the admitted refinement to the column, or NaN where it failed.
             x = x + (checked - col(physical_x)) if single else x.at[:, j].add(checked - col(physical_x))
         return x
     # One matrix-RHS solve preserves shared factorization across columns.

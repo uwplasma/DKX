@@ -61,9 +61,9 @@ correction when the retained rows miss ``tol``. Sparse direct refuses AD.
 
 Full-state implicit routes refine each forward/transpose solve with defect
 corrections against their original physical actions and admit it by the size
-of the last correction. Unless ``check_adjoint=False``, a solve whose error
-estimate stays above ``max(tol, 32 eps)`` returns NaN, traced, so the solve
-stays jit-compilable; ``record_adjoint=True`` also records bounded
+of the last correction and a conditioning cap. Unless ``check_adjoint=False``,
+a solve whose error estimate stays above ``max(tol, 32 eps)`` returns NaN,
+traced, so the solve stays jit-compilable; ``record_adjoint=True`` also records bounded
 :class:`AdjointDiagnostics` through a host callback. Padded coordinates cannot
 enlarge the generated full route's physical adjoint tolerance.
 
@@ -459,11 +459,11 @@ def solve(
             Generated full recovery builds its transpose from the generated
             RHS pullback; partial recovery retains the reduced-system derivative.
         check_adjoint: (differentiable routes, default on) refine the forward
-            and the adjoint (transposed) solve with up to four defect
+            and the adjoint (transposed) solve with two to four defect
             corrections ``A dx = b - A x`` from the route's own factors or
             preconditioner, and return NaN, in-graph, for a column whose last
             correction is unconverged or above ``factor * max(tol, 32 eps)
-            ||x||``. A residual bounds nothing on an ill-conditioned system:
+            ||x||``, or whose ``||A|| ||x||`` exceeds ``||b|| / (32 eps)``. A residual bounds nothing on an ill-conditioned system:
             an adjoint can meet ``tol ||g||`` and give a wrong gradient, or sit
             at its rounding floor and be exact. Partial truncated recovery
             keeps the residual test on the rows its retained blocks fix.

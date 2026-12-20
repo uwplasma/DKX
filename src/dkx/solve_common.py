@@ -425,7 +425,8 @@ DEFAULT_ADJOINT_RESIDUAL_FACTOR = 1.0
 _ADJOINT_FLOOR_SLACK = 32.0
 _ADJOINT_FLOOR_MAX_RELATIVE = 1e-6
 
-# Rademacher probes used to estimate ``||A||`` for that floor.  Each costs one
+# Rademacher probes used to estimate ``||A||`` for that floor and the
+# conditioning cap of :func:`_refined_admission`.  Each costs one
 # operator apply against the hundreds the Krylov solve itself runs.
 _ADJOINT_NORM_PROBES = 2
 
@@ -438,8 +439,9 @@ def _operator_norm_estimate(
 
     ``max_i ||A u_i|| / ||u_i||`` over fixed pseudo-random sign vectors: a
     lower bound on the spectral norm, tight to within a small factor for the
-    operators here, and used only to set the order of magnitude of the
-    diagnostic backward-error scale in :func:`_residual_guard`.
+    operators here. It sets the order of magnitude of the diagnostic
+    backward-error scale in :func:`_residual_guard` and of the conditioning
+    cap in :func:`_refined_admission`, where a low estimate only relaxes it.
     """
     key = jax.random.PRNGKey(0)
     est = jnp.asarray(0.0, dtype=jnp.float64)
@@ -478,12 +480,16 @@ def _refined_admission(x, apply, b, lim, correct):
     at the rounding floor can be exact. Each sweep solves the defect equation
     ``A dx = b - A x`` once with the caller's own factors or preconditioner
     (``correct(r)`` returns ``(dx, converged)``; a correction must also halve
-    the defect) and adds ``dx``. Up to
-    :data:`_ADMISSION_SWEEPS` sweeps run while some column's correction is
-    above ``factor * max(tol, 32 eps) ||x||`` or unconverged; a column is
-    admitted when its last correction was converged and below that bound and
-    its norms are finite. Traced throughout, so it serves ``jit`` and ``vmap``.
-    Returns ``(x, ok, (||r||, ||b||, ||x||), ||dx|| / ||x||)`` per column.
+    the defect) and adds ``dx``. At least two and up to
+    :data:`_ADMISSION_SWEEPS` sweeps run, the later ones while some column's
+    correction is above ``factor * max(tol, 32 eps) ||x||`` or unconverged: the
+    second correction acts on the defect the first left, which is where a
+    direction the correction cannot see collects. A column is admitted when its
+    last correction converged and is below that bound, its norms are finite,
+    and ``||A|| ||x|| <= ||b|| / (32 eps)``: beyond that cap, a lower bound on
+    the condition number, the rounding of ``A x`` alone exceeds ``||b||``.
+    Traced throughout, so it serves ``jit`` and ``vmap``. Returns
+    ``(x, ok, (||r||, ||b||, ||x||), ||dx|| / ||x||)`` per column.
     """
     tol, _, factor = lim
     bound = factor * jnp.maximum(tol, _ADJOINT_FLOOR_SLACK * _EPS64)
@@ -504,13 +510,16 @@ def _refined_admission(x, apply, b, lim, correct):
 
     def unfinished(state):
         k, _, _, err, converged = state
-        return (k < _ADMISSION_SWEEPS - 1) & jnp.any(~converged | (err > bound))
+        return (k < 1) | ((k < _ADMISSION_SWEEPS - 1) & jnp.any(~converged | (err > bound)))
 
     _, x, dx, err, converged = jax.lax.while_loop(unfinished, sweep, (0, x, *estimate(x)))
     x = x + dx
     _, norms = _admit(x, apply(x) - b, b, lim)
     finite = jnp.isfinite(norms[0]) & jnp.isfinite(norms[1]) & jnp.isfinite(norms[2])
-    return x, finite & converged & (err <= bound), norms, err
+    column = b.shape[:1] + (1,) * (b.ndim - 1)
+    a_norm = _operator_norm_estimate(lambda u: apply(u.reshape(column)).reshape(-1), b.shape[0])
+    conditioned = a_norm * norms[2] <= norms[1] / (_ADJOINT_FLOOR_SLACK * _EPS64)
+    return x, finite & converged & (err <= bound) & conditioned, norms, err
 
 def _residual_guard(
     label: str,
