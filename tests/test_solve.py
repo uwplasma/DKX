@@ -1535,23 +1535,40 @@ def test_adjoint_guard_does_not_promote_backward_error_to_acceptance(residual, r
     assert bool(ok) == accepted
 
 
-def test_jitted_adjoint_rejects_a_defect_below_the_backward_error_scale():
+@pytest.mark.parametrize("correction,exact", [
+    ("solve", True),  # Refined away: the defect equation is solved exactly.
+    ("none", False),  # No correction: the residual rule, which this defect misses.
+    ("unconverged", False),  # A correction that reports no convergence.
+    ("zero", False),  # A correction that leaves the defect as it was.
+    ("half", False),  # Converges, but too slowly to reach the bound in the sweeps allowed.
+])
+def test_jitted_adjoint_refines_a_defect_below_the_backward_error_scale(correction, exact):
+    """A defect below the rounding floor is corrected, never admitted as it is."""
     from dkx.solve_common import _guarded_solve, _implicit_solve
 
     diagonal = jnp.array([1., 1e-12])
     def apply(x):
         return diagonal*x
-    def transpose(x):
-        return diagonal*x
+    corrections = {
+        "solve": lambda r: (r/diagonal, jnp.bool_(True)),
+        "none": None,
+        "unconverged": lambda r: (r/diagonal, jnp.bool_(False)),
+        "zero": lambda r: (jnp.zeros_like(r), jnp.bool_(True)),
+        "half": lambda r: (.5*r/diagonal, jnp.bool_(True)),
+    }
     def adjoint(rhs):
-        inaccurate = rhs/diagonal + jnp.array([1e-9, 0.])
-        return _guarded_solve("adjoint (transposed)", 0, transpose, rhs, inaccurate,
+        inaccurate = rhs/diagonal + jnp.array([0., 1e5])  # relative error 1e-7, residual 1e-7
+        return _guarded_solve("adjoint (transposed)", 0, apply, rhs, inaccurate,
                               tol=1e-10, atol=0., factor=1., check=True,
-                              diagnostics=None)
+                              diagnostics=None, correct=corrections[correction])
     def loss(rhs):
-        x = _implicit_solve(apply, transpose, rhs, lambda b: b/diagonal, adjoint)
+        x = _implicit_solve(apply, apply, rhs, lambda b: b/diagonal, adjoint)
         return jnp.dot(jnp.array([1., 1e-6]), x)
-    assert np.isnan(jax.jit(jax.grad(loss))(jnp.ones(2))).any()
+    gradient = jax.jit(jax.grad(loss))(jnp.ones(2))
+    if exact:
+        np.testing.assert_array_equal(gradient, [1., 1e6])
+    else:
+        assert np.isnan(gradient).all()
 
 
 def test_singular_tier2_adjoint_returns_nan_instead_of_a_wrong_gradient() -> None:
@@ -1613,18 +1630,133 @@ def test_healthy_tier2_gradients_are_exact_and_do_not_raise(deck: str) -> None:
     assert all(r.within_tolerance for r in diag.records)
 
 
-def test_flagship_shaped_fp_cs1_adjoint_must_meet_requested_tolerance() -> None:
-    """A near-singular adjoint is not admitted by its backward-error scale.
+def test_flagship_shaped_fp_cs1_adjoint_is_admitted_by_its_error() -> None:
+    """A near-singular adjoint at its rounding floor is admitted when it is right.
 
-    The unchecked observable/FD comparison is retained separately above;
-    agreement for that scalar does not change the requested equation gate.
+    Condition number 6e10: the transposed residual stays near 1e-8 ||g|| at any
+    tolerance, yet the adjoint is exact to rounding. The forward-error estimate
+    admits it; the residual rule returned NaN.
     """
     op0 = KineticOperator.from_namelist(
         parse_sfincs_input_text(FP_CS1_ER_UNIFORM_TEXT)
     )
     assert op0.constraint_scheme == 1 and op0.fp is not None
     assert op0.active_dof_mask() is None
-    assert np.isnan(_tier2_grad_vs_fd(op0)[0])
+    g, fd, result = _tier2_grad_vs_fd(op0)
+    np.testing.assert_allclose(g, fd, rtol=1e-6)
+    rec = result.adjoint.adjoint_records[0]
+    assert rec.within_tolerance and rec.residual_norm > rec.limit
+    assert rec.error_estimate <= 1e-10
+
+
+def _flux_cotangent(op: KineticOperator, moment: str, species: int) -> np.ndarray:
+    """d(moment of species)/dx: the cotangent a flux objective hands the adjoint."""
+    from dkx.moments import (
+        FluxSurface,
+        SpeciesParams,
+        StateLayout,
+        VelocityGrid,
+        vm_flux_moments_batch,
+    )
+
+    layout = StateLayout(
+        n_species=op.n_species, n_x=op.n_x, n_xi=op.n_xi, n_theta=op.n_theta,
+        n_zeta=op.n_zeta, include_phi1=False, constraint_scheme=op.constraint_scheme,
+    )  # fmt: skip
+    vgrid = VelocityGrid(x=op.x, x_weights=op.x_weights, n_xi_for_x=op.n_xi_for_x)
+    surface, species_params = FluxSurface.from_operator(op), SpeciesParams.from_operator(op)
+    def value(x):
+        m = vm_flux_moments_batch(layout, vgrid, surface, species_params, x[None],
+                                  delta=op.delta, alpha=op.alpha)
+        return getattr(m, moment)[0, species]
+    return np.asarray(jax.grad(value)(jnp.zeros(op.total_size)))
+
+
+@pytest.mark.parametrize("moment", ["particle_flux_vm_psi_hat", "heat_flux_vm_psi_hat"])
+def test_electron_flux_gradient_is_right_at_the_default_tolerance(moment) -> None:
+    """An adjoint inside the requested residual can still be wrong; this one must not be.
+
+    On the condition-6e10 deck the electron flux cotangents have small adjoints
+    (||y|| ~ 0.05) whose GCROT solves meet ``1e-10 ||g||`` with a forward error
+    of 8e-6, giving THat gradients wrong by about 1e-4. The reference is
+    independent of the solvers under test: dense LAPACK solves with two
+    refinement sweeps, and the operator's own forward-mode derivative at the
+    dense state. Measured against exactly-rounded refinement on this deck the
+    LAPACK adjoint is good to 1e-11, so ``1e-8`` leaves margin while sitting
+    four decades below the old error.
+    """
+    op0 = KineticOperator.from_namelist(parse_sfincs_input_text(FP_CS1_ER_UNIFORM_TEXT))
+    w = _flux_cotangent(op0, moment, 1)
+    def scaled(s):
+        return replace(op0, t_hat=op0.t_hat * s)
+    def loss(s):
+        op = scaled(s)
+        return jnp.dot(w, solve(op, op.rhs(), method="gmres", differentiable=True, emit=None).x)
+    g = float(jax.grad(loss)(jnp.asarray(1.0)))
+
+    a = np.asarray(jax.vmap(op0.apply, in_axes=1, out_axes=1)(jnp.eye(op0.total_size)))
+    lu = sla.lu_factor(a)
+    def refined(b, trans):
+        x = sla.lu_solve(lu, b, trans=trans)
+        for _ in range(2):
+            x = x + sla.lu_solve(lu, b - (a.T if trans else a) @ x, trans=trans)
+        return x
+    x, lam = refined(np.asarray(op0.rhs()), 0), refined(w, 1)
+    def defect(s):
+        op = scaled(s)
+        return op.apply(jnp.asarray(x)) - op.rhs()
+    jp = np.asarray(jax.jvp(defect, (1.0,), (1.0,))[1])
+    reference = -lam @ jp
+    np.testing.assert_allclose(g, reference, rtol=1e-8)
+
+
+@pytest.mark.parametrize("method", ["gmres", "block_tridiagonal"])
+def test_rounding_floor_adjoint_gradient_matches_finite_differences(method) -> None:
+    """Two-species Fokker-Planck with E_r, condition 2.5e9: the residual rule rejected
+    this exact adjoint (residual 2e-8 at a limit of 2.7e-9); both routes now
+    return the gradient, equal to central differences at two steps and to each
+    other.
+    """
+    op0 = _load_op("convert_fp_lhd_withEr_tiny")
+    w = jnp.asarray(np.random.default_rng(1).standard_normal(op0.total_size))
+    def value(s, differentiable=True):
+        op = replace(op0, t_hat=op0.t_hat * s)
+        kw = {"method": method, "differentiable": True} if differentiable else {"tol": 1e-12}
+        return jnp.dot(w, solve(op, op.rhs(), emit=None, **kw).x)
+    g = float(jax.grad(value)(jnp.asarray(1.0)))
+    gmres = float(jax.grad(lambda s: jnp.dot(w, solve(
+        replace(op0, t_hat=op0.t_hat * s), replace(op0, t_hat=op0.t_hat * s).rhs(),
+        method="gmres", differentiable=True, emit=None).x))(jnp.asarray(1.0)))
+    for h in (1e-4, 1e-5):
+        fd = float((value(1.0 + h, False) - value(1.0 - h, False)) / (2*h))
+        np.testing.assert_allclose(g, fd, rtol=1e-7)
+    np.testing.assert_allclose(g, gmres, rtol=1e-8)
+
+
+@pytest.mark.parametrize("method", ["gmres", "block_tridiagonal"])
+def test_numerically_singular_deck_stays_nan(method) -> None:
+    """Condition 1e19: no gradient exists, and refinement must not invent one."""
+    op0 = _load_op("output_scheme4_1species_tiny")
+    w = jnp.asarray(np.random.default_rng(1).standard_normal(op0.total_size))
+    def loss(s):
+        op = replace(op0, t_hat=op0.t_hat * s)
+        return jnp.dot(w, solve(op, op.rhs(), method=method, differentiable=True, emit=None).x)
+    assert np.isnan(jax.grad(loss)(jnp.asarray(1.0)))
+
+
+@pytest.mark.parametrize("method", ["gmres", "block_tridiagonal"])
+def test_refined_admission_under_vmap(method) -> None:
+    """The refinement loop is traced: a vmapped gradient equals the looped one."""
+    op0 = _load_op("pas_1species_PAS_noEr_tiny")
+    w = jnp.asarray(np.random.default_rng(1).standard_normal(op0.total_size))
+    def loss(s):
+        op = replace(op0, t_hat=op0.t_hat * s)
+        return jnp.dot(w, solve(op, op.rhs(), method=method, differentiable=True, emit=None).x)
+    scales = jnp.array([0.9, 1.0, 1.1])
+    batched = np.asarray(jax.jit(jax.vmap(jax.grad(loss)))(scales))
+    looped = np.array([float(jax.grad(loss)(s)) for s in scales])
+    assert np.all(np.isfinite(batched))
+    np.testing.assert_allclose(batched, looped, rtol=1e-9)
 
 
 def test_adjoint_guard_survives_jit() -> None:
@@ -1723,8 +1855,13 @@ def test_adjoint_records_stay_bounded_and_refresh_each_rhs_under_jit(method):
 
 @pytest.mark.parametrize("method,deck", [("gmres", "multispecies_quick_2species_FPCollisions_noEr"),
                                          ("block_tridiagonal", "pas_1species_PAS_noEr_tiny_scheme1")])
-def test_adjoint_guard_leaves_the_forward_solution_untouched(method, deck) -> None:
-    """No physics change: the check observes, it never alters an answer."""
+def test_checked_solve_is_refined_and_unchecked_matches_plain(method, deck) -> None:
+    """The unchecked path observes only; the checked one refines toward the same answer.
+
+    Plain and unchecked differentiable solves return the same bits. The checked
+    solve adds defect corrections until the last one is below ``tol ||x||``,
+    so it may differ from them by the plain solution's own error.
+    """
     op0 = _load_op(deck)
     rhs = op0.rhs()
     checked = solve(op0, rhs, method=method, tol=1e-10, differentiable=True)
@@ -1732,8 +1869,10 @@ def test_adjoint_guard_leaves_the_forward_solution_untouched(method, deck) -> No
         op0, rhs, method=method, tol=1e-10, differentiable=True, check_adjoint=False
     )
     plain = solve(op0, rhs, method=method, tol=1e-10)
-    assert np.array_equal(np.asarray(checked.x), np.asarray(unchecked.x))
-    assert np.array_equal(np.asarray(checked.x), np.asarray(plain.x))
+    assert np.array_equal(np.asarray(unchecked.x), np.asarray(plain.x))
+    x, x_plain = np.asarray(checked.x), np.asarray(plain.x)
+    assert np.all(np.isfinite(x))
+    assert np.linalg.norm(x - x_plain) <= 1e-8 * np.linalg.norm(x_plain)
     assert plain.adjoint is None  # non-differentiable solves run no adjoint
 
 

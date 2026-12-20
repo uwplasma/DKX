@@ -100,27 +100,42 @@ The differentiable $\Phi_1$ helper raises `NotImplementedError` with an active
 
 ## Admission of the adjoint
 
-A gradient is only as good as its transposed solve, and a stalled adjoint is
+A gradient is only as good as its transposed solve, and a bad adjoint is
 invisible from outside: the forward solution and every field of `SolveResult`
-look healthy while the vector-Jacobian product is wrong. This happens on
-operators whose null space the constraint scheme does not span; the singular
-full Fokker–Planck system with `constraintScheme = 1` is the recorded case. DKX
-therefore recomputes $\|A^\mathsf{T}\lambda - g\|$ from the operator after the
-transposed solve, never the Krylov estimate, and returns NaN if either the
-forward or the transposed residual misses `max(atol, tol ||b||)`. The
-gradient guards do not admit the rounding floor that final states may use: a
-singular Fokker-Planck adjoint stalls at a residual (7e-7 at ||b|| = 40) that
-the floor could admit while its gradient is wrong. The test
-is traced, so the whole solve stays `jit`- and `grad`-compatible with no host
-callback. `check_adjoint=False` disables it; `record_adjoint=True` also records
-the residuals in `SolveResult.adjoint` through a host callback;
-`adjoint_residual_factor` (default 1) relaxes the gate explicitly. A
-homogeneous equation with `atol = 0` requires entrywise zero defect.
+look healthy while the vector-Jacobian product is wrong. A residual does not
+tell. On the two-species Fokker–Planck deck with `constraintScheme = 1` and
+finite $E_r$ (condition number $6\times10^{10}$, the near-null vector is the
+ion parallel flow) an electron-flux adjoint met `1e-10 ||g||` with a forward
+error of 8e-6 and a gradient wrong by 4e-4, while a random-cotangent adjoint
+that stalled at 1.5e-8 ||g||, its rounding floor, was exact to 1e-15.
 
-The gate covers the recycled Krylov route and full-state structured solves.
-Partial recovery on the truncated structured kernel (next section) has no
-full-equation adjoint admission, because its zero-padded state is not a
-full-equation solution.
+DKX therefore admits each forward and transposed solve by an estimate of its
+forward error. After the solve, a defect correction $A\,\delta x = b - Ax$ is
+computed with the route's own factors or preconditioner (a GCROT solve to
+`1e-2` on the Krylov route, a substitution on the structured ones) and added
+to $x$. Up to four corrections run while one is above
+$\max(\mathrm{tol}, 32\,\epsilon)\,\|x\|$; the solve is admitted when its
+last correction converged, at least halved the defect, and is below that
+bound. Otherwise the result is NaN. The loop is traced (`lax.while_loop`), so
+it works under `jit` and `vmap`. A healthy solve takes one or two corrections,
+so a gradient costs two to four extra solves of the kind the route already
+runs. `check_adjoint=False` skips the refinement and the check and returns the
+unrefined solves; `record_adjoint=True` also records the residuals and the
+last relative correction in `SolveResult.adjoint` through a host callback;
+`adjoint_residual_factor` (default 1) scales the bound.
+
+Two errors stay undetectable. A gradient that is a cancellation,
+$|J||\lambda| \gg |g|$, can be wrong by more than the normwise bound on
+$\lambda$ even when $\lambda$ meets it; and a correction solve that converges
+to a wrong answer estimates nothing. Numerically singular decks (condition
+$10^{19}$) never meet the bound and stay NaN.
+
+The refined admission covers the recycled Krylov route, full-state
+structured solves and generated full recovery. Partial recovery on the
+truncated structured kernel (next section) has no full-equation adjoint
+admission, because its zero-padded state is not a full-equation solution; its
+retained rows keep the residual test. The batch certification of returned
+states and the momentum-corrected PAS solve also keep the residual test.
 
 ## The truncated structured kernel
 
