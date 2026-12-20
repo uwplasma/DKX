@@ -255,6 +255,54 @@ is eliminated with its own length `Nxi_for_x[ix]`, which is why ramped decks run
 on the truncated kernel only: the full-band factorization needs uniform
 `Nxi_for_x`.
 
+### Half-size chains on stellarator-symmetric decks
+
+Let $S$ reflect the angles and the pitch together,
+$(Sf)(x,\xi,\theta,\zeta) = f(x,-\xi,-\theta,-\zeta)$, so mode $l$ picks up
+$(-1)^l$ and the grid point $(\theta_j,\zeta_k)$ goes to $(-\theta_j,-\zeta_k)$.
+In a stellarator-symmetric field $B$, $\hat D$, $B^\theta$, $B^\zeta$ are even
+in $(\theta,\zeta)$ and $\partial_\theta B$, $\partial_\zeta B$ odd; centred and
+spectral derivatives are odd. Streaming and mirror flip the angular parity and
+change $l$ by one, collisions keep both, so the operator commutes with $S$. The
+radial drives ($l = 0, 2$, odd in angle), the inductive drive ($l = 1$, even)
+and every flux and flow moment lie in the sector $Sf = -f$; the constraint rows
+and source columns ($l = 0$, even) lie in $Sf = +f$. A drive therefore needs only
+the sector $-1$, which has no border and is nonsingular on an irrational
+surface. Each of its chains carries odd angular functions at even $l$ and even
+ones at odd $l$: pair differences, or the fixed points $(0,0)$ and pair sums,
+padded with an identity row to the common size $(N_\theta N_\zeta + 1)/2$ (the
+grid is odd). The truncated kernel eliminates those half-size blocks, a
+quarter of the memory and an eighth of the elimination work.
+
+The reduction is decided from the operator's own arrays: $B$, $\hat D$,
+$B^\theta$, $B^\zeta$, $\partial B$, the quadrature weights and the derivative
+matrices must have their parity to $10^{-12}$, there must be no ExB term with
+$E_r \ne 0$, no $E_r$ xiDot/xDot, no magnetic drifts and no $\Phi_1$, and the
+operator must hold values (a traced operator, for example under `jax.grad` with
+respect to the physics inputs, takes the full chains). Upwind stencils
+($\pm103$, $\pm104$), `lasym` or sine-mode equilibria and the analytic
+`epsilon_antisymm` field fail the test and keep the full chains. A right-hand
+side with sector $+1$ content above $10^{-12}$ of its norm, or a traced one,
+eliminates both sectors, the $+1$ chains with the border, so the solve and its
+derivative with respect to the right-hand side stay exact for any vector. The
+full-band factorization and the speed-coupled Fokker–Planck elimination do not
+use the reduction yet.
+
+Warm truncated solves of a two-species W7-X deck ($E_r = 0$, ramped
+`Nxi_for_x`, $N_x = 5$) on a shared workstation, 10 logical CPUs at width 1 and
+one RTX A4000 at the auto width, full-size against half-size chains:
+
+| angles, $N_\xi$ | unknowns | CPU time | CPU peak RSS | GPU time | GPU device peak |
+| --- | ---: | --- | --- | --- | --- |
+| $15\times31$, 60 | 279,010 | 3.87 s → 1.21 s | 0.77 → 0.72 GB | 1.89 s → 0.91 s | 0.14 → 0.14 GB |
+| $25\times51$, 100 | 1,275,010 | 68.5 s → 13.8 s | 1.08 → 0.89 GB | 27.7 s → 5.77 s | 0.55 → 0.25 GB |
+| $35\times71$, 100 | 2,485,010 | 358 s → 64 s | 2.25 → 1.38 GB | | |
+
+At $N_\xi = 8$, $N_x = 2$ and width 1 the A4000 runs $65\times131$ angles with
+full-size chains (11.5 GB) and $75\times151$ only with half-size ones (8.8 GB);
+the full-size coefficient set, built once before the projection, then limits
+the next size.
+
 `subsystem_batch` sets how many of the $N_\mathrm{species} N_x$ chains are
 eliminated at once. Any width gives identical per-chain arithmetic;
 `"auto"` picks width 1 on CPU and the widest width that fits the memory budget

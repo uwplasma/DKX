@@ -784,6 +784,50 @@ def _is_traced(*arrays: Any) -> bool:
     return any(isinstance(a, jax.core.Tracer) for a in arrays)
 
 
+#: Relative tolerance of the stellarator-symmetry tests below.
+_PARITY_RTOL = 1e-12
+
+
+def _reflection_pairs(n_theta: int, n_zeta: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Flat angular indices under ``(theta, zeta) -> (-theta, -zeta)``: the fixed
+    points and the swapped pairs ``(a, b)`` with ``a < b``."""
+    image = ((-np.arange(n_theta)) % n_theta)[:, None] * n_zeta + (-np.arange(n_zeta)) % n_zeta
+    image, i = image.ravel(), np.arange(n_theta * n_zeta)
+    return i[image == i], i[image > i], image[image > i]
+
+
+def _parity_reducible(op: KineticOperator) -> bool:
+    """Whether ``op`` commutes with ``S``: the angular reflection times the pitch
+    reflection ``xi -> -xi``, which maps Legendre mode ``l`` to ``(-1)^l`` times
+    itself.
+
+    Holds for a stellarator-symmetric field with centred or spectral angular
+    derivatives and no ExB, Er, magnetic-drift or Phi1 terms. Decided from the
+    operator's own arrays, so it needs concrete values (``False`` under a trace).
+    """
+    if (op.with_er_xidot or op.with_er_xdot or op.with_magnetic_drifts or op.include_phi1
+            or op.phi1_hat_base is not None or op.external_phi1_hat is not None
+            or op.phi1_lin_state is not None or _is_traced(*jtu.tree_leaves(op))):
+        return False
+    if op.with_exb and float(op.dphi_hat_dpsi_hat_kinetic) != 0.0:
+        return False
+    rt, rz = (-np.arange(op.n_theta)) % op.n_theta, (-np.arange(op.n_zeta)) % op.n_zeta
+
+    def has_parity(a: Any, reflected: Any, sign: float) -> bool:
+        a = np.asarray(a)
+        return bool(np.max(np.abs(reflected(a) - sign * a), initial=0.0)
+                    <= _PARITY_RTOL * np.max(np.abs(a), initial=0.0))
+
+    on_grid = lambda a: a[rt][:, rz]  # noqa: E731
+    return (all(has_parity(a, on_grid, 1.0) for a in (
+                op.b_hat, op.d_hat, op.b_hat_sup_theta, op.b_hat_sup_zeta))
+            and all(has_parity(a, on_grid, -1.0) for a in (op.db_hat_dtheta, op.db_hat_dzeta))
+            and has_parity(op.theta_weights, lambda a: a[rt], 1.0)
+            and has_parity(op.zeta_weights, lambda a: a[rz], 1.0)
+            and has_parity(op.ddtheta, lambda a: a[rt][:, rt], -1.0)
+            and has_parity(op.ddzeta, lambda a: a[rz][:, rz], -1.0))
+
+
 
 
 # =============================================================================
@@ -940,6 +984,8 @@ def tier1_truncated_peak_memory_bytes(
         width = float(max(1, min(int(subsystem_batch), int(batch))))
     coeff_bytes = (5.0 + n_s) * mm_bytes
     stream_broadcast_bytes = batch * mm_bytes
+    if _parity_reducible(op):  # half-size chains (_parity_sectors)
+        mm_bytes = (m + 1.0) ** 2 * 2.0
     sweep_bytes = width * (2.0 * keep + 8.0) * mm_bytes
     state_bytes = 4.0 * float(op.total_size) * 8.0
     return 2.0 * (coeff_bytes + stream_broadcast_bytes + sweep_bytes + state_bytes)

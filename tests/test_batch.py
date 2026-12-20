@@ -447,7 +447,7 @@ def test_truncated_batch_retains_selected_tail_upper_bound(tmp_path: Path) -> No
 
 @pytest.mark.parametrize(
     ("backend", "width", "measured_gb", "max_gb", "min_chunk"),
-    [("cpu", 1, 1.08, 3.0, 8), ("gpu", 10, 1.68, 5.0, 4)],
+    [("cpu", 1, 0.90, 3.0, 8), ("gpu", 10, 0.56, 5.0, 4)],
 )
 def test_solve_footprint_models_the_truncated_route(
     tmp_path: Path, monkeypatch, backend, width, measured_gb, max_gb, min_chunk
@@ -458,8 +458,10 @@ def test_solve_footprint_models_the_truncated_route(
     full-band factorization peak is ~90 GB, far above the structured direct budget,
     so ``method="auto"`` routes to the truncated block-Thomas kernel.  Its
     subsystem width is 1 on CPU and all ``B = 10`` subsystems on a 40 GB
-    accelerator.  Measured peaks of one solve: 1.08 GB resident set on CPU
-    (width 1) and 1.68 GB device memory on an A100 (width 10).  The footprint
+    accelerator.  The deck is stellarator symmetric, so the chains are half
+    size.  Measured peaks of one solve: 0.90 GB resident set on CPU (width 1;
+    1.07 GB with full-size chains) and 0.56 GB device memory on an RTX A4000
+    (width 10; 1.91 GB with full-size chains).  The footprint
     must stay above the measurement and within 3x of it: charging the
     full-band peak, or a sweep that grows faster with width than the solve
     does, caps batched scans at a few solves per chunk.

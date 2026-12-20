@@ -73,9 +73,12 @@ from dkx.solve_common import (  # noqa: E402
 )
 from dkx.structured_direct import (  # noqa: E402
     CoupledSolver,
+    _PARITY_RTOL,
     _TIER1_KEEP_LOWEST_DEFAULT,
     _keep_lowest,
     _is_traced,
+    _parity_reducible,
+    _reflection_pairs,
     _resolve_subsystem_batch,
     _tier1_budget_bytes,
     _truncation_supported,
@@ -692,10 +695,102 @@ def _solve_tier1(
 # =============================================================================
 
 
-@functools.partial(jax.jit, static_argnames=("keep", "adjoint_window", "width", "checkpoint"))
+def _parity_sectors(op: KineticOperator, rhs2d: jnp.ndarray) -> tuple[int, ...]:
+    """Sectors of ``S`` (:func:`_parity_reducible`) the truncated sweep eliminates;
+    ``()`` keeps the unreduced sweep.
+
+    Both drives and every transport moment lie in sector -1, every constraint
+    row and source column in sector +1. A right-hand side without sector +1
+    content therefore needs only the borderless sector -1 chains; a traced one
+    may have content in both, so both are eliminated and the solve stays the
+    exact inverse for any right-hand side or cotangent.
+    """
+    if not _parity_reducible(op):  # also when op is traced: its gradient takes the full chains
+        return ()
+    if not _is_traced(rhs2d):
+        b = np.asarray(rhs2d)
+        f = b[: op.f_size].reshape(*op.f_shape, -1)
+        rt, rz = (-np.arange(op.n_theta)) % op.n_theta, (-np.arange(op.n_zeta)) % op.n_zeta
+        sign = ((-1.0) ** np.arange(op.n_xi))[:, None, None, None]
+        plus = np.sum((f + sign * f[:, :, :, rt][:, :, :, :, rz]) ** 2) / 4 + np.sum(b[op.f_size:] ** 2)
+        if plus <= (_PARITY_RTOL * np.linalg.norm(b)) ** 2:
+            return (-1,)
+    # Sector +1 of a pitch-angle-scattering chain is singular without its border.
+    return (-1, 1) if op.constraint_scheme == 2 else ()
+
+
+def _parity_blocks(coef: dict[str, jnp.ndarray], n_theta: int, n_zeta: int, n_xi: int) -> Any:
+    """Half-size chains of the truncated sweep, one per sector of ``S``.
+
+    Sector ``s`` holds the states with ``f_l(-theta, -zeta) = s (-1)^l f_l``.
+    Even angular functions are spanned by the fixed points and the pair sums of
+    :func:`_reflection_pairs`, odd ones by the pair differences, padded with an
+    identity row per fixed point so every block has the size
+    ``(m + n_fixed) / 2``. Streaming and mirror flip the angular parity and
+    collisions keep it, so each block is :func:`_truncated_blocks` with the
+    streaming matrix and mirror diagonal projected once onto (even, odd) and
+    (odd, even); no full-size block is formed in the sweep.
+    """
+    fixed, a, b = _reflection_pairs(n_theta, n_zeta)
+    nf, npair, m, r2 = fixed.size, a.size, n_theta * n_zeta, np.sqrt(0.5)
+    pad, ar = jnp.asarray(np.r_[np.zeros(npair), np.ones(nf)]), np.arange(npair)
+
+    def to_basis(v: Any, odd: bool, axis: int) -> Any:
+        v = jnp.moveaxis(v, axis, -1)
+        if odd:
+            u = jnp.concatenate([(v[..., a] - v[..., b]) * r2, jnp.zeros(v.shape[:-1] + (nf,), v.dtype)], -1)
+        else:
+            u = jnp.concatenate([v[..., fixed], (v[..., a] + v[..., b]) * r2], -1)
+        return jnp.moveaxis(u, -1, axis)
+
+    def from_basis(u: Any, odd: bool, axis: int) -> Any:
+        u = jnp.moveaxis(u, axis, -1)
+        v = jnp.zeros(u.shape[:-1] + (m,), u.dtype)
+        if odd:
+            v = v.at[..., a].set(u[..., :npair] * r2).at[..., b].set(-u[..., :npair] * r2)
+        else:
+            v = v.at[..., fixed].set(u[..., :nf]).at[..., a].set(u[..., nf:] * r2).at[..., b].set(u[..., nf:] * r2)
+        return jnp.moveaxis(v, -1, axis)
+
+    stream, mirror = coef["stream"], coef["mirror"]
+    proj = jnp.stack([to_basis(to_basis(stream, True, -1), False, -2),
+                      to_basis(to_basis(stream, False, -1), True, -2)], axis=1)  # (S, 2, P, P)
+    mirror_pairs = (mirror[:, a] - mirror[:, b]) / 2.0
+    b0, c0 = to_basis(coef["b0"], False, 0), to_basis(coef["c0"], False, 0)
+
+    def odd_rows(sector: int, n: int) -> np.ndarray:
+        return (np.arange(n) + (sector < 0)) % 2 == 1
+
+    def split(rhs: Any, sector: int) -> Any:  # (K, m, R) -> (K, P, R)
+        odd = odd_rows(sector, rhs.shape[0])[:, None, None]
+        return jnp.where(odd, to_basis(rhs, True, 1), to_basis(rhs, False, 1))
+
+    def join(u: Any, sector: int) -> Any:  # (K, P, R) -> (K, m, R)
+        odd = odd_rows(sector, u.shape[0])[:, None, None]
+        return jnp.where(odd, from_basis(u, True, 1), from_basis(u, False, 1))
+
+    def block_fn(species: Any, pas_row: Any, x_val: Any, gamma: Any, sector: int, shift: bool) -> Callable:
+        def blocks(k: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
+            p, kf = (k + (sector < 0)) % 2, k.astype(jnp.float64)
+            rows, cols = jnp.where(p == 0, nf + ar, ar), jnp.where(p == 0, ar, nf + ar)
+            cl_k, cu_k = jnp.take(coef["cl"], k), jnp.take(coef["cu"], jnp.minimum(k, n_xi - 1))
+            base, mp = proj[species, p], mirror_pairs[species]
+            lower = ((x_val * cl_k) * base).at[rows, cols].add((x_val * (-cl_k * (kf - 1.0))) * mp)
+            upper = ((x_val * cu_k) * base).at[rows, cols].add((x_val * (cu_k * (kf + 2.0))) * mp)
+            pad_k = jnp.where(p == 1, pad, 0.0)
+            diag = jnp.diag(jnp.take(pas_row, k) * (1.0 - pad_k) + pad_k)
+            if shift:
+                diag = jnp.where(k == 0, diag + gamma * jnp.outer(b0, c0), diag)
+            return lower, diag, upper
+        return blocks
+
+    return split, join, block_fn, b0, c0
+
+
+@functools.partial(jax.jit, static_argnames=("keep", "adjoint_window", "width", "checkpoint", "sectors"))
 def _truncated_sweeps(
     op: KineticOperator, rhs2d: jnp.ndarray, keep: int, adjoint_window: int | None, width: int,
-    checkpoint: bool = False,
+    checkpoint: bool = False, sectors: tuple[int, ...] = (),
 ):
     """The block-Thomas sweeps of :func:`_solve_tier1_truncated`, compiled once per layout.
 
@@ -711,11 +806,16 @@ def _truncated_sweeps(
     cs = op.constraint_scheme
 
     coef = _truncated_coefficients(op)
+    src = coef
+    if sectors:
+        # Half-size chains read their projected coefficients by species index.
+        split, join, sector_blocks, b0_even, c0_even = _parity_blocks(coef, n_t, n_z, n_xi)
+        src = dict(coef, stream=jnp.arange(n_s), mirror=jnp.arange(n_s))
 
     # Per-subsystem inputs, flattened to batch index b = s * n_x + x (matching
     # the (S, X) reshape used by KineticOperator.apply / build_tier1_solver).
-    stream_b = jnp.repeat(coef["stream"], n_x, axis=0)  # (B, TZ, TZ)
-    mirror_b = jnp.repeat(coef["mirror"], n_x, axis=0)  # (B, TZ)
+    stream_b = jnp.repeat(src["stream"], n_x, axis=0)  # (B, TZ, TZ), or (B,) species
+    mirror_b = jnp.repeat(src["mirror"], n_x, axis=0)  # (B, TZ), or (B,) species
     pas_b = coef["pas"].reshape(batch, n_xi)  # (B, L)
     x_b = jnp.tile(op.x, n_s)  # (B,)
     gamma_b = coef["gamma"].reshape(batch)  # (B,)
@@ -733,8 +833,8 @@ def _truncated_sweeps(
         local_keep = min(keep, n_blocks)
         rhs_low = rhs_low[:local_keep]
 
-        def truncated_solve(rhs_cols: jnp.ndarray) -> jnp.ndarray:
-            if adjoint_window is not None:
+        def truncated_solve(rhs_cols: jnp.ndarray, block_fn: Callable | None = None) -> jnp.ndarray:
+            if block_fn is None and adjoint_window is not None:
                 # Structure-preserving bounded adjoint: the
                 # differentiable coefficients travel as an explicit params
                 # pytree, and reverse mode runs at O((keep + w) * m^2) per
@@ -751,7 +851,7 @@ def _truncated_sweeps(
                     params=params,
                     adjoint_window=adjoint_window,
                 )
-            block_fn = _truncated_block_fn(
+            block_fn = block_fn or _truncated_block_fn(
                 coef,
                 n_xi,
                 stream,
@@ -768,20 +868,33 @@ def _truncated_sweeps(
                 return block_thomas_checkpointed_fn(block_fn, n_blocks, rhs_cols)
             return block_thomas_truncated_fn(block_fn, n_blocks, rhs_cols, local_keep)
 
-        if cs == 2:
-            z_col = jnp.zeros((local_keep, n_tz, 1), dtype=jnp.float64).at[0, :, 0].set(b0)
+        def bordered(rhs_low, b0, c0, block_fn=None):
+            z_col = jnp.zeros((local_keep, b0.size, 1), dtype=jnp.float64).at[0, :, 0].set(b0)
             rhs_stack = jnp.concatenate([rhs_low, z_col], axis=2)  # (keep, TZ, R+1)
-            sol = truncated_solve(rhs_stack)
+            sol = truncated_solve(rhs_stack, block_fn)
             y = sol[:, :, :n_rhs]  # (keep, TZ, R)
             z = sol[:, :, n_rhs]  # (keep, TZ)
             c_y0 = c0 @ y[0]  # (R,)
             c_z0 = c0 @ z[0]  # scalar
             shift = (c_y0 - r_c) / c_z0  # (R,)
             s = gamma * r_c + shift  # (R,)
-            f_low = y - shift[None, None, :] * z[:, :, None]  # (keep, TZ, R)
+            return y - shift[None, None, :] * z[:, :, None], s  # (keep, TZ, R)
+
+        s = jnp.zeros((n_rhs,), dtype=jnp.float64)
+        if sectors:
+            f_low = jnp.zeros_like(rhs_low)
+            for sector in sectors:  # the border lives in sector +1 only
+                fn = sector_blocks(stream, pas_row, x_val, gamma, sector, cs == 2 and sector > 0)
+                rhs_s = split(rhs_low, sector)
+                if cs == 2 and sector > 0:
+                    f_s, s = bordered(rhs_s, b0_even, c0_even, fn)
+                else:
+                    f_s = truncated_solve(rhs_s, fn)
+                f_low = f_low + join(f_s, sector)
+        elif cs == 2:
+            f_low, s = bordered(rhs_low, b0, c0)
         else:
             f_low = truncated_solve(rhs_low)
-            s = jnp.zeros((n_rhs,), dtype=jnp.float64)
         return jnp.pad(f_low, ((0, keep - local_keep), (0, 0), (0, 0))), s
 
     # Concurrency across the B independent subsystems: lax.map with
@@ -820,14 +933,14 @@ def _truncated_sweeps(
                 # production shape): slice views, no gather/repeat copies.
                 ix = ixs[0]
                 inputs = (
-                    coef["stream"], coef["mirror"], coef["pas"][:, ix],
+                    src["stream"], src["mirror"], coef["pas"][:, ix],
                     jnp.broadcast_to(op.x[ix], (n_s,)), coef["gamma"][:, ix],
                     rhs_low_sx[:, ix], r_c_sx[:, ix],
                 )  # fmt: skip
             else:
                 inputs = (
-                    jnp.repeat(coef["stream"], g, axis=0),
-                    jnp.repeat(coef["mirror"], g, axis=0),
+                    jnp.repeat(src["stream"], g, axis=0),
+                    jnp.repeat(src["mirror"], g, axis=0),
                     coef["pas"][:, idx].reshape(n_s * g, n_xi),
                     jnp.tile(op.x[idx], n_s),
                     coef["gamma"][:, idx].reshape(n_s * g),
@@ -928,7 +1041,7 @@ def _solve_tier1_truncated(
         and tier1_truncated_peak_memory_bytes(op, keep, width) > _tier1_budget_bytes(memory_budget_gb)[0]
     )
     f_low_b, s_b, (coef, stream_b, mirror_b, pas_b, x_b, rhs_low_b, r_c_b) = _truncated_sweeps(
-        op, rhs2d, keep, adjoint_window, width, checkpoint
+        op, rhs2d, keep, adjoint_window, width, checkpoint, _parity_sectors(op, rhs2d)
     )
     # Force the async sweep to complete so the timing is real compute, not JAX
     # dispatch latency (a no-op under jit/grad tracing).
@@ -1114,6 +1227,8 @@ def _truncated_partial_residual(
 
     def per_subsystem(inputs):
         stream, mirror, pas_row, x_val, f_low, s, rhs_low, r_c = inputs
+        if stream.ndim == 0:  # a parity-reduced sweep passes the species index
+            stream, mirror = coef["stream"][stream], coef["mirror"][stream]
         raw = _truncated_block_fn(
             coef, op.n_xi, stream, mirror, pas_row, x_val, 0.0, shift_border=False
         )

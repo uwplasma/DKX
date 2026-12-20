@@ -669,6 +669,95 @@ def test_truncated_subsystem_batch_any_width_is_bit_identical(make_op: str) -> N
         assert diff <= 1e-13, f"width={width}: max abs diff {diff:.3e}"
 
 
+def _pas_deck(**values: str) -> KineticOperator:
+    """The tiny W7-X model-field PAS deck, ramped, at odd 7 x 9 angles."""
+    import re
+
+    text = _load_text("pas_1species_PAS_noEr_tiny").replace(
+        "Nxi_for_x_option = 0", "Nxi_for_x_option = 1\n  thetaDerivativeScheme = 2")
+    for key, value in dict(dict(Ntheta="7", Nzeta="9", Nxi="8", Nx="4"), **values).items():
+        text = re.sub(rf"(?mi)^(\s*{key}\s*=).*$", rf"\g<1> {value}", text)
+    return KineticOperator.from_namelist(parse_sfincs_input_text(text))
+
+
+def _truncated_block_sizes(monkeypatch, op, rhs, **kwargs):
+    """Solve on the truncated route and record the block size of every chain."""
+    real, sizes = solve_modules.block_thomas_truncated_fn, set()
+
+    def spy(block_fn, n_blocks, rhs_cols, keep, **kw):
+        sizes.add(int(rhs_cols.shape[1]))
+        return real(block_fn, n_blocks, rhs_cols, keep, **kw)
+
+    monkeypatch.setattr(solve_modules, "block_thomas_truncated_fn", spy)
+    solve_modules._truncated_sweeps.clear_cache()
+    x = solve(op, rhs, method="block_tridiagonal_truncated", emit=None, **kwargs).x
+    monkeypatch.undo()
+    solve_modules._truncated_sweeps.clear_cache()
+    return np.asarray(x), sizes
+
+
+@pytest.mark.parametrize("make_op", [_ramped_pas_op, _pas_deck])
+def test_stellarator_symmetric_decks_eliminate_half_size_chains(monkeypatch, make_op) -> None:
+    """Under the angular-times-pitch reflection the drives and moments live in one
+    sector, so the truncated chains are (m + 1)/2 wide and give the full answer."""
+    op = make_op()
+    m = op.n_theta * op.n_zeta
+    rhs = op.rhs()[:, None]
+    for keep in (None, op.n_xi):
+        x, sizes = _truncated_block_sizes(monkeypatch, op, rhs, tier1_keep_lowest=keep)
+        assert sizes == {(m + 1) // 2}
+        monkeypatch.setattr(solve_modules, "_parity_sectors", lambda op, rhs: ())
+        ref, sizes = _truncated_block_sizes(monkeypatch, op, rhs, tier1_keep_lowest=keep)
+        assert sizes == {m}
+        assert np.max(np.abs(x - ref)) <= 1e-10 * np.max(np.abs(ref))
+    dense = sla.solve(materialize_dense(op, pin_masked_dofs=True), np.asarray(rhs))
+    assert np.max(np.abs(x - dense)) <= 1e-10 * np.max(np.abs(dense))  # full state, last keep
+
+
+def test_parity_chains_serve_any_right_hand_side_and_cotangent(monkeypatch) -> None:
+    """A right-hand side or cotangent with content in both sectors takes both
+    half-size chains (the bordered one too), so values and gradients stay exact."""
+    op = _pas_deck()
+    a = np.asarray(materialize_dense(op, pin_masked_dofs=True))
+    rng = np.random.default_rng(5)
+    exact = rng.normal(size=(op.total_size, 2)) * np.asarray(op.active_dof_mask())[:, None]
+    rhs = jnp.asarray(a @ exact)
+    assert solve_modules._parity_sectors(op, rhs) == (-1, 1)
+    x, sizes = _truncated_block_sizes(monkeypatch, op, rhs, tier1_keep_lowest=op.n_xi)
+    assert sizes == {(op.n_theta * op.n_zeta + 1) // 2}
+    assert np.linalg.norm(x - exact) <= 1e-9 * np.linalg.norm(exact)
+
+    g = jnp.asarray(rng.normal(size=op.total_size) * np.asarray(op.active_dof_mask()))
+    def objective(b):
+        return jnp.dot(g, solve(op, b, method="block_tridiagonal_truncated",
+                                tier1_keep_lowest=op.n_xi, emit=None).x)
+    adjoint = np.linalg.solve(a.T, np.asarray(g))
+    grad = np.asarray(jax.grad(objective)(op.rhs()))
+    assert np.linalg.norm(grad - adjoint) <= 1e-9 * np.linalg.norm(adjoint)
+    tangent = jax.jvp(objective, (op.rhs(),), (rhs[:, 0],))[1]
+    assert abs(float(tangent) - float(np.dot(adjoint, np.asarray(rhs[:, 0])))) <= 1e-9 * abs(float(tangent))
+
+
+@pytest.mark.parametrize("change", [
+    dict(Er="0.5", useDKESExBDrift=".true."),  # ExB anticommutes with the reflection
+    dict(thetaDerivativeScheme="103"),  # an upwind stencil has no parity
+])
+def test_decks_breaking_the_reflection_keep_full_size_chains(monkeypatch, change) -> None:
+    op = _pas_deck(**change)
+    assert not solve_modules._parity_reducible(op)
+    _, sizes = _truncated_block_sizes(monkeypatch, op, op.rhs()[:, None])
+    assert sizes == {op.n_theta * op.n_zeta}
+
+
+def test_non_stellarator_symmetric_field_and_traced_operator_are_not_reduced() -> None:
+    assert not solve_modules._parity_reducible(_load_op("nonstelsym_vmec_tiny_scheme5"))
+    op = _pas_deck()
+    assert solve_modules._parity_reducible(op)
+    seen = []
+    jax.jit(lambda o: seen.append(solve_modules._parity_reducible(o)) or o.b_hat)(op)
+    assert seen == [False]
+
+
 def test_truncated_subsystem_width_respects_memory_budget() -> None:
     op = _ramped_pas_op()
     b = int(op.n_species) * int(op.n_x)
@@ -2157,14 +2246,18 @@ def test_rounding_residual_is_accepted_at_every_rhs_scale_and_a_miss_is_not() ->
     assert solve(op, rhs, method="block_tridiagonal", tol=0.0).converged  # tol = 0: the rounding floor
 
 
-def test_the_truncated_first_sweep_is_always_corrected() -> None:
+def test_the_truncated_first_sweep_is_always_corrected(monkeypatch) -> None:
     """The rounding floor never stands in for the truncated route's defect correction.
 
-    With a Z = 6 impurity at nu_n = 0.1 the first sweep's retained blocks are
-    1e-6 off while its normwise backward error is a few eps, inside the floor;
-    one correction brings the retained blocks to rounding.
+    With a Z = 6 impurity at nu_n = 0.1 the first full-size sweep's retained
+    blocks are 1e-6 off while its normwise backward error is a few eps, inside
+    the floor; one correction brings the retained blocks to rounding. The deck
+    is stellarator symmetric, so the full-size chains are pinned here (the
+    half-size ones are 3e-12 off and meet the residual target).
     """
     import re
+
+    monkeypatch.setattr(solve_modules, "_parity_sectors", lambda op, rhs: ())
 
     from dkx.solve_structured import _solve_tier1_truncated
 
