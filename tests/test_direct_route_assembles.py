@@ -111,3 +111,145 @@ def test_a_small_deck_still_samples(operator, monkeypatch) -> None:
         tol=1e-10, max_dense_size=10**6,
     )
     assert len(sampled) == 1
+
+
+def _loss(op0, **kw):
+    from dataclasses import replace
+    import jax.numpy as jnp
+
+    w = jnp.asarray(np.random.default_rng(0).standard_normal(op0.total_size))
+
+    def loss(p, method="direct", k=1, **extra):
+        total = 0.0
+        for i in range(k):  # k operators, each with its own factorization
+            op = replace(op0, t_hat=op0.t_hat * p[0] * (1.0 + 0.1 * i),
+                         dphi_hat_dpsi_hat=op0.dphi_hat_dpsi_hat + p[1],
+                         dphi_hat_dpsi_hat_kinetic=op0.dphi_hat_dpsi_hat_kinetic + p[1])
+            x = solve(op, op.rhs(), method=method, emit=None, **kw, **extra).x
+            total = total + jnp.sum(w * x)
+        return total
+
+    return loss
+
+
+def _count_factorizations(monkeypatch) -> list:
+    calls: list = []
+    real = solve_modules._factor_direct
+
+    def counted(*args, **kwargs):
+        if not kwargs.get("matrix_only"):
+            calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(solve_modules, "_factor_direct", counted)
+    return calls
+
+
+@pytest.mark.parametrize("collision_operator", [0, 1])
+def test_gradients_flow_through_the_host_solves(collision_operator, monkeypatch) -> None:
+    """Eager grad, jvp and hessian of a solution functional in temperature and
+    E_r match central differences and the iterative route, at one
+    factorization per operator; jit or vmap over the operator is refused."""
+    import jax
+    import jax.numpy as jnp
+
+    op0 = dkx.run(**dict(CASE, collisionOperator=collision_operator)).operator
+    loss = _loss(op0)
+    p0 = jnp.array([1.0, 0.0])
+    factored = _count_factorizations(monkeypatch)
+    grad = np.asarray(jax.grad(loss)(p0))
+    assert len(factored) == 1
+    jax.grad(lambda p: loss(p, k=6))(p0)
+    assert len(factored) == 7
+    for i, e in enumerate(np.eye(2)):
+        np.testing.assert_allclose(jax.jvp(loss, (p0,), (jnp.asarray(e),))[1], grad[i], rtol=1e-13)
+        for h, rtol in ((1e-4, 1e-6), (1e-6, 1e-7)):  # measured 3e-8 and 2.4e-9
+            fd = (loss(p0 + h * e) - loss(p0 - h * e)) / (2 * h)
+            np.testing.assert_allclose(grad[i], fd, rtol=rtol)
+    iterative = jax.grad(lambda p: loss(p, "gmres", differentiable=True, tol=1e-12))(p0)
+    np.testing.assert_allclose(grad, iterative, rtol=1e-10)
+    np.testing.assert_allclose(  # measured 1e-13
+        jax.hessian(loss)(p0),
+        jax.hessian(lambda p: loss(p, "gmres", differentiable=True, tol=1e-12))(p0),
+        rtol=1e-9, atol=1e-12)
+    for refused, p in ((jax.jit(jax.grad(loss)), p0), (jax.vmap(jax.grad(loss)), jnp.stack([p0, p0]))):
+        with pytest.raises(NotImplementedError, match="differentiates eagerly only"):
+            refused(p)
+    rhs = op0.rhs()  # a concrete operator under jit is factored while tracing
+    np.testing.assert_allclose(
+        jax.jit(lambda b: solve(op0, b, method="direct", emit=None).x)(rhs),
+        solve(op0, rhs, method="direct", emit=None).x, rtol=1e-12, atol=1e-15)
+    with pytest.raises(ValueError, match="transpose=True needs concrete inputs"):
+        jax.jit(lambda b: solve(op0, b, method="direct", transpose=True).x)(rhs)
+
+
+def test_traced_solves_run_no_jax_and_factor_once(monkeypatch) -> None:
+    """The callbacks run with JAX unreachable; two right-hand sides and several
+    outputs cost one factorization; stale caller factors are replaced; factors do not outlive
+    the eager gradient that built them; CUDA-only is refused."""
+    from dataclasses import replace
+    import jax
+    import jax.numpy as jnp
+
+    host, calls = solve_modules._host_direct, []
+    monkeypatch.setattr(solve_modules, "_host_direct", lambda *a: calls.append(a) or host(*a))
+    op0 = dkx.run(**dict(CASE, constraintScheme=1, Ntheta=11, Nzeta=5, Nxi=8, Nx=5)).operator
+    p0 = jnp.array([1.0, 0.0])
+    factored = _count_factorizations(monkeypatch)
+    assert np.isfinite(jax.grad(_loss(op0))(p0)).all() and len(factored) == 1
+
+    def columns(s):
+        op = replace(op0, t_hat=op0.t_hat * s)
+        b = jnp.stack([op.rhs(), jnp.linspace(-1.0, 1.0, op.total_size)], axis=1)
+        return solve(op, b, method="direct", emit=None).x
+
+    jax.grad(lambda s: jnp.sum(columns(s) ** 2))(1.0)
+    jax.jacrev(lambda s: columns(s)[:5, 0])(1.0)
+    assert len(factored) == 3
+    stale = solve(replace(op0, t_hat=op0.t_hat * 1.5), op0.rhs(), method="direct", emit=None).factors
+    stale_grad = jax.grad(_loss(op0, factors=stale))(p0)
+    assert len(factored) == 5  # the stale factors, then one refactorization
+    np.testing.assert_allclose(stale_grad, jax.grad(_loss(op0))(p0), rtol=1e-8)
+
+    class NoJax:
+        def __getattr__(self, name):
+            raise AssertionError(f"a host callback reached jax ({name})")
+
+    import sys
+    for module in [m for name, m in list(sys.modules.items()) if name.startswith(("dkx", "solvax"))]:
+        for name in ("jax", "jnp"):
+            if hasattr(module, name):
+                monkeypatch.setattr(module, name, NoJax())
+    for transpose in (False, True):  # replayed with JAX unreachable, on stale factors too
+        state, _, b = [c for c in calls if c[1] == transpose][-1]
+        for replay in (state, dict(state, factors=stale, fresh=False)):
+            assert np.isfinite(host(replay, transpose, b)).all()
+    monkeypatch.undo()
+    import gc
+    import weakref
+
+    built: list = []
+    real = solve_modules._factor_direct
+
+    def tracked(*args, **kwargs):
+        out = real(*args, **kwargs)
+        if not kwargs.get("matrix_only"):
+            built.append(weakref.ref(out))
+        return out
+
+    monkeypatch.setattr(solve_modules, "_factor_direct", tracked)
+    for i in range(5):
+        jax.grad(_loss(op0))(p0 * (1.0 + 1e-3 * i))
+    gc.collect()
+    assert len(built) == 5 and sum(r() is not None for r in built) <= 1
+    jax.jvp(_loss(op0), (p0,), (p0,))
+    gc.collect()
+    assert len(built) == 6 and all(r() is None for r in built)
+    monkeypatch.undo()
+    platforms = jax.config.jax_platforms
+    jax.config.update("jax_platforms", "cuda")
+    try:
+        with pytest.raises(RuntimeError, match="JAX_PLATFORMS=cuda,cpu"):
+            jax.grad(_loss(op0))(p0)
+    finally:
+        jax.config.update("jax_platforms", platforms)

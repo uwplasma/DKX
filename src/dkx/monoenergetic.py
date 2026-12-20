@@ -114,8 +114,11 @@ from .runtime import configure as _configure_runtime
 
 _configure_runtime()
 
+import jax
 import jax.numpy as jnp  # noqa: E402
+from solvax import chunk_map
 
+from .batch import auto_chunk_size
 from .collisions import (  # noqa: E402
     make_pitch_angle_scattering_v3_operator,
     nu_d_hat_pitch_angle_scattering_v3,
@@ -499,7 +502,8 @@ def monoenergetic_database_from_operator(
         r_hat: effective radius of the surface (``sqrt(2 psiHat/B0)``).
         solve_method, tol: forwarded to :func:`dkx.solve.solve`.
         differentiable: use implicit-differentiation solves and skip host
-            convergence checks (keeps the scan traceable).
+            convergence checks (keeps the scan traceable); all points are then
+            one batched solve, so the compiled program does not grow with the grid.
         deck_text: provenance string stored on the database.
         emit: optional per-point progress sink (e.g. ``print``); it formats
             the values, so leave it ``None`` under ``jax.grad``/``jax.jit``.
@@ -526,30 +530,97 @@ def monoenergetic_database_from_operator(
     )
 
     layout, vgrid, _surface, species = operator_containers(op)
-    rows: dict[str, list[list[jnp.ndarray]]] = {k: [] for k in ("d11", "d13", "d31", "d33")}
-    warm: SolveResult | None = None
-    for nu_prime in nu_values:
-        cols: dict[str, list[jnp.ndarray]] = {k: [] for k in rows}
-        for e_star in er_values:
-            op_point = _operator_at(
-                op,
-                nu_prime=nu_prime,
-                e_star=e_star,
-                g_hat=g_hat,
-                i_hat=i_hat,
-                iota=iota,
-                b0_over_bbar=b0_over_bbar,
+    flux = (g_hat, i_hat, iota, b0_over_bbar, r_hat)
+
+    def solve_point(
+        nu_prime,
+        e_star,
+        g_hat,
+        i_hat,
+        iota,
+        b0_over_bbar,
+        r_hat,
+        warm: SolveResult | None = None,
+    ):
+        op_point = _operator_at(
+            op,
+            nu_prime=nu_prime,
+            e_star=e_star,
+            g_hat=g_hat,
+            i_hat=i_hat,
+            iota=iota,
+            b0_over_bbar=b0_over_bbar,
+        )
+        rhs = jnp.stack([op_point.rhs(which_rhs) for which_rhs in (1, 2)], axis=1)
+        result = solve(
+            op_point,
+            rhs,
+            method=solve_method,
+            tol=tol,
+            differentiable=differentiable,
+            x0=None if warm is None else warm.x,
+            recycle=None if warm is None else warm.recycle,
+        )
+        _, _, surface, _ = operator_containers(op_point)
+        tm = transport_matrix_from_state_vectors(
+            layout, vgrid, surface, species, jnp.asarray(result.x).T,
+            rhs_mode=3, delta=op_point.delta, alpha=op_point.alpha,
+            g_hat=g_hat, i_hat=i_hat, iota=iota, b0_over_bbar=b0_over_bbar,
+        )  # fmt: skip
+        point = monoenergetic_dstar_from_transport_matrix(
+            tm,
+            nu_prime=nu_prime,
+            delta=op.delta,
+            g_hat=g_hat,
+            i_hat=i_hat,
+            iota=iota,
+            b0_over_bbar=b0_over_bbar,
+            fsab_hat2=op.fsab_hat2,
+            r_hat=r_hat,
+            x0=x0,
+            w0=w0,
+            nu_d_hat_x0=nu_d_hat_x0,
+            z=op.z_s[0],
+            m_hat=op.m_hat[0],
+            t_hat=op.t_hat[0],
+        )
+        return point, result
+
+    def report(nu_prime, e_star, point: DStarPoint) -> None:
+        if emit is not None:
+            emit(
+                f"  nuPrime={nu_prime:12.5e}  EStar={e_star:12.5e}  "
+                f"D11*={float(point.d11_star):12.5e}  D31*={float(point.d31_star):12.5e}  "
+                f"D13*={float(point.d13_star):12.5e}  D33*={float(point.d33_star):12.5e}"
             )
-            rhs = jnp.stack([op_point.rhs(which_rhs) for which_rhs in (1, 2)], axis=1)
-            result = solve(
-                op_point,
-                rhs,
-                method=solve_method,
-                tol=tol,
-                differentiable=differentiable,
-                x0=None if warm is None else warm.x,
-                recycle=None if warm is None else warm.recycle,
-            )
+
+    pairs = [(nu_prime, e_star) for nu_prime in nu_values for e_star in er_values]
+    if differentiable and not any(_is_traced(v) for v in jax.tree_util.tree_leaves(op)):
+        # No warm start or host check on this route, so one compiled solve serves
+        # every point (memory-budgeted chunks): the trace does not grow with the grid.
+        # The map is compiled once per operator, as in dkx.batch (an eager map over a
+        # fresh closure compiles on every call); a traced operator keeps the loop.
+        # Concrete flux functions still meet the per-point scalar checks first.
+        nu_n_from_nu_prime(nu_prime=1.0, b0_over_bbar=b0_over_bbar, g_hat=g_hat, i_hat=i_hat,
+                           iota=iota)  # fmt: skip
+        d_phi_hat_d_psi_hat_from_e_star(e_star=1.0, alpha=op.alpha, delta=op.delta, iota=iota,
+                                        b0_over_bbar=b0_over_bbar, g_hat=g_hat)  # fmt: skip
+        chunk = auto_chunk_size(op, len(pairs))
+
+        def scan(nu_e, *flux):
+            return chunk_map(lambda p: solve_point(p[0], p[1], *flux)[0], nu_e,
+                             chunk_size=chunk, backend="native")  # fmt: skip
+
+        fns = op.__dict__.setdefault("_batched_solve_fns", {})
+        key = ("monoenergetic", solve_method, tol, chunk)
+        scan = fns.setdefault(key, jax.jit(scan))
+        points = scan(jnp.asarray(pairs, dtype=jnp.float64), *flux)
+        for i, (nu_prime, e_star) in enumerate(pairs if emit is not None else []):
+            report(nu_prime, e_star, DStarPoint(*(v[i] for v in points)))
+    else:
+        found, warm = [], None
+        for nu_prime, e_star in pairs:
+            point, result = solve_point(nu_prime, e_star, *flux, warm)
             if not (differentiable or result.converged):
                 raise RuntimeError(
                     f"monoenergetic scan point (nuPrime={nu_prime}, EStar={e_star}) did not "
@@ -557,46 +628,15 @@ def monoenergetic_database_from_operator(
                     f"residuals={np.asarray(result.residual_norms)!r})"
                 )
             warm = None if differentiable else result
-            _, _, surface, _ = operator_containers(op_point)
-            tm = transport_matrix_from_state_vectors(
-                layout, vgrid, surface, species, jnp.asarray(result.x).T,
-                rhs_mode=3, delta=op_point.delta, alpha=op_point.alpha,
-                g_hat=g_hat, i_hat=i_hat, iota=iota, b0_over_bbar=b0_over_bbar,
-            )  # fmt: skip
-            point = monoenergetic_dstar_from_transport_matrix(
-                tm,
-                nu_prime=nu_prime,
-                delta=op.delta,
-                g_hat=g_hat,
-                i_hat=i_hat,
-                iota=iota,
-                b0_over_bbar=b0_over_bbar,
-                fsab_hat2=op.fsab_hat2,
-                r_hat=r_hat,
-                x0=x0,
-                w0=w0,
-                nu_d_hat_x0=nu_d_hat_x0,
-                z=op.z_s[0],
-                m_hat=op.m_hat[0],
-                t_hat=op.t_hat[0],
-            )
             if not differentiable:
                 _warn_if_pitch_underresolved(point.nu_star, op.n_xi)
-            cols["d11"].append(point.d11_star)
-            cols["d13"].append(point.d13_star)
-            cols["d31"].append(point.d31_star)
-            cols["d33"].append(point.d33_star)
-            if emit is not None:
-                emit(
-                    f"  nuPrime={nu_prime:12.5e}  EStar={e_star:12.5e}  "
-                    f"D11*={float(point.d11_star):12.5e}  D31*={float(point.d31_star):12.5e}  "
-                    f"D13*={float(point.d13_star):12.5e}  D33*={float(point.d33_star):12.5e}"
-                )
-        for key in rows:
-            rows[key].append(cols[key])
+            report(nu_prime, e_star, point)
+            found.append(point)
+        points = DStarPoint(*(jnp.stack(v) for v in zip(*found)))
 
     def _grid(key: str) -> jnp.ndarray:
-        return jnp.stack([jnp.stack(col) for col in rows[key]])
+        shape = (len(nu_values), len(er_values))
+        return jnp.reshape(getattr(points, f"{key}_star"), shape)
 
     return MonoenergeticDatabase(
         nu_prime=jnp.asarray(nu_values, dtype=jnp.float64),

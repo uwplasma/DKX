@@ -310,7 +310,7 @@ def _backward_error_floor(a_norm, x_norm, b_norm):
     direct solves that can also estimate the forward error by solving the
     defect equation.
     """
-    return jnp.minimum(
+    return np.minimum(  # host arithmetic: the callers hold concrete norms
         _ADJOINT_FLOOR_SLACK * _EPS64 * (a_norm * x_norm + b_norm),
         _ADJOINT_FLOOR_MAX_RELATIVE * b_norm,
     )

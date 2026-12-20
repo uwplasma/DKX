@@ -192,3 +192,29 @@ def test_concrete_inputs_keep_their_validation_and_float_scalars() -> None:
     db = monoenergetic_database_from_operator(op, [0.2], iota=iota0, **flux)
     for name in ("x0", "w0", "nu_d_hat_x0", "delta", "alpha", "g_hat", "i_hat", "iota", "b0_over_bbar", "r_hat"):
         assert type(getattr(db, name)) is float, name
+
+
+def test_differentiable_scan_traces_one_solve_for_any_grid_size() -> None:
+    """The differentiable scan is one batched solve: more points add only their bookkeeping.
+
+    A loop over the points adds a whole solve to the trace per point (687
+    equations for 2 points, 1926 for 6 when this test was written).
+    """
+    import jax
+    import jax.numpy as jnp
+
+    from dkx.monoenergetic import monoenergetic_database_from_operator
+
+    op, flux, iota0, _ = _setup()
+
+    def n_equations(n: int) -> int:
+        def d11(nu):
+            db = monoenergetic_database_from_operator(
+                op, nu, (0.0, 1e-2), iota=iota0, differentiable=True, **flux
+            )
+            return db.d11_star
+
+        return len(jax.make_jaxpr(d11)(jnp.linspace(0.1, 1.0, n)).eqns)
+
+    small, large = n_equations(1), n_equations(3)
+    assert large - small < small / 2, (small, large)
