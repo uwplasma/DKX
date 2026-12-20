@@ -435,7 +435,7 @@ def solve(
        direct solve of the Fortran-style simplified coarse operator;
     3. **sparse direct** (``"direct"``) on explicit request, or automatically
        when recycled Krylov breaches its iteration cap - host factorization of
-       the materialized matrix, on the host, loud. SuperLU is the
+       the materialized matrix, loud. SuperLU is the
        default; MUMPS is an explicit experimental option.
 
     Args:
@@ -456,7 +456,8 @@ def solve(
         differentiable: wrap the solution in
             ``solvax.implicit.linear_solve`` so ``jax.grad`` flows through
             (full-state structured and recycled Krylov; sparse direct always
-            differentiates traced inputs).
+            differentiates traced inputs, holds every solve to ``tol`` itself
+            and returns NaN on a miss, so ``check_adjoint`` does not apply).
             Generated full recovery builds its transpose from the generated
             RHS pullback; partial recovery retains the reduced-system derivative.
         check_adjoint: (differentiable routes, default on) return NaN when the

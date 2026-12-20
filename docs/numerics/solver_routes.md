@@ -453,7 +453,7 @@ against 387 million) and is not exposed.
 
 **Differentiation.** Under `jax.grad`, `jax.jvp` or `jax.jit` the host solves run
 as callbacks inside `jax.lax.custom_linear_solve`, and the transposed solve reuses
-the forward factors ({doc}`differentiation`). Without tracing it has an explicit
+the forward factors; the CPU platform must stay enabled ({doc}`differentiation`). Without tracing it has an explicit
 adjoint: `solve(..., factors=..., transpose=True)` solves $A^\mathsf{T}u = b$ from
 the stored factors ({doc}`factor_reuse`).
 

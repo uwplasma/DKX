@@ -52,14 +52,34 @@ converged state. Forward mode (`jax.jvp`, `jax.jacfwd`) works through the same
 wrapper.
 
 The sparse direct route factors on the host. When its inputs are traced
-(`jax.grad`, `jax.jvp`, `jax.jit`) each solve becomes a `jax.pure_callback` into
-that host route inside `jax.lax.custom_linear_solve`, with the operator's action
-as the traced matvec; the transposed and tangent solves reuse the forward
-factors, so a gradient costs one factorization. A solve that misses `tol`
-returns NaN. Every call copies its operands to the host, and `vmap` runs the
-callback once per batch element. Without tracing, a host workflow passes the
-stored factors back with `solve(..., factors=result.factors, transpose=True)`,
-at 0.15 of a primal ({doc}`factor_reuse`).
+(`jax.grad`, `jax.jvp`, `jax.jit`, `jax.vmap`) each solve is a
+`jax.pure_callback` inside `jax.lax.custom_linear_solve`, with the pinned
+operator's action as the traced matvec. The callbacks run NumPy and SciPy on
+stored factors: a solve, one defect correction against the assembled matrix,
+and the route's tolerance test with its rounding-floor acceptance. A solve
+that misses `tol` returns NaN; `converged` stays `True` under tracing, as on
+every traced route, and `check_adjoint` does not apply.
+
+The forward, tangent and transposed solves of one operator share one
+factorization, and a gradient through `k` operators costs `k` while `k` is at
+most 4 (the cache size). The cache releases an entry once a forward and a
+transposed solve have both used it, so nothing stays alive after `jax.grad`;
+forward-only or `jax.jvp` use keeps at most 4 factorizations. When the
+operator is concrete while tracing (eager `jax.grad` or `jax.jvp`), the matrix
+is assembled and factored before any callback runs. When the operator is itself
+traced (under `jax.jit` or `jax.vmap`), the first callback for that operator
+assembles the matrix with the operator's JAX products, a JAX call inside a
+callback, which JAX documents as able to deadlock when the main thread has
+queued work that waits on the callback. A `vmap` over the right-hand side
+alone is one multi-column solve.
+
+The callbacks run on the host CPU, so the CPU platform must be visible: on a
+GPU host use `JAX_PLATFORMS=cuda,cpu` or leave it unset; `JAX_PLATFORMS=cuda`
+is refused with that message. Every call copies its operands to the host, and
+under sharding they are gathered to one device. Without tracing, a host
+workflow passes the stored factors back with
+`solve(..., factors=result.factors, transpose=True)`, at 0.15 of a primal
+({doc}`factor_reuse`).
 
 ## What is differentiable
 

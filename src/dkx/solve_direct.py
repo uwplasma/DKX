@@ -1,7 +1,8 @@
 """Sparse direct route of :func:`dkx.solve.solve` (code name ``tier3``).
 
 Host CSR assembly, SuperLU or MUMPS factors, refinement and factor reuse;
-differentiable through host callbacks (:func:`_traced_direct`). The referee and the fallback when recycled Krylov stalls.
+differentiable through host callbacks (:func:`_traced_direct`). The referee
+and the fallback when recycled Krylov stalls.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 from typing import Callable
+from collections import OrderedDict
 from functools import partial
 import hashlib
 import inspect
@@ -41,6 +43,10 @@ from dkx.drift_kinetic import (  # noqa: E402
     KineticOperator,
 )
 from dkx.solve_common import (  # noqa: E402
+    _ADJOINT_FLOOR_MAX_RELATIVE,
+    _ADJOINT_FLOOR_SLACK,
+    _ADJOINT_NORM_PROBES,
+    _EPS64,
     SolveResult,
     _converged_flag,
     _pinned_matvecs,
@@ -204,7 +210,8 @@ class DirectFactors:
             if transpose
             else (self.row_scale, self.column_scale)
         )
-        y = np.asarray(self.lu.solve(b * pre[:, None], trans="T" if transpose else "N"))
+        solve = getattr(self.lu, "_solve_numpy", self.lu.solve)  # NumPy in, NumPy out
+        y = np.asarray(solve(b * pre[:, None], trans="T" if transpose else "N"))
         x = y * post[:, None]
         return x[:, 0] if squeeze else x
 
@@ -313,8 +320,9 @@ def _factor_direct(
     rhs_nbytes: int = 0,
     emit: Callable[[str], None] | None,
     out_of_core: bool = False,
+    built: tuple | None = None,
 ) -> DirectFactors:
-    """Assemble, equilibrate and factor the operator once."""
+    """Assemble (unless ``built`` holds the matrix and products), equilibrate and factor."""
     if direct_backend == "mumps":
         if "backend" not in inspect.signature(SpluFactorization).parameters:
             raise ImportError(
@@ -326,6 +334,41 @@ def _factor_direct(
             raise ValueError("direct_backend='mumps' requires a memory budget")
         if out_of_core and "out_of_core" not in inspect.signature(SpluFactorization).parameters:
             raise ImportError("direct_out_of_core requires a SOLVAX release with out_of_core")
+    matrix, products = built or _direct_matrix(op, max_dense_size, direct_backend, emit)
+    # A factorization chooses its pivots from the matrix it is handed, and these
+    # rows carry streaming, collision and constraint terms at once. Scaling
+    # first is what keeps those pivots meaningful.
+    scaling = equilibrate(matrix)
+    workspace_limit = None
+    if direct_backend == "superlu":
+        # Keep the released SOLVAX 0.24 constructor path byte-for-byte simple.
+        lu = SpluFactorization(scaling.matrix)
+    else:
+        workspace_limit = _mumps_workspace_limit_bytes(
+            scaling.matrix, rhs_nbytes=rhs_nbytes,
+            memory_budget_bytes=memory_budget_bytes,
+        )
+        lu = SpluFactorization(
+            scaling.matrix,
+            backend="mumps",
+            memory_limit_bytes=workspace_limit,
+            memory_safety_factor=_MUMPS_MEMORY_SAFETY_FACTOR,
+            **({"out_of_core": True} if out_of_core else {}),
+        )
+    return DirectFactors(
+        lu=lu,
+        row_scale=np.asarray(scaling.row_scale),
+        column_scale=np.asarray(scaling.column_scale),
+        total_size=op.total_size,
+        products=products,
+        nnz=int(matrix.nnz),
+        backend=direct_backend,
+        memory_budget_bytes=memory_budget_bytes,
+        workspace_limit_bytes=workspace_limit,
+    )
+
+def _direct_matrix(op, max_dense_size, direct_backend, emit):
+    """The pinned operator as CSR, and the products its assembly cost (0 if sampled)."""
     n = op.total_size
     assembled = None
     if n > max_dense_size:
@@ -360,37 +403,7 @@ def _factor_direct(
             "nonzeros; host fallback path.",
         )
         matrix = assembled.matrix
-    # A factorization chooses its pivots from the matrix it is handed, and these
-    # rows carry streaming, collision and constraint terms at once. Scaling
-    # first is what keeps those pivots meaningful.
-    scaling = equilibrate(matrix)
-    workspace_limit = None
-    if direct_backend == "superlu":
-        # Keep the released SOLVAX 0.24 constructor path byte-for-byte simple.
-        lu = SpluFactorization(scaling.matrix)
-    else:
-        workspace_limit = _mumps_workspace_limit_bytes(
-            scaling.matrix, rhs_nbytes=rhs_nbytes,
-            memory_budget_bytes=memory_budget_bytes,
-        )
-        lu = SpluFactorization(
-            scaling.matrix,
-            backend="mumps",
-            memory_limit_bytes=workspace_limit,
-            memory_safety_factor=_MUMPS_MEMORY_SAFETY_FACTOR,
-            **({"out_of_core": True} if out_of_core else {}),
-        )
-    return DirectFactors(
-        lu=lu,
-        row_scale=np.asarray(scaling.row_scale),
-        column_scale=np.asarray(scaling.column_scale),
-        total_size=n,
-        products=0 if assembled is None else int(assembled.products),
-        nnz=int(matrix.nnz),
-        backend=direct_backend,
-        memory_budget_bytes=memory_budget_bytes,
-        workspace_limit_bytes=workspace_limit,
-    )
+    return matrix, 0 if assembled is None else int(assembled.products)
 
 #: Defect-correction sweeps the sparse direct route runs on its stored factors.
 #: One is what a fresh factorization needs to turn the factorization's residual
@@ -427,40 +440,114 @@ def _direct_refine(
     # the caller's convergence check is that defect and costs no further apply.
     return x, defect
 
-#: Factors of the last traced solve, keyed by its operator, so the transposed
-#: (reverse-mode) and tangent solves of the same operator reuse them. XLA may
-#: run the callbacks in either order or at once; the lock makes the first build.
-_TRACED_FACTORS: dict = {}
+#: Factors and matrices of traced solves, by operator, backend and budget. An
+#: entry is released once both a forward and a transposed solve have used it, in
+#: either order (XLA may run them in either), so a gradient leaves none behind;
+#: forward-only and tangent use keeps at most ``_TRACED_CACHE_SIZE``, oldest
+#: dropped first. The lock serializes the callbacks.
+_TRACED_CACHE: OrderedDict = OrderedDict()
+_TRACED_CACHE_SIZE = 4
 _TRACED_LOCK = threading.Lock()
 
 
-def _traced_direct(op, rhs2d, host, factors):
-    """``A x = b`` under jit/grad: implicit differentiation through ``op.apply``.
+def _host_direct(factors, matrix, b, *, transpose, sweeps, tol, atol):
+    """NumPy/SciPy solve with defect correction against the CSR matrix.
 
-    Every solve, forward, tangent or transposed, is a host callback into the
-    concrete route, so scaling, refinement, backends and checks are unchanged;
-    a solve that misses ``tol`` returns NaN. ``dA/dp`` comes from the traced
-    pinned operator in ``custom_linear_solve``.
+    Accepts a column inside ``tol``, or at the rounding floor when the defect
+    solve bounds the forward error, as :func:`_converged_flag` does; NaN otherwise.
+    """
+    a = matrix.T if transpose else matrix
+    x = factors.solve(b, transpose=transpose)
+    defect = b - a @ x
+    for _ in range(sweeps):
+        x = x + factors.solve(defect, transpose=transpose)
+        defect = b - a @ x
+    res, bn, xn = (np.linalg.norm(v, axis=0) for v in (defect, b, x))
+    ok = res <= np.maximum(atol, tol * bn)
+    if np.all(np.isfinite(res)) and not np.all(ok):
+        probes = np.random.default_rng(0).choice([-1.0, 1.0], (a.shape[1], _ADJOINT_NORM_PROBES))
+        a_norm = np.max(np.linalg.norm(a @ probes, axis=0)) / np.sqrt(a.shape[1])
+        floor = np.minimum(_ADJOINT_FLOOR_SLACK * _EPS64 * (a_norm * xn + bn),
+                           _ADJOINT_FLOOR_MAX_RELATIVE * bn)
+        dx = np.linalg.norm(factors.solve(defect, transpose=transpose), axis=0)
+        ok |= (xn > 0) & (res <= floor) & (dx <= max(tol, _ADJOINT_FLOOR_SLACK * _EPS64) * xn)
+    return x, bool(np.all(ok & np.isfinite(res)))
+
+
+def _traced_direct(op, rhs2d, *, factors, build, factor, admit, options, tol, atol):
+    """``A x = b`` under jit/grad/jvp/vmap by implicit differentiation.
+
+    ``custom_linear_solve`` takes ``dA/dp`` from the traced pinned operator;
+    each solve is a ``pure_callback`` that runs NumPy/SciPy on stored factors.
+    The matrix and its factors are built outside the callbacks when the
+    operator is concrete while tracing (eager grad/jvp). When it is not (an
+    operator traced by jit or vmap), the first callback for that operator has
+    to assemble it with the operator's own JAX products: the one JAX call left
+    inside a callback. Caller ``factors`` come first, are corrected against
+    the operator and replaced by a fresh factorization when they miss ``tol``.
     """
     leaves, treedef = jax.tree_util.tree_flatten(jax.lax.stop_gradient(op))
+    cores = [np.ndim(leaf) for leaf in leaves]
 
-    def run(transpose, leaves, b):
-        leaves = [np.asarray(leaf) for leaf in leaves]
-        digest = hashlib.blake2b(str(treedef).encode(), digest_size=16)
+    def key_of(leaves):
+        digest = hashlib.blake2b(f"{treedef}{options}{id(factors)}".encode(), digest_size=16)
         for leaf in leaves:
             digest.update(f"{leaf.shape}{leaf.dtype.str}".encode() + leaf.tobytes())
-        key = digest.digest()
-        concrete = jax.tree_util.tree_unflatten(treedef, [jnp.asarray(leaf) for leaf in leaves])
+        return digest.digest()
+
+    def entry(leaves, key, use):
+        if key not in _TRACED_CACHE:
+            concrete = jax.tree_util.tree_unflatten(treedef, [jnp.asarray(v) for v in leaves])
+            built = build(concrete)
+            _TRACED_CACHE[key] = [factors or factor(concrete, built), built, concrete, factors is None, set()]
+        elif admit is not None:
+            admit()
+        value = _TRACED_CACHE.pop(key)
+        value[4].add(use)
+        if not {False, True} <= value[4]:
+            _TRACED_CACHE[key] = value
+            while len(_TRACED_CACHE) > _TRACED_CACHE_SIZE:
+                _TRACED_CACHE.popitem(last=False)
+        return value
+
+    def solve_one(transpose, leaves, b):
+        key = key_of(leaves)
+        lu, built, concrete, fresh, _ = value = entry(leaves, key, transpose)
+        x, ok = _host_direct(lu, built[0], b, transpose=transpose, tol=tol, atol=atol,
+                             sweeps=_DIRECT_REFINEMENT_SWEEPS if fresh else _DIRECT_REUSE_REFINEMENT_SWEEPS)
+        if not ok and not fresh:
+            lu = value[0] = factor(concrete, built)
+            value[3] = True
+            x, ok = _host_direct(lu, built[0], b, transpose=transpose, tol=tol,
+                                 atol=atol, sweeps=_DIRECT_REFINEMENT_SWEEPS)
+        return x if ok else np.full(b.shape, np.nan)
+
+    def run(transpose, b, *leaves):
+        # vmap_method="expand_dims": leading batch axes, size 1 where unbatched.
+        leaves = [np.asarray(v) for v in leaves]
+        b = np.asarray(b)
+        batch = np.broadcast_shapes(b.shape[:-2], *(v.shape[: v.ndim - c] for v, c in zip(leaves, cores)))
         with _TRACED_LOCK:
-            result = host(concrete, b, factors=_TRACED_FACTORS.get(key, factors), transpose=transpose)
-            _TRACED_FACTORS.clear()
-            _TRACED_FACTORS[key] = result.factors
-        return np.asarray(result.x) if result.converged else np.full(b.shape, np.nan)
+            if all(v.shape[: v.ndim - c] == (1,) * (v.ndim - c) for v, c in zip(leaves, cores)):
+                # One operator: every batched right-hand side is a column of one solve.
+                cols = np.broadcast_to(b, batch + b.shape[-2:]).reshape(-1, *b.shape[-2:])
+                x = solve_one(transpose, [v.reshape(v.shape[v.ndim - c:]) for v, c in zip(leaves, cores)],
+                              np.concatenate(list(cols), axis=1))
+                return np.stack(np.split(x, len(cols), axis=1)).reshape(batch + b.shape[-2:])
+            out = []
+            for i in np.ndindex(*batch):
+                pick = [np.broadcast_to(v, batch + v.shape[v.ndim - c:])[i] for v, c in zip(leaves, cores)]
+                out.append(solve_one(transpose, pick, np.broadcast_to(b, batch + b.shape[-2:])[i]))
+            return np.stack(out).reshape(batch + b.shape[-2:])
+
+    if not _is_traced(*leaves):
+        with _TRACED_LOCK:  # build now, outside any callback
+            entry([np.asarray(v) for v in leaves], key_of([np.asarray(v) for v in leaves]), None)
 
     def callback(transpose):
         return lambda _, b: jax.pure_callback(
-            partial(run, transpose), jax.ShapeDtypeStruct(b.shape, b.dtype), leaves, b,
-            vmap_method="sequential",
+            partial(run, transpose), jax.ShapeDtypeStruct(b.shape, b.dtype), b, *leaves,
+            vmap_method="expand_dims",
         )
 
     apply = jax.vmap(_pinned_matvecs(op)[0], 1, 1)
@@ -482,25 +569,23 @@ def _solve_tier3(
     emit: Callable[[str], None] | None = print,
 ) -> SolveResult:
     _require_solvax()
-    if _is_traced(rhs2d, *jax.tree_util.tree_leaves(op)):
-        if transpose:
-            raise ValueError("transpose=True needs concrete inputs; jax.grad builds the adjoint")
-        host = partial(
-            _solve_tier3, tol=tol, atol=atol, max_dense_size=max_dense_size,
-            direct_backend=direct_backend, direct_memory_budget_gb=direct_memory_budget_gb,
-            direct_out_of_core=direct_out_of_core, emit=emit,
+    traced = _is_traced(rhs2d, *jax.tree_util.tree_leaves(op))
+    if traced and transpose:
+        raise ValueError("transpose=True needs concrete inputs; jax.grad builds the adjoint")
+    platforms = jax.config.jax_platforms
+    if traced and platforms and "cpu" not in platforms.lower():
+        raise RuntimeError(
+            "a traced direct solve runs on the host through jax.pure_callback, which "
+            f"needs the CPU platform; JAX_PLATFORMS is {platforms!r}: use "
+            "JAX_PLATFORMS=cuda,cpu or leave it unset"
         )
-        x = _traced_direct(op, jnp.asarray(rhs2d), host, factors)
-        res = jnp.linalg.norm(rhs2d - jax.vmap(_pinned_matvecs(op)[0], 1, 1)(x), axis=0)
-        return SolveResult(x=x, method="direct", iterations=None, residual_norms=res,
-                           converged=True, recycle=None, timings={})
     if factors is not None and factors.total_size != op.total_size:
         raise ValueError(
             f"the factors passed in are of size {factors.total_size} and this "
             f"operator is {op.total_size}; a factorization is only reusable "
             "for an operator of its own shape"
         )
-    rhs = np.asarray(rhs2d)
+    rhs = rhs2d if traced else np.asarray(rhs2d)
     if rhs.ndim == 1:
         rhs = rhs[:, None]
     # The native matrix is float64 in DKX.  Account for conversion to that dtype
@@ -528,6 +613,26 @@ def _solve_tier3(
         memory_budget_bytes = requested_budget_bytes
     if backend == "mumps" and memory_budget_bytes is None:
         raise ValueError("direct_backend='mumps' requires a memory budget")
+    if traced:
+        factor = partial(
+            _factor_direct, max_dense_size=max_dense_size, direct_backend=backend,
+            memory_budget_bytes=memory_budget_bytes, rhs_nbytes=rhs_work_nbytes, emit=emit,
+            out_of_core=direct_out_of_core,
+        )
+        x = _traced_direct(
+            op, jnp.asarray(rhs), factors=factors, tol=tol, atol=atol,
+            build=lambda o: _direct_matrix(o, max_dense_size, backend, emit),
+            factor=lambda o, built: factor(o, built=built),
+            admit=None if backend != "mumps" else partial(
+                _admit_mumps_reuse, rhs_nbytes=rhs_work_nbytes,
+                memory_budget_bytes=memory_budget_bytes),
+            options=(max_dense_size, backend, memory_budget_bytes, direct_out_of_core),
+        )
+        res = jnp.linalg.norm(rhs - jax.vmap(_pinned_matvecs(op)[0], 1, 1)(x), axis=0)
+        # Under tracing ``converged`` stays True, as on every traced route: a
+        # solve that misses ``tol`` returns NaN instead.
+        return SolveResult(x=x, method="direct", iterations=None, residual_norms=res,
+                           converged=True, recycle=None, timings={})
 
     def _build_factors() -> DirectFactors:
         if backend == "superlu":

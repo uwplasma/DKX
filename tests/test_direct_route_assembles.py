@@ -113,31 +113,43 @@ def test_a_small_deck_still_samples(operator, monkeypatch) -> None:
     assert len(sampled) == 1
 
 
+def _loss(op0, **kw):
+    from dataclasses import replace
+    import jax.numpy as jnp
+
+    w = jnp.asarray(np.random.default_rng(0).standard_normal(op0.total_size))
+
+    def loss(p, method="direct", k=1, **extra):
+        total = 0.0
+        for i in range(k):  # k operators, each with its own factorization
+            op = replace(op0, t_hat=op0.t_hat * p[0] * (1.0 + 0.1 * i),
+                         dphi_hat_dpsi_hat=op0.dphi_hat_dpsi_hat + p[1],
+                         dphi_hat_dpsi_hat_kinetic=op0.dphi_hat_dpsi_hat_kinetic + p[1])
+            x = solve(op, op.rhs(), method=method, emit=None, **kw, **extra).x
+            total = total + jnp.sum(w * x)
+        return total
+
+    return loss
+
+
 @pytest.mark.parametrize("collision_operator", [0, 1])
 def test_gradients_flow_through_the_host_solves(collision_operator, monkeypatch) -> None:
     """grad, jvp and jit(grad) of a solution functional in temperature and E_r
-    match central differences, the iterative route's implicit gradient, and
-    cost one factorization for the forward and the transposed solve."""
-    from dataclasses import replace
+    match central differences and the iterative route's implicit gradient; a
+    gradient costs one factorization per operator and leaves no factors alive."""
     import jax
     import jax.numpy as jnp
 
     op0 = dkx.run(**dict(CASE, collisionOperator=collision_operator)).operator
-    w = jnp.asarray(np.random.default_rng(0).standard_normal(op0.total_size))
-
-    def loss(p, method="direct", **kw):
-        op = replace(op0, t_hat=op0.t_hat * p[0],
-                     dphi_hat_dpsi_hat=op0.dphi_hat_dpsi_hat + p[1],
-                     dphi_hat_dpsi_hat_kinetic=op0.dphi_hat_dpsi_hat_kinetic + p[1])
-        return jnp.sum(w * solve(op, op.rhs(), method=method, emit=None, **kw).x)
-
+    loss = _loss(op0)
     p0 = jnp.array([1.0, 0.0])
+    solve_modules._TRACED_CACHE.clear()  # jax.jvp elsewhere keeps up to four entries
     factored = _spy(monkeypatch, solve_modules, "_factor_direct")
     grad = np.asarray(jax.grad(loss)(p0))
-    assert len(factored) == 1
-    solve_modules._TRACED_FACTORS.clear()
+    assert len(factored) == 1 and not solve_modules._TRACED_CACHE
     np.testing.assert_allclose(jax.jit(jax.grad(loss))(p0), grad, rtol=1e-13)
-    assert len(factored) == 2
+    jax.grad(lambda p: loss(p, k=2))(p0)
+    assert len(factored) == 4 and not solve_modules._TRACED_CACHE
     for i, e in enumerate(np.eye(2)):
         np.testing.assert_allclose(jax.jvp(loss, (p0,), (jnp.asarray(e),))[1], grad[i], rtol=1e-13)
         for h, rtol in ((1e-4, 1e-6), (1e-6, 1e-7)):  # measured 3e-8 and 2.4e-9
@@ -147,3 +159,28 @@ def test_gradients_flow_through_the_host_solves(collision_operator, monkeypatch)
     np.testing.assert_allclose(grad, iterative, rtol=1e-10)
     with pytest.raises(ValueError, match="transpose=True needs concrete inputs"):
         jax.jit(lambda b: solve(op0, b, method="direct", transpose=True).x)(op0.rhs())
+
+
+def test_traced_solves_reuse_caller_factors_and_the_rounding_floor(monkeypatch) -> None:
+    """At a tolerance only the rounding floor meets, the transposed solve is
+    accepted on the forward factors as the forward solve is; caller factors
+    are used rather than rebuilt; a CUDA-only platform list is refused."""
+    import jax
+    import jax.numpy as jnp
+
+    op0 = dkx.run(**dict(CASE, constraintScheme=1, Ntheta=11, Nzeta=5, Nxi=8, Nx=5)).operator
+    p0 = jnp.array([1.0, 0.0])
+    solve_modules._TRACED_CACHE.clear()
+    factored = _spy(monkeypatch, solve_modules, "_factor_direct")
+    assert np.isfinite(jax.grad(_loss(op0, tol=1e-14))(p0)).all() and len(factored) == 1
+    factors = solve(op0, op0.rhs(), method="direct", emit=None).factors
+    assert len(factored) == 2
+    jax.grad(_loss(op0, factors=factors))(p0)
+    assert len(factored) == 2 and not solve_modules._TRACED_CACHE
+    platforms = jax.config.jax_platforms
+    jax.config.update("jax_platforms", "cuda")
+    try:
+        with pytest.raises(RuntimeError, match="JAX_PLATFORMS=cuda,cpu"):
+            jax.grad(_loss(op0))(p0)
+    finally:
+        jax.config.update("jax_platforms", platforms)
