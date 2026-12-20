@@ -90,11 +90,9 @@ def test_rss_evidence_falls_back_to_the_peak_then_to_nothing(monkeypatch) -> Non
         solve_direct._admit_mumps_reuse(rhs_nbytes=8, memory_budget_bytes=1 << 30)
 
 
-def test_direct_solve_refuses_tracing_and_mismatched_factors() -> None:
+def test_direct_solve_refuses_mismatched_factors() -> None:
     kw = dict(tol=1e-10, atol=0.0, max_dense_size=10)
     op = SimpleNamespace(total_size=3)
-    with pytest.raises(RuntimeError, match="non-differentiable"):
-        jax.jit(lambda r: solve_direct._solve_tier3(op, r, **kw))(jnp.ones(3))
     with pytest.raises(ValueError, match="of size 3 and this operator is 4"):
         solve_direct._solve_tier3(SimpleNamespace(total_size=4), np.ones(4), factors=_factors(), **kw)
     with pytest.raises(ValueError, match="not requested direct_backend='mumps'"):

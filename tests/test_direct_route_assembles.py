@@ -111,3 +111,39 @@ def test_a_small_deck_still_samples(operator, monkeypatch) -> None:
         tol=1e-10, max_dense_size=10**6,
     )
     assert len(sampled) == 1
+
+
+@pytest.mark.parametrize("collision_operator", [0, 1])
+def test_gradients_flow_through_the_host_solves(collision_operator, monkeypatch) -> None:
+    """grad, jvp and jit(grad) of a solution functional in temperature and E_r
+    match central differences, the iterative route's implicit gradient, and
+    cost one factorization for the forward and the transposed solve."""
+    from dataclasses import replace
+    import jax
+    import jax.numpy as jnp
+
+    op0 = dkx.run(**dict(CASE, collisionOperator=collision_operator)).operator
+    w = jnp.asarray(np.random.default_rng(0).standard_normal(op0.total_size))
+
+    def loss(p, method="direct", **kw):
+        op = replace(op0, t_hat=op0.t_hat * p[0],
+                     dphi_hat_dpsi_hat=op0.dphi_hat_dpsi_hat + p[1],
+                     dphi_hat_dpsi_hat_kinetic=op0.dphi_hat_dpsi_hat_kinetic + p[1])
+        return jnp.sum(w * solve(op, op.rhs(), method=method, emit=None, **kw).x)
+
+    p0 = jnp.array([1.0, 0.0])
+    factored = _spy(monkeypatch, solve_modules, "_factor_direct")
+    grad = np.asarray(jax.grad(loss)(p0))
+    assert len(factored) == 1
+    solve_modules._TRACED_FACTORS.clear()
+    np.testing.assert_allclose(jax.jit(jax.grad(loss))(p0), grad, rtol=1e-13)
+    assert len(factored) == 2
+    for i, e in enumerate(np.eye(2)):
+        np.testing.assert_allclose(jax.jvp(loss, (p0,), (jnp.asarray(e),))[1], grad[i], rtol=1e-13)
+        for h, rtol in ((1e-4, 1e-6), (1e-6, 1e-7)):  # measured 3e-8 and 2.4e-9
+            fd = (loss(p0 + h * e) - loss(p0 - h * e)) / (2 * h)
+            np.testing.assert_allclose(grad[i], fd, rtol=rtol)
+    iterative = jax.grad(lambda p: loss(p, "gmres", differentiable=True, tol=1e-12))(p0)
+    np.testing.assert_allclose(grad, iterative, rtol=1e-10)
+    with pytest.raises(ValueError, match="transpose=True needs concrete inputs"):
+        jax.jit(lambda b: solve(op0, b, method="direct", transpose=True).x)(op0.rhs())

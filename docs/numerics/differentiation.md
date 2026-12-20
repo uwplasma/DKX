@@ -51,10 +51,15 @@ the gradient flows through the operator's action and its transpose at the
 converged state. Forward mode (`jax.jvp`, `jax.jacfwd`) works through the same
 wrapper.
 
-The sparse direct route runs on the host and refuses `jax.grad`. A host workflow
-that needs its adjoint passes the stored factors back with
-`solve(..., factors=result.factors, transpose=True)`, at 0.15 of a primal
-({doc}`factor_reuse`).
+The sparse direct route factors on the host. When its inputs are traced
+(`jax.grad`, `jax.jvp`, `jax.jit`) each solve becomes a `jax.pure_callback` into
+that host route inside `jax.lax.custom_linear_solve`, with the operator's action
+as the traced matvec; the transposed and tangent solves reuse the forward
+factors, so a gradient costs one factorization. A solve that misses `tol`
+returns NaN. Every call copies its operands to the host, and `vmap` runs the
+callback once per batch element. Without tracing, a host workflow passes the
+stored factors back with `solve(..., factors=result.factors, transpose=True)`,
+at 0.15 of a primal ({doc}`factor_reuse`).
 
 ## What is differentiable
 

@@ -1,7 +1,7 @@
 """Sparse direct route of :func:`dkx.solve.solve` (code name ``tier3``).
 
-Host CSR assembly, SuperLU or MUMPS factors, refinement and factor reuse.
-Non-differentiable; the referee and the fallback when recycled Krylov stalls.
+Host CSR assembly, SuperLU or MUMPS factors, refinement and factor reuse;
+differentiable through host callbacks (:func:`_traced_direct`). The referee and the fallback when recycled Krylov stalls.
 """
 
 from __future__ import annotations
@@ -9,7 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 from typing import Callable
+from functools import partial
+import hashlib
 import inspect
+import threading
 import time
 
 # The JAX backend is imported below; dkx/runtime.py explains why this is here.
@@ -346,7 +349,7 @@ def _factor_direct(
         _say(
             emit,
             f"[dkx.solve] sparse direct route (host {direct_backend}, n={n}): "
-            "non-differentiable fallback path.",
+            "host fallback path.",
         )
         matrix = materialize_csr(op, pin_masked_dofs=True)
     else:
@@ -354,7 +357,7 @@ def _factor_direct(
             emit,
             f"[dkx.solve] sparse direct route (host {direct_backend}, n={n}): assembled "
             f"from {assembled.products} products, {assembled.matrix.nnz} "
-            "nonzeros; non-differentiable fallback path.",
+            "nonzeros; host fallback path.",
         )
         matrix = assembled.matrix
     # A factorization chooses its pivots from the matrix it is handed, and these
@@ -424,6 +427,46 @@ def _direct_refine(
     # the caller's convergence check is that defect and costs no further apply.
     return x, defect
 
+#: Factors of the last traced solve, keyed by its operator, so the transposed
+#: (reverse-mode) and tangent solves of the same operator reuse them. XLA may
+#: run the callbacks in either order or at once; the lock makes the first build.
+_TRACED_FACTORS: dict = {}
+_TRACED_LOCK = threading.Lock()
+
+
+def _traced_direct(op, rhs2d, host, factors):
+    """``A x = b`` under jit/grad: implicit differentiation through ``op.apply``.
+
+    Every solve, forward, tangent or transposed, is a host callback into the
+    concrete route, so scaling, refinement, backends and checks are unchanged;
+    a solve that misses ``tol`` returns NaN. ``dA/dp`` comes from the traced
+    pinned operator in ``custom_linear_solve``.
+    """
+    leaves, treedef = jax.tree_util.tree_flatten(jax.lax.stop_gradient(op))
+
+    def run(transpose, leaves, b):
+        leaves = [np.asarray(leaf) for leaf in leaves]
+        digest = hashlib.blake2b(str(treedef).encode(), digest_size=16)
+        for leaf in leaves:
+            digest.update(f"{leaf.shape}{leaf.dtype.str}".encode() + leaf.tobytes())
+        key = digest.digest()
+        concrete = jax.tree_util.tree_unflatten(treedef, [jnp.asarray(leaf) for leaf in leaves])
+        with _TRACED_LOCK:
+            result = host(concrete, b, factors=_TRACED_FACTORS.get(key, factors), transpose=transpose)
+            _TRACED_FACTORS.clear()
+            _TRACED_FACTORS[key] = result.factors
+        return np.asarray(result.x) if result.converged else np.full(b.shape, np.nan)
+
+    def callback(transpose):
+        return lambda _, b: jax.pure_callback(
+            partial(run, transpose), jax.ShapeDtypeStruct(b.shape, b.dtype), leaves, b,
+            vmap_method="sequential",
+        )
+
+    apply = jax.vmap(_pinned_matvecs(op)[0], 1, 1)
+    return jax.lax.custom_linear_solve(apply, rhs2d, callback(False), transpose_solve=callback(True))
+
+
 def _solve_tier3(
     op: KineticOperator,
     rhs2d: jnp.ndarray,
@@ -439,13 +482,18 @@ def _solve_tier3(
     emit: Callable[[str], None] | None = print,
 ) -> SolveResult:
     _require_solvax()
-    if _is_traced(rhs2d):
-        raise RuntimeError(
-            "the host sparse-direct solve is non-differentiable and "
-            "cannot run "
-            "under jit/vmap/grad; use method='block_tridiagonal' or 'gmres' with "
-            "differentiable=True."
+    if _is_traced(rhs2d, *jax.tree_util.tree_leaves(op)):
+        if transpose:
+            raise ValueError("transpose=True needs concrete inputs; jax.grad builds the adjoint")
+        host = partial(
+            _solve_tier3, tol=tol, atol=atol, max_dense_size=max_dense_size,
+            direct_backend=direct_backend, direct_memory_budget_gb=direct_memory_budget_gb,
+            direct_out_of_core=direct_out_of_core, emit=emit,
         )
+        x = _traced_direct(op, jnp.asarray(rhs2d), host, factors)
+        res = jnp.linalg.norm(rhs2d - jax.vmap(_pinned_matvecs(op)[0], 1, 1)(x), axis=0)
+        return SolveResult(x=x, method="direct", iterations=None, residual_norms=res,
+                           converged=True, recycle=None, timings={})
     if factors is not None and factors.total_size != op.total_size:
         raise ValueError(
             f"the factors passed in are of size {factors.total_size} and this "
