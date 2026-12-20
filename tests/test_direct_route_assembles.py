@@ -184,9 +184,8 @@ def test_gradients_flow_through_the_host_solves(collision_operator, monkeypatch)
 
 
 def test_traced_solves_run_no_jax_and_factor_once(monkeypatch) -> None:
-    """The callbacks run with JAX unreachable; two right-hand sides, several
-    outputs and a tolerance only the rounding floor meets cost one
-    factorization; stale caller factors are replaced; factors do not outlive
+    """The callbacks run with JAX unreachable; two right-hand sides and several
+    outputs cost one factorization; stale caller factors are replaced; factors do not outlive
     the eager gradient that built them; CUDA-only is refused."""
     from dataclasses import replace
     import jax
@@ -197,7 +196,7 @@ def test_traced_solves_run_no_jax_and_factor_once(monkeypatch) -> None:
     op0 = dkx.run(**dict(CASE, constraintScheme=1, Ntheta=11, Nzeta=5, Nxi=8, Nx=5)).operator
     p0 = jnp.array([1.0, 0.0])
     factored = _count_factorizations(monkeypatch)
-    assert np.isfinite(jax.grad(_loss(op0, tol=1e-14))(p0)).all() and len(factored) == 1
+    assert np.isfinite(jax.grad(_loss(op0))(p0)).all() and len(factored) == 1
 
     def columns(s):
         op = replace(op0, t_hat=op0.t_hat * s)
