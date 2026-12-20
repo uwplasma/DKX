@@ -1069,6 +1069,7 @@ def run_case(
     from dkx import __version__  # noqa: PLC0415
     from dkx.run import profile_moments_from_operator  # noqa: PLC0415
     from dkx.solve import solve  # noqa: PLC0415
+    from dkx.solve_common import _converged_flag  # noqa: PLC0415
     from dkx.units import HEAT_FLUX, PARALLEL_CURRENT, PARTICLE_FLUX  # noqa: PLC0415
     import jax  # noqa: PLC0415
     import jaxlib  # noqa: PLC0415
@@ -1245,10 +1246,9 @@ def run_case(
             reason = "Phi1 Newton-Krylov (include_phi1 couples kinetic and quasineutrality)"
             rhs = np.asarray(op.rhs_phi1(), dtype=np.float64).reshape((-1,))
             defect = np.asarray(op.residual_phi1(state), dtype=np.float64).reshape((-1,))
+            floor_correction = None
         else:
-            solved = solve(
-                op,
-                op.rhs(),
+            solve_kwargs = dict(
                 method=_route_name(case.solver.method),
                 tol=case.solver.relative_tolerance,
                 device=None if case.run.device == "auto" else case.run.device,
@@ -1257,12 +1257,16 @@ def run_case(
                 * _host_memory_budget_bytes()
                 / (1024**3),
             )
+            solved = solve(op, op.rhs(), **solve_kwargs)
             state = np.asarray(solved.x, dtype=np.float64).reshape((-1,))
             converged, method = solved.converged, str(solved.method)
             reason = solved.route_reason
             route_iterations, residual_norms = solved.iterations, solved.residual_norms
             rhs = np.asarray(op.rhs(), dtype=np.float64).reshape((-1,))
             defect = np.asarray(op.apply(state), dtype=np.float64).reshape((-1,)) - rhs
+
+            def floor_correction(op=op, defect=defect, solve_kwargs=solve_kwargs):
+                return solve(op, -defect, **solve_kwargs).x
         solve_seconds[index] = time.perf_counter() - solve_start
         if not converged:
             raise RuntimeError(
@@ -1280,6 +1284,11 @@ def run_case(
                 zero_defect
                 if rhs_norm == 0.0
                 else residual <= case.solver.relative_tolerance * rhs_norm
+                # A linear solve is admitted as solve() admits it: at the
+                # rounding floor of ||A|| ||x|| when one correction confirms it.
+                or (floor_correction is not None and _converged_flag(
+                    np.asarray([residual]), rhs[:, None], case.solver.relative_tolerance, 0.0,
+                    op, state[:, None], emit=None, correction=floor_correction))
             )
         )
         if not algebraically_accepted:
