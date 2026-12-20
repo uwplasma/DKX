@@ -389,13 +389,11 @@ class KineticBootstrapCurrent:
 #: ``|E_r| <= 1`` kV/m, where ``Nxi = 16`` was 16-44% low (plan.md 16.7).  The
 #: angular grid is not converged here: refine ``Ntheta``/``Nzeta`` next.
 DEFAULT_TRACED_RESOLUTION: dict[str, int] = {"Ntheta": 11, "Nzeta": 11, "Nxi": 48, "NL": 4, "Nx": 4}
-#: Grid of the ambipolar row (spectral angles).  ``<j.B>`` at a prescribed ``E_r`` of -5 and
-#: -1 kV/m (beta = 1.5%) against grids that move it by 2% or less: on a quasi-axisymmetric, a
-#: quasi-helically symmetric and a tokamak field it is within 2.3% at s = 0.6, 8% at s = 0.3
-#: and 16% at s = 0.19.  The speed grid sets the error at -5 kV/m (``Nx = 7`` is within 4% on
-#: all three).  It is not converged on a two-period quasi-isodynamic field, whose current is
-#: small: there ``9 x 9`` angles give +0.54 MA T/m^2 at s = 0.32 where ``25 x 31`` gives -0.07,
-#: still changing.
+#: Grid of the ambipolar row (spectral angles).  At a prescribed ``E_r`` of -5 and -1 kV/m
+#: (beta = 1.5%), ``<j.B>`` on quasi-axisymmetric, quasi-helical and tokamak fields is within
+#: 2.3% of finer grids at s = 0.6, 8% at s = 0.3 and 16% at s = 0.19; ``Nx = 7`` brings all
+#: three within 4%.  For fields with a small bootstrap current, such as quasi-isodynamic ones,
+#: pass a finer ``resolution`` and check that ``<j.B>`` no longer changes.
 DEFAULT_AMBIPOLAR_RESOLUTION: dict[str, int] = {"Ntheta": 9, "Nzeta": 9, "Nxi": 32, "NL": 4, "Nx": 5}
 
 def batched_with_reverse_jvp(function: Any, stacked: Any) -> Any:
