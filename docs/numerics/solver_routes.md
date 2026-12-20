@@ -286,7 +286,7 @@ side with sector $+1$ content above $10^{-12}$ of its norm, or a traced one,
 eliminates both sectors, the $+1$ chains with the border, so the solve and its
 derivative with respect to the right-hand side stay exact for any vector. The
 full-band factorization and the speed-coupled Fokker–Planck elimination do not
-use the reduction yet.
+use the reduction.
 
 Warm truncated solves of a two-species W7-X deck ($E_r = 0$, ramped
 `Nxi_for_x`, $N_x = 5$) on a shared workstation, 10 logical CPUs at width 1 and

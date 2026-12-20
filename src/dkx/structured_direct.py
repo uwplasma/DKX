@@ -936,6 +936,7 @@ def tier1_truncated_peak_memory_bytes(
     op: KineticOperator,
     keep_lowest: int | None = _TIER1_KEEP_LOWEST_DEFAULT,
     subsystem_batch: int | str = "auto",
+    sectors: tuple[int, ...] = (),
 ) -> float:
     """Working-set estimate of :func:`_solve_tier1_truncated` (structured direct).
 
@@ -963,6 +964,14 @@ def tier1_truncated_peak_memory_bytes(
     * the state buffers (zero-padded full-shape solution, its RHS reshape,
       and the assembly/concat copies) - ``4 * total_size`` entries.
 
+    ``sectors`` are the parity sectors the solve eliminates
+    (:func:`dkx.solve_structured._parity_sectors`, the decision the sweep itself
+    uses): each is a chain of ``(m + 1)/2``-wide blocks. The default ``()``
+    charges full-size chains, which is what runs whenever the solve cannot
+    reduce (a traced operator, as in a batched scan, or a borderless
+    right-hand side with sector +1 content), so a caller without the
+    right-hand side never under-charges.
+
     ``subsystem_batch="auto"`` models the width the solve itself resolves
     (:func:`_resolve_subsystem_batch`: width 1 on the CPU backend, the
     memory-budgeted :func:`tier1_truncated_subsystem_width` on accelerators);
@@ -979,13 +988,13 @@ def tier1_truncated_peak_memory_bytes(
     batch = n_s * float(op.n_x)
     keep = float(_keep_lowest(op, keep_lowest))
     if isinstance(subsystem_batch, str):
-        width = float(_resolve_subsystem_batch(op, subsystem_batch, int(keep)))
+        width = float(_resolve_subsystem_batch(op, subsystem_batch, int(keep), sectors))
     else:
         width = float(max(1, min(int(subsystem_batch), int(batch))))
     coeff_bytes = (5.0 + n_s) * mm_bytes
     stream_broadcast_bytes = batch * mm_bytes
-    if _parity_reducible(op):  # half-size chains (_parity_sectors)
-        mm_bytes = (m + 1.0) ** 2 * 2.0
+    if sectors:  # one (m + 1)/2-wide chain per sector the solve eliminates
+        mm_bytes = len(sectors) * (m + 1.0) ** 2 * 2.0
     sweep_bytes = width * (2.0 * keep + 8.0) * mm_bytes
     state_bytes = 4.0 * float(op.total_size) * 8.0
     return 2.0 * (coeff_bytes + stream_broadcast_bytes + sweep_bytes + state_bytes)
@@ -995,6 +1004,7 @@ def tier1_truncated_subsystem_width(
     op: KineticOperator,
     keep_lowest: int | None = _TIER1_KEEP_LOWEST_DEFAULT,
     memory_budget_gb: float | None = None,
+    sectors: tuple[int, ...] = (),
 ) -> int:
     """Largest subsystem batch width whose modeled footprint fits the budget.
 
@@ -1012,7 +1022,7 @@ def tier1_truncated_subsystem_width(
     b = max(1, int(op.n_species) * int(op.n_x))
     for width in range(b, 1, -1):
         if (
-            tier1_truncated_peak_memory_bytes(op, keep_lowest, subsystem_batch=width)
+            tier1_truncated_peak_memory_bytes(op, keep_lowest, subsystem_batch=width, sectors=sectors)
             <= budget
         ):
             return width
@@ -1020,7 +1030,7 @@ def tier1_truncated_subsystem_width(
 
 
 def _resolve_subsystem_batch(
-    op: KineticOperator, subsystem_batch: int | str, keep: int
+    op: KineticOperator, subsystem_batch: int | str, keep: int, sectors: tuple[int, ...] = ()
 ) -> int:
     """Map the ``solve(subsystem_batch=...)`` knob to a concrete width.
 
@@ -1047,7 +1057,7 @@ def _resolve_subsystem_batch(
             )
         if jax.default_backend() == "cpu":
             return 1
-        return tier1_truncated_subsystem_width(op, keep_lowest=keep)
+        return tier1_truncated_subsystem_width(op, keep_lowest=keep, sectors=sectors)
     width = int(subsystem_batch)
     if width < 1:
         raise ValueError(f"subsystem_batch must be >= 1, got {width}")

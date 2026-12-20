@@ -674,7 +674,8 @@ def _pas_deck(**values: str) -> KineticOperator:
     import re
 
     text = _load_text("pas_1species_PAS_noEr_tiny").replace(
-        "Nxi_for_x_option = 0", "Nxi_for_x_option = 1\n  thetaDerivativeScheme = 2")
+        "Nxi_for_x_option = 0", "Nxi_for_x_option = 1\n  thetaDerivativeScheme = 2").replace(
+        "includePhi1 = .false.", "includePhi1 = .false.\n  constraintScheme = -1")
     for key, value in dict(dict(Ntheta="7", Nzeta="9", Nxi="8", Nx="4"), **values).items():
         text = re.sub(rf"(?mi)^(\s*{key}\s*=).*$", rf"\g<1> {value}", text)
     return KineticOperator.from_namelist(parse_sfincs_input_text(text))
@@ -756,6 +757,75 @@ def test_non_stellarator_symmetric_field_and_traced_operator_are_not_reduced() -
     seen = []
     jax.jit(lambda o: seen.append(solve_modules._parity_reducible(o)) or o.b_hat)(op)
     assert seen == [False]
+
+
+def test_memory_model_bounds_the_chains_the_solve_runs(monkeypatch) -> None:
+    """The model takes the sweep's own sector decision; without it (batch chunk
+    sizing, a traced operator) it charges full-size chains, which is what a
+    batched traced scan or a borderless right-hand side with sector +1 content
+    runs. The charge bounds XLA's compiled footprint of the sweep."""
+    from dkx import batch as batch_mod
+
+    op = _pas_deck()
+    full = tier1_truncated_peak_memory_bytes(op, KEEP, 1)
+    footprint = batch_mod.solve_footprint_bytes(op)
+    monkeypatch.setattr(solve_modules, "_parity_reducible", lambda op: False)
+    assert tier1_truncated_peak_memory_bytes(op, KEEP, 1) == full
+    assert batch_mod.solve_footprint_bytes(op) == footprint
+    monkeypatch.undo()
+    rhs = jnp.asarray(np.random.default_rng(3).normal(size=(op.total_size, 1)))
+    for keep in (KEEP, op.n_xi):
+        for sectors in ((-1,), (-1, 1)):
+            compiled = solve_modules._truncated_sweeps.lower(
+                op, rhs, keep, None, 1, False, sectors).compile().memory_analysis()
+            used = compiled.temp_size_in_bytes + compiled.output_size_in_bytes + compiled.argument_size_in_bytes
+            charged = tier1_truncated_peak_memory_bytes(op, keep, 1, sectors)
+            assert used <= charged < tier1_truncated_peak_memory_bytes(op, keep, 1)
+    unbordered = _pas_deck(constraintScheme="0")
+    assert unbordered.constraint_scheme == 0 and solve_modules._parity_reducible(unbordered)
+    plus = jnp.asarray(np.random.default_rng(4).normal(size=(unbordered.total_size, 1)))
+    assert solve_modules._parity_sectors(unbordered, plus) == ()
+    assert solve_modules._parity_sectors(unbordered, unbordered.rhs()[:, None]) == (-1,)
+
+
+def test_half_size_chains_match_a_refined_reference() -> None:
+    """Accuracy of the reduced solve on its own: a dense solve refined with
+    two correction steps, no full-size chains involved."""
+    op = _pas_deck()
+    a = np.asarray(materialize_dense(op, pin_masked_dofs=True))
+    rhs = np.asarray(op.rhs())[:, None]
+    ref = sla.solve(a, rhs)
+    for _ in range(2):
+        ref = ref + sla.solve(a, rhs - a @ ref)
+    assert solve_modules._parity_sectors(op, jnp.asarray(rhs)) == (-1,)
+    low = lambda x: np.asarray(x)[: op.f_size].reshape(*op.f_shape, -1)[:, :, :KEEP]  # noqa: E731
+    for keep in (None, op.n_xi):
+        x = solve(op, jnp.asarray(rhs), method="block_tridiagonal_truncated", tier1_keep_lowest=keep, emit=None).x
+        assert np.max(np.abs(low(x) - low(ref))) <= 1e-12 * np.max(np.abs(low(ref)))
+
+
+def test_half_size_chains_honour_the_bounded_adjoint(monkeypatch) -> None:
+    op = _pas_deck()
+    g = jnp.asarray(np.random.default_rng(6).normal(size=op.total_size))
+    windows = []
+    real = solve_modules.block_thomas_truncated_fn
+
+    def spy(*args, **kw):
+        windows.append(kw.get("adjoint_window"))
+        return real(*args, **kw)
+
+    def grad(window):
+        solve_modules._truncated_sweeps.clear_cache()
+        return np.asarray(jax.grad(lambda b: jnp.dot(g, solve(
+            op, b, method="block_tridiagonal_truncated", tier1_adjoint_window=window, emit=None).x))(op.rhs()))
+
+    taped = grad(None)
+    monkeypatch.setattr(solve_modules, "block_thomas_truncated_fn", spy)
+    bounded = grad(op.n_xi)
+    monkeypatch.undo()
+    solve_modules._truncated_sweeps.clear_cache()
+    assert windows and set(windows) == {op.n_xi}
+    np.testing.assert_allclose(bounded, taped, rtol=1e-10, atol=1e-14 * np.max(np.abs(taped)))
 
 
 def test_truncated_subsystem_width_respects_memory_budget() -> None:
@@ -2246,18 +2316,22 @@ def test_rounding_residual_is_accepted_at_every_rhs_scale_and_a_miss_is_not() ->
     assert solve(op, rhs, method="block_tridiagonal", tol=0.0).converged  # tol = 0: the rounding floor
 
 
-def test_the_truncated_first_sweep_is_always_corrected(monkeypatch) -> None:
+@pytest.mark.parametrize("half_chains", [False, True])
+def test_the_truncated_first_sweep_is_always_corrected(monkeypatch, half_chains) -> None:
     """The rounding floor never stands in for the truncated route's defect correction.
 
     With a Z = 6 impurity at nu_n = 0.1 the first full-size sweep's retained
     blocks are 1e-6 off while its normwise backward error is a few eps, inside
-    the floor; one correction brings the retained blocks to rounding. The deck
-    is stellarator symmetric, so the full-size chains are pinned here (the
-    half-size ones are 3e-12 off and meet the residual target).
+    the floor; one correction brings them to 2.6e-12 of the sparse direct
+    solution, the error the full-band route shares. The deck is stellarator
+    symmetric: its half-size first sweep is 2e-16 off and meets tol = 1e-10
+    outright, so the contract is exercised there at tol = 0, which every first
+    sweep misses.
     """
     import re
 
-    monkeypatch.setattr(solve_modules, "_parity_sectors", lambda op, rhs: ())
+    if not half_chains:
+        monkeypatch.setattr(solve_modules, "_parity_sectors", lambda op, rhs: ())
 
     from dkx.solve_structured import _solve_tier1_truncated
 
@@ -2268,14 +2342,17 @@ def test_the_truncated_first_sweep_is_always_corrected(monkeypatch) -> None:
         text = re.sub(rf"(?mi)^(\s*{key}\s*=).*$", rf"\g<1> {value}", text)
     op = KineticOperator.from_namelist(parse_sfincs_input_text(text))
     rhs = op.rhs()[:, None]
+    assert bool(solve_modules._parity_sectors(op, rhs)) == half_chains
     low = lambda x: np.asarray(x)[: op.f_size].reshape(*op.f_shape, -1)[:, :, :3]  # noqa: E731
-    ref = low(solve(op, rhs, method="block_tridiagonal", emit=None).x)
+    ref = low(solve(op, rhs, method="direct", emit=None).x)
     err = lambda x: np.linalg.norm(low(x) - ref) / np.linalg.norm(ref)  # noqa: E731
-    first = _solve_tier1_truncated(op, rhs, keep=3, tol=1e-10, atol=0.0)
-    assert not first.converged and err(first.x) > 1e-7
+    if half_chains:
+        assert _solve_tier1_truncated(op, rhs, keep=3, tol=1e-10, atol=0.0).converged
+    first = _solve_tier1_truncated(op, rhs, keep=3, tol=0.0 if half_chains else 1e-10, atol=0.0)
+    assert not first.converged and (half_chains or err(first.x) > 1e-7)
     for tol in (1e-10, 0.0):
         result = solve(op, rhs, method="block_tridiagonal_truncated", tol=tol, emit=None)
-        assert err(result.x) < 1e-12
+        assert err(result.x) < (1e-12 if half_chains else 1e-11)
         target = tol * np.linalg.norm(rhs)
         assert result.converged == bool(np.all(np.asarray(result.residual_norms) <= target))
 
