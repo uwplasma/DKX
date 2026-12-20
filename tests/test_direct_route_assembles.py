@@ -184,9 +184,10 @@ def test_gradients_flow_through_the_host_solves(collision_operator, monkeypatch)
 
 
 def test_traced_solves_run_no_jax_and_factor_once(monkeypatch) -> None:
-    """The callbacks run with JAX transfers disallowed; two right-hand sides,
-    several outputs and a tolerance only the rounding floor meets cost one
-    factorization; stale caller factors are replaced; CUDA-only is refused."""
+    """The callbacks run with JAX unreachable; two right-hand sides, several
+    outputs and a tolerance only the rounding floor meets cost one
+    factorization; stale caller factors are replaced; factors do not outlive
+    the eager gradient that built them; CUDA-only is refused."""
     from dataclasses import replace
     import jax
     import jax.numpy as jnp
@@ -220,9 +221,31 @@ def test_traced_solves_run_no_jax_and_factor_once(monkeypatch) -> None:
         for name in ("jax", "jnp"):
             if hasattr(module, name):
                 monkeypatch.setattr(module, name, NoJax())
-    state, transpose, b = calls[-1]  # replayed with JAX unreachable, on stale factors too
-    for replay in (state, dict(state, factors=stale, fresh=False)):
-        assert np.isfinite(host(replay, transpose, b)).all()
+    for transpose in (False, True):  # replayed with JAX unreachable, on stale factors too
+        state, _, b = [c for c in calls if c[1] == transpose][-1]
+        for replay in (state, dict(state, factors=stale, fresh=False)):
+            assert np.isfinite(host(replay, transpose, b)).all()
+    monkeypatch.undo()
+    import gc
+    import weakref
+
+    built: list = []
+    real = solve_modules._factor_direct
+
+    def tracked(*args, **kwargs):
+        out = real(*args, **kwargs)
+        if not kwargs.get("matrix_only"):
+            built.append(weakref.ref(out))
+        return out
+
+    monkeypatch.setattr(solve_modules, "_factor_direct", tracked)
+    for i in range(5):
+        jax.grad(_loss(op0))(p0 * (1.0 + 1e-3 * i))
+    gc.collect()
+    assert len(built) == 5 and sum(r() is not None for r in built) <= 1
+    jax.jvp(_loss(op0), (p0,), (p0,))
+    gc.collect()
+    assert len(built) == 6 and all(r() is None for r in built)
     monkeypatch.undo()
     platforms = jax.config.jax_platforms
     jax.config.update("jax_platforms", "cuda")

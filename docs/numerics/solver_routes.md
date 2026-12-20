@@ -453,7 +453,7 @@ against 387 million) and is not exposed.
 
 **Differentiation.** Eager `jax.grad` and `jax.jvp` factor the operator once while
 tracing and run the host solves as callbacks inside `jax.lax.custom_linear_solve`;
-`jit` or `vmap` over the operator is refused, and the CPU platform must stay
+a traced operator (jit, vmap, a loop) is refused, and the CPU platform must stay
 enabled ({doc}`differentiation`). Without tracing it has an explicit
 adjoint: `solve(..., factors=..., transpose=True)` solves $A^\mathsf{T}u = b$ from
 the stored factors ({doc}`factor_reuse`).

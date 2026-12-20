@@ -65,11 +65,12 @@ lives as long as the traced computation. A solve that misses `tol` returns
 NaN; `converged` stays `True` under tracing, as on every traced route, and
 `check_adjoint` does not apply.
 
-Under `jax.jit` or `jax.vmap` over the operator its primal is not concrete, and
-the route raises `NotImplementedError` naming the alternatives:
-`method="block_tridiagonal"` or `"gmres"` with `differentiable=True`, or
-`jax.grad` outside `jit`. A concrete operator under `jit` with a traced
-right-hand side is factored while tracing, and its factors stay with the
+When the operator itself is traced (under `jax.jit`, `jax.vmap`, or a loop
+such as the ambipolar $E_r$ root search) its primal is not concrete, and the
+route raises `NotImplementedError` naming the alternatives:
+`method="block_tridiagonal"` or `"gmres"` with `differentiable=True`. A
+concrete operator under `jit` with a traced right-hand side is factored while
+tracing: the operator is frozen at trace time, and its factors stay with the
 compiled function. The callbacks need the CPU platform: on a GPU host use
 `JAX_PLATFORMS=cuda,cpu` or leave it unset; `JAX_PLATFORMS=cuda` is refused
 with that message. Every call copies its operands to the host. Without

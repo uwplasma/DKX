@@ -41,10 +41,10 @@ from dkx.drift_kinetic import (  # noqa: E402
     KineticOperator,
 )
 from dkx.solve_common import (  # noqa: E402
-    _ADJOINT_FLOOR_MAX_RELATIVE,
     _ADJOINT_FLOOR_SLACK,
     _ADJOINT_NORM_PROBES,
     _EPS64,
+    _backward_error_floor,
     SolveResult,
     _converged_flag,
     _pinned_matvecs,
@@ -443,16 +443,9 @@ def _direct_refine(
     return x, defect
 
 def _host_direct(state, transpose, b):
-    """One traced solve on the host, in NumPy and SciPy only.
-
-    Solves on ``state["factors"]``, corrects the defect against the assembled
-    CSR matrix (one sweep; four on caller factors) and accepts a column inside
-    ``tol`` or at the rounding floor when the defect solve bounds the forward
-    error, as :func:`_converged_flag` does. Caller factors that miss are
-    replaced by a fresh factorization of the same matrix; a miss on fresh
-    factors returns NaN. ``b`` may carry leading ``vmap`` axes, which become
-    columns of one solve.
-    """
+    """A traced solve in NumPy/SciPy: :func:`_direct_refine` against the CSR matrix
+    and :func:`_converged_flag`'s acceptance; stale caller factors are replaced
+    once, a miss on fresh ones is NaN. ``vmap`` axes of ``b`` become columns."""
     b = np.asarray(b)
     cols = np.concatenate(list(b.reshape(-1, *b.shape[-2:])), axis=1)
     a = state["matrix"].T if transpose else state["matrix"]
@@ -471,8 +464,7 @@ def _host_direct(state, transpose, b):
                 n = a.shape[1]  # the probe estimate of ||A||_2 that _converged_flag uses
                 probes = np.random.default_rng(0).choice([-1.0, 1.0], (n, _ADJOINT_NORM_PROBES))
                 a_norm = np.max(np.linalg.norm(a @ probes, axis=0)) / np.sqrt(n)
-                floor = np.minimum(_ADJOINT_FLOOR_SLACK * _EPS64 * (a_norm * xn + bn),
-                                   _ADJOINT_FLOOR_MAX_RELATIVE * bn)
+                floor = _backward_error_floor(a_norm, xn, bn)
                 dx = np.linalg.norm(lu.solve(defect, transpose=transpose), axis=0)
                 limit = max(state["tol"], _ADJOINT_FLOOR_SLACK * _EPS64) * xn
                 ok |= (xn > 0) & (res <= floor) & (dx <= limit)
@@ -485,21 +477,17 @@ def _host_direct(state, transpose, b):
 
 
 def _traced_direct(op, rhs2d, *, factors, factor, tol, atol):
-    """``A x = b`` for eager ``jax.grad``/``jax.jvp`` and their compositions.
-
-    The operator's primal must be concrete while tracing: the matrix is then
-    assembled and factored here, once, and the factors live in the closure of
-    the two callbacks of ``custom_linear_solve``, as long as the traced
-    computation that owns them. The callbacks run :func:`_host_direct` only;
-    ``dA/dp`` comes from the traced pinned operator, the matvec.
-    """
+    """``A x = b`` under eager grad/jvp: factored here, while the operator's primal
+    is concrete; the factors live in the closure of the callbacks of
+    ``custom_linear_solve``, whose matvec (the traced operator) carries ``dA/dp``."""
     concrete = jax.lax.stop_gradient(op) if _is_traced(*jax.tree_util.tree_leaves(op)) else op
     if _is_traced(*jax.tree_util.tree_leaves(concrete)):
         raise NotImplementedError(
             "method='direct' differentiates eagerly only: it factors the operator on the "
-            "host while tracing, and this operator is traced (jit or vmap over it). Call "
-            "jax.grad or jax.jvp outside jit, or use method='block_tridiagonal' or 'gmres' "
-            "with differentiable=True."
+            "host while tracing, and this operator is traced (under jit, vmap, or a loop "
+            "such as the ambipolar E_r root search). Make the operator concrete when the "
+            "solve is traced, or use method='block_tridiagonal' or 'gmres' with "
+            "differentiable=True."
         )
     with jax.ensure_compile_time_eval():  # a concrete operator under jit: factor it now
         built = factor(concrete, matrix_only=True)
@@ -517,8 +505,10 @@ def _traced_direct(op, rhs2d, *, factors, factor, tol, atol):
         )
 
     apply = jax.vmap(_pinned_matvecs(op)[0], 1, 1)
-    return jax.lax.custom_linear_solve(
-        apply, rhs2d, callback(False), transpose_solve=callback(True))
+    # Eager dispatch would cache the primitive with its callbacks and factors;
+    # a jit of a fresh function is released with it.
+    return jax.jit(lambda r: jax.lax.custom_linear_solve(
+        apply, r, callback(False), transpose_solve=callback(True)))(rhs2d)
 
 
 def _solve_tier3(
