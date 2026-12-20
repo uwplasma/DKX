@@ -97,7 +97,7 @@ def test_boozer_spectrum_to_bootstrap_gradient_matches_central_differences() -> 
     for k, step in enumerate((1e-5, 1e-5, 1e-5)):
         e = jnp.zeros(3).at[k].set(step)
         central = (float(value(p0 + e)) - float(value(p0 - e))) / (2 * step)
-        assert _relative(gradient[k], central) < 1e-2, (k, gradient[k], central)
+        assert _relative(gradient[k], central) < 1e-6, (k, gradient[k], central)  # measured 3e-9, 4e-11, 6e-10
 
     # The objective's batched form: its forward derivative is the reverse
     # Jacobian applied to the tangent, so jacfwd and jacrev agree to round-off.

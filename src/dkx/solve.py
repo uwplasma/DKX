@@ -46,7 +46,7 @@ Sparse direct - host fallback and cross-check (``solvax.native.SpluFactorization
     Assembles the operator into CSR and factors it on the host; small operators
     may instead use column sampling, limited by ``max_dense_size``. SuperLU remains
     the default; the optional MUMPS adapter is an explicit experimental choice.
-    Non-differentiable, non-jittable; prints a loud one-line notice. Used on
+    Eager grad/jvp run its solves as host callbacks; prints a one-line notice. Used on
     explicit request (``method="direct"``) or when recycled Krylov breaches
     its iteration cap under ``method="auto"``.
 
@@ -57,7 +57,8 @@ retains Schur factors and refines with the original action when its storage
 estimate fits the budget; otherwise it uses the generated RHS map's pullback,
 including its setup. Partial generated
 recovery retains its reduced-system derivative, with one in-graph defect
-correction when the retained rows miss ``tol``. Sparse direct refuses AD.
+correction when the retained rows miss ``tol``. Sparse direct differentiates
+eagerly: its host solves sit in ``custom_linear_solve``.
 
 Full-state implicit routes recompute forward/transpose residuals from their
 original physical actions. Unless ``check_adjoint=False``, a missed requested
@@ -434,7 +435,7 @@ def solve(
        direct solve of the Fortran-style simplified coarse operator;
     3. **sparse direct** (``"direct"``) on explicit request, or automatically
        when recycled Krylov breaches its iteration cap - host factorization of
-       the materialized matrix, non-differentiable, loud. SuperLU is the
+       the materialized matrix, loud. SuperLU is the
        default; MUMPS is an explicit experimental option.
 
     Args:
@@ -454,7 +455,10 @@ def solve(
             (recycled Krylov continuation warm start).
         differentiable: wrap the solution in
             ``solvax.implicit.linear_solve`` so ``jax.grad`` flows through
-            (full-state structured and recycled Krylov; sparse direct refuses).
+            (full-state structured and recycled Krylov; sparse direct
+            differentiates eagerly whenever its inputs are traced, holds every
+            solve to ``tol`` itself and returns NaN on a miss, so
+            ``check_adjoint`` does not apply).
             Generated full recovery builds its transpose from the generated
             RHS pullback; partial recovery retains the reduced-system derivative.
         check_adjoint: (differentiable routes, default on) return NaN when the
@@ -948,10 +952,6 @@ def solve(
                 krylov_memory_budget_gb=krylov_memory_budget_gb,
             )
     else:  # direct
-        if differentiable:
-            raise RuntimeError(
-                "the sparse direct route (method='direct') is non-differentiable."
-            )
         result = _solve_tier3(
             op, rhs2d, tol=tol, atol=atol, max_dense_size=max_dense_size,
             direct_backend=direct_backend,
