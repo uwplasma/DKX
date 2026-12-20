@@ -741,8 +741,8 @@ def test_host_root_preserves_solver_policy(tmp_path, monkeypatch, prepared, over
 def test_ambipolar_root_preserves_prepared_solver_policy(tmp_path, monkeypatch):
     from dkx import er as er_mod
     problem = er_mod.prepare(_write(tmp_path, _pas_deck()), solve_method="direct", tol=2e-11)
-    direct = float(er_mod.ambipolar_er(problem, er0=LEGACY_BRENT_ROOT_ER))
-    assert abs(direct - LEGACY_BRENT_ROOT_ER) < 1e-3
+    with pytest.raises(NotImplementedError, match="differentiates eagerly only"):
+        er_mod.ambipolar_er(problem, er0=LEGACY_BRENT_ROOT_ER)
     original = er_mod.solve
     calls = []
     def record(op, rhs, **kwargs):

@@ -132,24 +132,35 @@ def _loss(op0, **kw):
     return loss
 
 
+def _count_factorizations(monkeypatch) -> list:
+    calls: list = []
+    real = solve_modules._factor_direct
+
+    def counted(*args, **kwargs):
+        if not kwargs.get("matrix_only"):
+            calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(solve_modules, "_factor_direct", counted)
+    return calls
+
+
 @pytest.mark.parametrize("collision_operator", [0, 1])
 def test_gradients_flow_through_the_host_solves(collision_operator, monkeypatch) -> None:
-    """grad, jvp and jit(grad) of a solution functional in temperature and E_r
-    match central differences and the iterative route's implicit gradient; a
-    gradient costs one factorization per operator and leaves no factors alive."""
+    """Eager grad, jvp and hessian of a solution functional in temperature and
+    E_r match central differences and the iterative route, at one
+    factorization per operator; jit or vmap over the operator is refused."""
     import jax
     import jax.numpy as jnp
 
     op0 = dkx.run(**dict(CASE, collisionOperator=collision_operator)).operator
     loss = _loss(op0)
     p0 = jnp.array([1.0, 0.0])
-    solve_modules._TRACED_CACHE.clear()  # jax.jvp elsewhere keeps up to four entries
-    factored = _spy(monkeypatch, solve_modules, "_factor_direct")
+    factored = _count_factorizations(monkeypatch)
     grad = np.asarray(jax.grad(loss)(p0))
-    assert len(factored) == 1 and not solve_modules._TRACED_CACHE
-    np.testing.assert_allclose(jax.jit(jax.grad(loss))(p0), grad, rtol=1e-13)
-    jax.grad(lambda p: loss(p, k=2))(p0)
-    assert len(factored) == 4 and not solve_modules._TRACED_CACHE
+    assert len(factored) == 1
+    jax.grad(lambda p: loss(p, k=6))(p0)
+    assert len(factored) == 7
     for i, e in enumerate(np.eye(2)):
         np.testing.assert_allclose(jax.jvp(loss, (p0,), (jnp.asarray(e),))[1], grad[i], rtol=1e-13)
         for h, rtol in ((1e-4, 1e-6), (1e-6, 1e-7)):  # measured 3e-8 and 2.4e-9
@@ -157,26 +168,62 @@ def test_gradients_flow_through_the_host_solves(collision_operator, monkeypatch)
             np.testing.assert_allclose(grad[i], fd, rtol=rtol)
     iterative = jax.grad(lambda p: loss(p, "gmres", differentiable=True, tol=1e-12))(p0)
     np.testing.assert_allclose(grad, iterative, rtol=1e-10)
+    np.testing.assert_allclose(  # measured 1e-13
+        jax.hessian(loss)(p0),
+        jax.hessian(lambda p: loss(p, "gmres", differentiable=True, tol=1e-12))(p0),
+        rtol=1e-9, atol=1e-12)
+    for refused, p in ((jax.jit(jax.grad(loss)), p0), (jax.vmap(jax.grad(loss)), jnp.stack([p0, p0]))):
+        with pytest.raises(NotImplementedError, match="differentiates eagerly only"):
+            refused(p)
+    rhs = op0.rhs()  # a concrete operator under jit is factored while tracing
+    np.testing.assert_allclose(
+        jax.jit(lambda b: solve(op0, b, method="direct", emit=None).x)(rhs),
+        solve(op0, rhs, method="direct", emit=None).x, rtol=1e-12, atol=1e-15)
     with pytest.raises(ValueError, match="transpose=True needs concrete inputs"):
-        jax.jit(lambda b: solve(op0, b, method="direct", transpose=True).x)(op0.rhs())
+        jax.jit(lambda b: solve(op0, b, method="direct", transpose=True).x)(rhs)
 
 
-def test_traced_solves_reuse_caller_factors_and_the_rounding_floor(monkeypatch) -> None:
-    """At a tolerance only the rounding floor meets, the transposed solve is
-    accepted on the forward factors as the forward solve is; caller factors
-    are used rather than rebuilt; a CUDA-only platform list is refused."""
+def test_traced_solves_run_no_jax_and_factor_once(monkeypatch) -> None:
+    """The callbacks run with JAX transfers disallowed; two right-hand sides,
+    several outputs and a tolerance only the rounding floor meets cost one
+    factorization; stale caller factors are replaced; CUDA-only is refused."""
+    from dataclasses import replace
     import jax
     import jax.numpy as jnp
 
+    host, calls = solve_modules._host_direct, []
+    monkeypatch.setattr(solve_modules, "_host_direct", lambda *a: calls.append(a) or host(*a))
     op0 = dkx.run(**dict(CASE, constraintScheme=1, Ntheta=11, Nzeta=5, Nxi=8, Nx=5)).operator
     p0 = jnp.array([1.0, 0.0])
-    solve_modules._TRACED_CACHE.clear()
-    factored = _spy(monkeypatch, solve_modules, "_factor_direct")
+    factored = _count_factorizations(monkeypatch)
     assert np.isfinite(jax.grad(_loss(op0, tol=1e-14))(p0)).all() and len(factored) == 1
-    factors = solve(op0, op0.rhs(), method="direct", emit=None).factors
-    assert len(factored) == 2
-    jax.grad(_loss(op0, factors=factors))(p0)
-    assert len(factored) == 2 and not solve_modules._TRACED_CACHE
+
+    def columns(s):
+        op = replace(op0, t_hat=op0.t_hat * s)
+        b = jnp.stack([op.rhs(), jnp.linspace(-1.0, 1.0, op.total_size)], axis=1)
+        return solve(op, b, method="direct", emit=None).x
+
+    jax.grad(lambda s: jnp.sum(columns(s) ** 2))(1.0)
+    jax.jacrev(lambda s: columns(s)[:5, 0])(1.0)
+    assert len(factored) == 3
+    stale = solve(replace(op0, t_hat=op0.t_hat * 1.5), op0.rhs(), method="direct", emit=None).factors
+    stale_grad = jax.grad(_loss(op0, factors=stale))(p0)
+    assert len(factored) == 5  # the stale factors, then one refactorization
+    np.testing.assert_allclose(stale_grad, jax.grad(_loss(op0))(p0), rtol=1e-8)
+
+    class NoJax:
+        def __getattr__(self, name):
+            raise AssertionError(f"a host callback reached jax ({name})")
+
+    import sys
+    for module in [m for name, m in list(sys.modules.items()) if name.startswith(("dkx", "solvax"))]:
+        for name in ("jax", "jnp"):
+            if hasattr(module, name):
+                monkeypatch.setattr(module, name, NoJax())
+    state, transpose, b = calls[-1]  # replayed with JAX unreachable, on stale factors too
+    for replay in (state, dict(state, factors=stale, fresh=False)):
+        assert np.isfinite(host(replay, transpose, b)).all()
+    monkeypatch.undo()
     platforms = jax.config.jax_platforms
     jax.config.update("jax_platforms", "cuda")
     try:

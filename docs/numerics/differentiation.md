@@ -51,33 +51,29 @@ the gradient flows through the operator's action and its transpose at the
 converged state. Forward mode (`jax.jvp`, `jax.jacfwd`) works through the same
 wrapper.
 
-The sparse direct route factors on the host. When its inputs are traced
-(`jax.grad`, `jax.jvp`, `jax.jit`, `jax.vmap`) each solve is a
-`jax.pure_callback` inside `jax.lax.custom_linear_solve`, with the pinned
-operator's action as the traced matvec. The callbacks run NumPy and SciPy on
-stored factors: a solve, one defect correction against the assembled matrix,
-and the route's tolerance test with its rounding-floor acceptance. A solve
-that misses `tol` returns NaN; `converged` stays `True` under tracing, as on
-every traced route, and `check_adjoint` does not apply.
+The sparse direct route factors on the host, so it differentiates eagerly:
+`jax.grad`, `jax.jvp`, `jax.jacrev`, `jax.jacfwd` and their compositions (a
+Hessian included) of a function that is not jitted. While tracing, the
+operator's primal is concrete; the route assembles and factors it there, once,
+and hands `jax.lax.custom_linear_solve` the pinned operator's action as the
+traced matvec and two `jax.pure_callback`s that keep the factors in their
+closure. The callbacks run NumPy and SciPy only: a solve, one defect correction
+against the assembled matrix, and the route's tolerance test with its
+rounding-floor acceptance. Forward, tangent and transposed solves of one
+operator, and all its right-hand sides, share that one factorization, which
+lives as long as the traced computation. A solve that misses `tol` returns
+NaN; `converged` stays `True` under tracing, as on every traced route, and
+`check_adjoint` does not apply.
 
-The forward, tangent and transposed solves of one operator share one
-factorization, and a gradient through `k` operators costs `k` while `k` is at
-most 4 (the cache size). The cache releases an entry once a forward and a
-transposed solve have both used it, so nothing stays alive after `jax.grad`;
-forward-only or `jax.jvp` use keeps at most 4 factorizations. When the
-operator is concrete while tracing (eager `jax.grad` or `jax.jvp`), the matrix
-is assembled and factored before any callback runs. When the operator is itself
-traced (under `jax.jit` or `jax.vmap`), the first callback for that operator
-assembles the matrix with the operator's JAX products, a JAX call inside a
-callback, which JAX documents as able to deadlock when the main thread has
-queued work that waits on the callback. A `vmap` over the right-hand side
-alone is one multi-column solve.
-
-The callbacks run on the host CPU, so the CPU platform must be visible: on a
-GPU host use `JAX_PLATFORMS=cuda,cpu` or leave it unset; `JAX_PLATFORMS=cuda`
-is refused with that message. Every call copies its operands to the host, and
-under sharding they are gathered to one device. Without tracing, a host
-workflow passes the stored factors back with
+Under `jax.jit` or `jax.vmap` over the operator its primal is not concrete, and
+the route raises `NotImplementedError` naming the alternatives:
+`method="block_tridiagonal"` or `"gmres"` with `differentiable=True`, or
+`jax.grad` outside `jit`. A concrete operator under `jit` with a traced
+right-hand side is factored while tracing, and its factors stay with the
+compiled function. The callbacks need the CPU platform: on a GPU host use
+`JAX_PLATFORMS=cuda,cpu` or leave it unset; `JAX_PLATFORMS=cuda` is refused
+with that message. Every call copies its operands to the host. Without
+tracing, a host workflow passes the stored factors back with
 `solve(..., factors=result.factors, transpose=True)`, at 0.15 of a primal
 ({doc}`factor_reuse`).
 

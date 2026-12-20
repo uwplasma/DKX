@@ -303,9 +303,10 @@ operator and a miss raises.
 - A stalled adjoint cannot hide. On a singular full Fokker–Planck system the
   forward solve converges while the transposed solve fails; the check turns
   that into an error instead of a wrong gradient.
-- The sparse direct route is host code. Under `jax.grad`, `jax.jvp` and
-  `jax.jit` its solves run as host callbacks inside `jax.lax.custom_linear_solve`;
-  without tracing it offers an explicit transposed solve.
+- The sparse direct route is host code. Eager `jax.grad` and `jax.jvp` factor
+  its operator while tracing and run its solves as host callbacks inside
+  `jax.lax.custom_linear_solve`; without tracing it offers an explicit
+  transposed solve.
 
 ## A native case format beside the namelist route
 
