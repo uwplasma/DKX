@@ -1,7 +1,8 @@
 """Sparse direct route of :func:`dkx.solve.solve` (code name ``tier3``).
 
-Host CSR assembly, SuperLU or MUMPS factors, refinement and factor reuse.
-Non-differentiable; the referee and the fallback when recycled Krylov stalls.
+Host CSR assembly, SuperLU or MUMPS factors, refinement and factor reuse;
+differentiable through host callbacks (:func:`_traced_direct`). The referee
+and the fallback when recycled Krylov stalls.
 """
 
 from __future__ import annotations
@@ -9,7 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 from typing import Callable
+from functools import partial
 import inspect
+import threading
 import time
 
 # The JAX backend is imported below; dkx/runtime.py explains why this is here.
@@ -38,6 +41,10 @@ from dkx.drift_kinetic import (  # noqa: E402
     KineticOperator,
 )
 from dkx.solve_common import (  # noqa: E402
+    _ADJOINT_FLOOR_SLACK,
+    _ADJOINT_NORM_PROBES,
+    _EPS64,
+    _backward_error_floor,
     SolveResult,
     _converged_flag,
     _pinned_matvecs,
@@ -201,7 +208,8 @@ class DirectFactors:
             if transpose
             else (self.row_scale, self.column_scale)
         )
-        y = np.asarray(self.lu.solve(b * pre[:, None], trans="T" if transpose else "N"))
+        solve = getattr(self.lu, "_solve_numpy", self.lu.solve)  # NumPy in, NumPy out
+        y = np.asarray(solve(b * pre[:, None], trans="T" if transpose else "N"))
         x = y * post[:, None]
         return x[:, 0] if squeeze else x
 
@@ -310,8 +318,14 @@ def _factor_direct(
     rhs_nbytes: int = 0,
     emit: Callable[[str], None] | None,
     out_of_core: bool = False,
-) -> DirectFactors:
-    """Assemble, equilibrate and factor the operator once."""
+    built: tuple | None = None,
+    matrix_only: bool = False,
+):
+    """Assemble, equilibrate and factor the operator once.
+
+    ``matrix_only`` returns ``(matrix, assembly)`` instead of factoring, and
+    ``built`` passes that pair back so the matrix is not assembled twice.
+    """
     if direct_backend == "mumps":
         if "backend" not in inspect.signature(SpluFactorization).parameters:
             raise ImportError(
@@ -325,7 +339,7 @@ def _factor_direct(
             raise ImportError("direct_out_of_core requires a SOLVAX release with out_of_core")
     n = op.total_size
     assembled = None
-    if n > max_dense_size:
+    if built is None and n > max_dense_size:
         # Sampling costs one operator application per column, which is what
         # max_dense_size bounds. The assembly costs one per group of columns
         # that share no row -- 8,800 for 633,600 unknowns -- so that bound does
@@ -342,11 +356,13 @@ def _factor_direct(
                 f"assembly that would avoid them is unavailable here ({exc}). "
                 "Raise max_dense_size explicitly to sample anyway."
             ) from exc
-    if assembled is None:
+    if built is not None:
+        matrix, assembled = built
+    elif assembled is None:
         _say(
             emit,
             f"[dkx.solve] sparse direct route (host {direct_backend}, n={n}): "
-            "non-differentiable fallback path.",
+            "host fallback path.",
         )
         matrix = materialize_csr(op, pin_masked_dofs=True)
     else:
@@ -354,9 +370,11 @@ def _factor_direct(
             emit,
             f"[dkx.solve] sparse direct route (host {direct_backend}, n={n}): assembled "
             f"from {assembled.products} products, {assembled.matrix.nnz} "
-            "nonzeros; non-differentiable fallback path.",
+            "nonzeros; host fallback path.",
         )
         matrix = assembled.matrix
+    if matrix_only:
+        return matrix, assembled
     # A factorization chooses its pivots from the matrix it is handed, and these
     # rows carry streaming, collision and constraint terms at once. Scaling
     # first is what keeps those pivots meaningful.
@@ -424,6 +442,75 @@ def _direct_refine(
     # the caller's convergence check is that defect and costs no further apply.
     return x, defect
 
+def _host_direct(state, transpose, b):
+    """A traced solve in NumPy/SciPy: :func:`_direct_refine` against the CSR matrix
+    and :func:`_converged_flag`'s acceptance; stale caller factors are replaced
+    once, a miss on fresh ones is NaN. ``vmap`` axes of ``b`` become columns."""
+    b = np.asarray(b)
+    cols = np.concatenate(list(b.reshape(-1, *b.shape[-2:])), axis=1)
+    a = state["matrix"].T if transpose else state["matrix"]
+    with state["lock"]:  # XLA may run the forward and transposed solves at once
+        while True:
+            lu = state["factors"]
+            x = lu.solve(cols, transpose=transpose)
+            defect = cols - a @ x
+            for _ in range(_DIRECT_REFINEMENT_SWEEPS if state["fresh"]
+                           else _DIRECT_REUSE_REFINEMENT_SWEEPS):
+                x = x + lu.solve(defect, transpose=transpose)
+                defect = cols - a @ x
+            res, bn, xn = (np.linalg.norm(v, axis=0) for v in (defect, cols, x))
+            ok = res <= np.maximum(state["atol"], state["tol"] * bn)
+            if np.all(np.isfinite(res)) and not np.all(ok):
+                n = a.shape[1]  # the probe estimate of ||A||_2 that _converged_flag uses
+                probes = np.random.default_rng(0).choice([-1.0, 1.0], (n, _ADJOINT_NORM_PROBES))
+                a_norm = np.max(np.linalg.norm(a @ probes, axis=0)) / np.sqrt(n)
+                floor = _backward_error_floor(a_norm, xn, bn)
+                dx = np.linalg.norm(lu.solve(defect, transpose=transpose), axis=0)
+                limit = max(state["tol"], _ADJOINT_FLOOR_SLACK * _EPS64) * xn
+                ok |= (xn > 0) & (res <= floor) & (dx <= limit)
+            ok = bool(np.all(ok & np.isfinite(res)))
+            if ok or state["fresh"]:
+                break
+            state["factors"], state["fresh"] = state["refactor"](), True
+    x = x if ok else np.full(x.shape, np.nan)
+    return x.reshape(x.shape[0], -1, b.shape[-1]).transpose(1, 0, 2).reshape(b.shape)
+
+
+def _traced_direct(op, rhs2d, *, factors, factor, tol, atol):
+    """``A x = b`` under eager grad/jvp: factored here, while the operator's primal
+    is concrete; the factors live in the closure of the callbacks of
+    ``custom_linear_solve``, whose matvec (the traced operator) carries ``dA/dp``."""
+    concrete = jax.lax.stop_gradient(op) if _is_traced(*jax.tree_util.tree_leaves(op)) else op
+    if _is_traced(*jax.tree_util.tree_leaves(concrete)):
+        raise NotImplementedError(
+            "method='direct' differentiates eagerly only: it factors the operator on the "
+            "host while tracing, and this operator is traced (under jit, vmap, or a loop "
+            "such as the ambipolar E_r root search). Make the operator concrete when the "
+            "solve is traced, or use method='block_tridiagonal' or 'gmres' with "
+            "differentiable=True."
+        )
+    with jax.ensure_compile_time_eval():  # a concrete operator under jit: factor it now
+        built = factor(concrete, matrix_only=True)
+        lu = factors or factor(concrete, built=built)
+    state = dict(
+        factors=lu, fresh=factors is None,
+        matrix=built[0], refactor=lambda: factor(concrete, built=built),
+        tol=tol, atol=atol, lock=threading.Lock(),
+    )
+
+    def callback(transpose):
+        return lambda _, b: jax.pure_callback(
+            lambda b: _host_direct(state, transpose, b),
+            jax.ShapeDtypeStruct(b.shape, b.dtype), b, vmap_method="expand_dims",
+        )
+
+    apply = jax.vmap(_pinned_matvecs(op)[0], 1, 1)
+    # Eager dispatch would cache the primitive with its callbacks and factors;
+    # a jit of a fresh function is released with it.
+    return jax.jit(lambda r: jax.lax.custom_linear_solve(
+        apply, r, callback(False), transpose_solve=callback(True)))(rhs2d)
+
+
 def _solve_tier3(
     op: KineticOperator,
     rhs2d: jnp.ndarray,
@@ -439,12 +526,15 @@ def _solve_tier3(
     emit: Callable[[str], None] | None = print,
 ) -> SolveResult:
     _require_solvax()
-    if _is_traced(rhs2d):
+    traced = _is_traced(rhs2d, *jax.tree_util.tree_leaves(op))
+    if traced and transpose:
+        raise ValueError("transpose=True needs concrete inputs; jax.grad builds the adjoint")
+    platforms = jax.config.jax_platforms
+    if traced and platforms and "cpu" not in platforms.lower():
         raise RuntimeError(
-            "the host sparse-direct solve is non-differentiable and "
-            "cannot run "
-            "under jit/vmap/grad; use method='block_tridiagonal' or 'gmres' with "
-            "differentiable=True."
+            "a traced direct solve runs on the host through jax.pure_callback, which "
+            f"needs the CPU platform; JAX_PLATFORMS is {platforms!r}: use "
+            "JAX_PLATFORMS=cuda,cpu or leave it unset"
         )
     if factors is not None and factors.total_size != op.total_size:
         raise ValueError(
@@ -452,7 +542,7 @@ def _solve_tier3(
             f"operator is {op.total_size}; a factorization is only reusable "
             "for an operator of its own shape"
         )
-    rhs = np.asarray(rhs2d)
+    rhs = rhs2d if traced else np.asarray(rhs2d)
     if rhs.ndim == 1:
         rhs = rhs[:, None]
     # The native matrix is float64 in DKX.  Account for conversion to that dtype
@@ -498,6 +588,18 @@ def _solve_tier3(
             rhs_nbytes=rhs_work_nbytes,
             memory_budget_bytes=memory_budget_bytes,
         )
+    if traced:
+        factor = partial(
+            _factor_direct, max_dense_size=max_dense_size, direct_backend=backend,
+            memory_budget_bytes=memory_budget_bytes, rhs_nbytes=rhs_work_nbytes, emit=emit,
+            out_of_core=direct_out_of_core,
+        )
+        x = _traced_direct(op, jnp.asarray(rhs), factors=factors, factor=factor, tol=tol, atol=atol)
+        res = jnp.linalg.norm(rhs - jax.vmap(_pinned_matvecs(op)[0], 1, 1)(x), axis=0)
+        # ``converged`` stays True under tracing, as on every traced route; a
+        # solve that misses ``tol`` returns NaN instead.
+        return SolveResult(x=x, method="direct", iterations=None, residual_norms=res,
+                           converged=True, recycle=None, timings={})
     t0 = time.perf_counter()
     if factors is None:
         factors = _build_factors()

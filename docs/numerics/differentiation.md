@@ -51,8 +51,30 @@ the gradient flows through the operator's action and its transpose at the
 converged state. Forward mode (`jax.jvp`, `jax.jacfwd`) works through the same
 wrapper.
 
-The sparse direct route runs on the host and refuses `jax.grad`. A host workflow
-that needs its adjoint passes the stored factors back with
+The sparse direct route factors on the host, so it differentiates eagerly:
+`jax.grad`, `jax.jvp`, `jax.jacrev`, `jax.jacfwd` and their compositions (a
+Hessian included) of a function that is not jitted. While tracing, the
+operator's primal is concrete; the route assembles and factors it there, once,
+and hands `jax.lax.custom_linear_solve` the pinned operator's action as the
+traced matvec and two `jax.pure_callback`s that keep the factors in their
+closure. The callbacks run NumPy and SciPy only: a solve, one defect correction
+against the assembled matrix, and the route's tolerance test with its
+rounding-floor acceptance. Forward, tangent and transposed solves of one
+operator, and all its right-hand sides, share that one factorization, which
+lives as long as the traced computation. A solve that misses `tol` returns
+NaN; `converged` stays `True` under tracing, as on every traced route, and
+`check_adjoint` does not apply.
+
+When the operator itself is traced (under `jax.jit`, `jax.vmap`, or a loop
+such as the ambipolar $E_r$ root search) its primal is not concrete, and the
+route raises `NotImplementedError` naming the alternatives:
+`method="block_tridiagonal"` or `"gmres"` with `differentiable=True`. A
+concrete operator under `jit` with a traced right-hand side is factored while
+tracing: the operator is frozen at trace time, and its factors stay with the
+compiled function. The callbacks need the CPU platform: on a GPU host use
+`JAX_PLATFORMS=cuda,cpu` or leave it unset; `JAX_PLATFORMS=cuda` is refused
+with that message. Every call copies its operands to the host. Without
+tracing, a host workflow passes the stored factors back with
 `solve(..., factors=result.factors, transpose=True)`, at 0.15 of a primal
 ({doc}`factor_reuse`).
 

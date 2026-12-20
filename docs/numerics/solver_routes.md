@@ -451,9 +451,12 @@ hour at the 8-core rate of the 85,804-unknown run. Block low-rank compression
 (`ICNTL(35)`) did not shrink the factors at 66,004 unknowns (406 million entries
 against 387 million) and is not exposed.
 
-**Differentiation.** The route runs on the host and refuses `jax.grad` and
-tracing. It has an explicit adjoint instead: `solve(..., factors=..., transpose=True)`
-solves $A^\mathsf{T}u = b$ from the stored factors ({doc}`factor_reuse`).
+**Differentiation.** Eager `jax.grad` and `jax.jvp` factor the operator once while
+tracing and run the host solves as callbacks inside `jax.lax.custom_linear_solve`;
+a traced operator (jit, vmap, a loop) is refused, and the CPU platform must stay
+enabled ({doc}`differentiation`). Without tracing it has an explicit
+adjoint: `solve(..., factors=..., transpose=True)` solves $A^\mathsf{T}u = b$ from
+the stored factors ({doc}`factor_reuse`).
 
 ## Precision
 
