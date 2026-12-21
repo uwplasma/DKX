@@ -356,3 +356,21 @@ def test_grad_psi_avg_from_metric_is_flux_surface_average():
     assert abs(fsa / grad_psi.mean() - 1.0) > 5e-3  # the plain grid mean differs by ~1%
     result = bounce_averaged_transport(geo, n_pitch=16)
     np.testing.assert_allclose(float(result.grad_psi_avg), fsa, rtol=1e-12)
+
+
+@pytest.mark.slow
+def test_full_dke_one_over_nu_vanishes_in_a_quasisymmetric_field(tmp_path: Path) -> None:
+    """Full-DKE ``D11* nu*`` -> 0 as ``nu* -> 0`` in a tokamak field, but stays flat with a second harmonic.
+
+    A single-helicity field has no ripple-trapped particles (banana regime, ``D11* ~ nu*``); adding a
+    helical harmonic of comparable size gives the 1/nu regime (``D11* nu*`` flat; Nemov et al. 1999).
+    """
+    nus = (1e-2, 1e-3, 1e-4)
+    res = {1e-2: (21, 21, 40), 1e-3: (21, 21, 90), 1e-4: (21, 21, 160)}
+    qs = [_d11_star_nu_star(tmp_path, eps_h=0.0, nu=nu, res=res[nu]) for nu in nus]
+    ripple = [_d11_star_nu_star(tmp_path, eps_h=2 * _EPS_H, nu=nu, res=res[nu]) for nu in nus]
+    # Measured D11* nu* at nu* = 1e-2, 1e-3, 1e-4: eps_h = 0: 1.3e-2, 3.1e-4, 3.8e-6 (falls 3600x);
+    # eps_h = 2 * 0.05067: 6.8e-2, 2.7e-2, 2.3e-2 (flat to 0.84 over the last decade, 0.34 over two).
+    # The 1e-4 values move by <1% when the angular grid goes 21 -> 31 and Nxi doubles.
+    assert qs[2] < 0.1 * qs[0] and qs[2] < 0.1 * qs[1]
+    assert 1 / 1.5 < ripple[2] / ripple[1] < 1.5
