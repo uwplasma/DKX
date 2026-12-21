@@ -58,6 +58,7 @@ from dkx.solve_common import (  # noqa: E402
     _column_apply,
     _converged_flag,
     _admit,
+    _refined_admission,
     _dispatch_guard,
     _guarded_solve,
     _implicit_solve,
@@ -340,15 +341,22 @@ def _tier1_implicit(
     def solve_measured(b: jnp.ndarray, *, transpose: bool) -> tuple[jnp.ndarray, jnp.ndarray]:
         x = _tier1_refined_solve(op_const, t1_solver, b, transpose)
         apply = _pinned_matvecs(op_const)[1 if transpose else 0]
-        residual = _column_apply(apply, x) - b
-        ok, norms = _admit(x, residual, b, lim)
+        if check:
+            def correct(r):
+                dx = _tier1_refined_solve(op_const, t1_solver, r, transpose)
+                return dx, jnp.all(jnp.isfinite(dx), axis=0)
+            x, ok, norms, err = _refined_admission(
+                x, lambda v: _column_apply(apply, v), b, lim, correct)
+        else:
+            ok, norms = _admit(x, _column_apply(apply, x) - b, b, lim)
+            err = jnp.full_like(norms[0], jnp.nan)
         if record:
             op_norm = _operator_norm_estimate(apply, b.shape[0])
             label = "adjoint (transposed)" if transpose else "forward"
             for j in range(b.shape[1]):
                 jax.debug.callback(
                     functools.partial(_dispatch_guard, label, j), token,
-                    *(n[j] for n in norms), op_norm, ok[j],
+                    *(n[j] for n in norms), op_norm, ok[j], err[j],
                 )  # fmt: skip
         return (jnp.where(ok, x, jnp.nan) if check else x), norms[0]
 
@@ -446,6 +454,11 @@ def _build_generated_full_solver(
         return jnp.concatenate((result, sources.reshape(op.extra_size, nr)), axis=0) if bordered else result
     return solve_prepared
 
+def _single_correction(cached, r, single):
+    """One column's defect solve through a matrix-RHS ``cached`` solve."""
+    dx = cached(r) if single else cached(r[:, None])[:, 0]
+    return dx, jnp.all(jnp.isfinite(dx))
+
 def _solve_generated_full(
     op: KineticOperator, rhs2d: jnp.ndarray, *, tol: float, atol: float,
     subsystem_batch: int | str, adjoint_window: int | None,
@@ -505,8 +518,9 @@ def _solve_generated_full(
                 apply_t if transposed else apply, col(physical_b), col(physical_x),
                 tol=tol, atol=atol, factor=adjoint_residual_factor,
                 check=check_adjoint, diagnostics=diagnostics,
+                correct=lambda r: _single_correction(cached, r, single),
             )
-            # NaN where the column failed, exactly zero where it passed.
+            # Adds the admitted refinement to the column, or NaN where it failed.
             x = x + (checked - col(physical_x)) if single else x.at[:, j].add(checked - col(physical_x))
         return x
     # One matrix-RHS solve preserves shared factorization across columns.
@@ -601,10 +615,13 @@ def _solve_tier1(
             iterations=_refinement_sweeps(t1_solver),
         )
         if differentiable:
+            def correct(r):
+                dx = t1_solver.solve(r, transpose=transpose)
+                return dx, jnp.all(jnp.isfinite(dx))
             x = _guarded_solve(
                 "adjoint (transposed)" if transpose else "forward", rhs_index,
                 apply, b, x, tol=tol, atol=atol, factor=adjoint_residual_factor,
-                check=check_adjoint, diagnostics=diagnostics,
+                check=check_adjoint, diagnostics=diagnostics, correct=correct,
             )
         return x
 

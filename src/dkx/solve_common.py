@@ -113,10 +113,15 @@ class SolveResidualRecord:
             used for the rounding floor.
         target: the residual the caller asked for, ``max(atol, tol*||b||)``.
         floor: rounding floor of :func:`_backward_error_floor` (diagnostic;
-            the differentiable guards do not admit it).
-        limit: the accepted residual, ``factor * target``.
-        within_tolerance: residual gate and finite norms, with entrywise zero
-            defect required where the limit is zero.
+            a residual below it says nothing about the error of an
+            ill-conditioned solve, and admission does not use it).
+        limit: ``factor * target``, the residual :func:`_admit` holds the
+            unchecked path to (diagnostic on the checked one).
+        within_tolerance: the admission: with ``check_adjoint`` the forward-error
+            estimate of :func:`_refined_admission`, otherwise the residual gate,
+            each with finite norms.
+        error_estimate: ``||dx|| / ||x||`` of the last defect correction
+            (``nan`` where no correction ran).
     """
 
     label: str
@@ -129,6 +134,7 @@ class SolveResidualRecord:
     floor: float
     limit: float
     within_tolerance: bool
+    error_estimate: float = float("nan")
 
     @property
     def relative_residual(self) -> float:
@@ -419,10 +425,14 @@ DEFAULT_ADJOINT_RESIDUAL_FACTOR = 1.0
 _ADJOINT_FLOOR_SLACK = 32.0
 _ADJOINT_FLOOR_MAX_RELATIVE = 1e-6
 
-# Rademacher probes used to estimate ``||A||`` for that floor.  Each costs one
+# Rademacher probes used to estimate ``||A||`` for that floor and the
+# conditioning cap of :func:`_refined_admission`.  Each costs one
 # operator apply against the hundreds the Krylov solve itself runs.
 _ADJOINT_NORM_PROBES = 2
 
+# The rounding unit of every bound here. Solves run in float64 only:
+# :func:`dkx.require_float64` refuses single precision and :func:`_as_columns`
+# casts every right-hand side, so no admitted array is float32.
 _EPS64 = float(np.finfo(np.float64).eps)
 
 def _operator_norm_estimate(
@@ -432,8 +442,9 @@ def _operator_norm_estimate(
 
     ``max_i ||A u_i|| / ||u_i||`` over fixed pseudo-random sign vectors: a
     lower bound on the spectral norm, tight to within a small factor for the
-    operators here, and used only to set the order of magnitude of the
-    diagnostic backward-error scale in :func:`_residual_guard`.
+    operators here. It sets the order of magnitude of the diagnostic
+    backward-error scale in :func:`_residual_guard` and of the conditioning
+    cap in :func:`_refined_admission`, where a low estimate only relaxes it.
     """
     key = jax.random.PRNGKey(0)
     est = jnp.asarray(0.0, dtype=jnp.float64)
@@ -460,6 +471,59 @@ def _admit(x, residual, b, lim):
     )
     return ok, (res, bn, xn)
 
+# Defect corrections a checked differentiable solve may apply before its
+# admission fails.
+_ADMISSION_SWEEPS = 4
+
+def _refined_admission(x, apply, b, lim, correct):
+    """Refine a differentiable solve, then admit it by its forward-error estimate.
+
+    A residual bounds nothing on an ill-conditioned system: at condition number
+    6e10 a residual of ``1e-10 ||b||`` can leave the solution 1e-5 off, and one
+    at the rounding floor can be exact. Each sweep solves the defect equation
+    ``A dx = b - A x`` once with the caller's own factors or preconditioner
+    (``correct(r)`` returns ``(dx, converged)``; a correction must also halve
+    the defect) and adds ``dx``. At least two and up to
+    :data:`_ADMISSION_SWEEPS` sweeps run, the later ones while some column's
+    correction is above ``factor * max(tol, 32 eps) ||x||`` or unconverged: the
+    second correction acts on the defect the first left, which is where a
+    direction the correction cannot see collects. A column is admitted when its
+    last correction converged and is below that bound, its norms are finite,
+    and ``||A|| ||x|| <= ||b|| / (32 eps)``: beyond that cap, a lower bound on
+    the condition number, the rounding of ``A x`` alone exceeds ``||b||``.
+    Traced throughout, so it serves ``jit`` and ``vmap``. Returns
+    ``(x, ok, (||r||, ||b||, ||x||), ||dx|| / ||x||)`` per column.
+    """
+    tol, _, factor = lim
+    bound = factor * jnp.maximum(tol, _ADJOINT_FLOOR_SLACK * _EPS64)
+
+    def estimate(x):
+        r = b - apply(x)
+        dx, converged = correct(r)
+        # A correction that does not at least halve the defect solved nothing,
+        # and its norm would estimate nothing (a zero one would pass for exact).
+        solved = jnp.linalg.norm(apply(dx) - r, axis=0) <= 0.5 * jnp.linalg.norm(r, axis=0)
+        xn, dn = jnp.linalg.norm(x, axis=0), jnp.linalg.norm(dx, axis=0)
+        err = jnp.where(xn > 0, dn / jnp.where(xn > 0, xn, 1.0), jnp.where(dn == 0, 0.0, jnp.inf))
+        return dx, err, converged & solved & jnp.isfinite(err)
+
+    def sweep(state):
+        k, x, dx, _, _ = state
+        return (k + 1, x + dx, *estimate(x + dx))
+
+    def unfinished(state):
+        k, _, _, err, converged = state
+        return (k < 1) | ((k < _ADMISSION_SWEEPS - 1) & jnp.any(~converged | (err > bound)))
+
+    _, x, dx, err, converged = jax.lax.while_loop(unfinished, sweep, (0, x, *estimate(x)))
+    x = x + dx
+    _, norms = _admit(x, apply(x) - b, b, lim)
+    finite = jnp.isfinite(norms[0]) & jnp.isfinite(norms[1]) & jnp.isfinite(norms[2])
+    column = b.shape[:1] + (1,) * (b.ndim - 1)
+    a_norm = _operator_norm_estimate(lambda u: apply(u.reshape(column)).reshape(-1), b.shape[0])
+    conditioned = a_norm * norms[2] <= norms[1] / (_ADJOINT_FLOOR_SLACK * _EPS64)
+    return x, finite & converged & (err <= bound) & conditioned, norms, err
+
 def _residual_guard(
     label: str,
     rhs_index: int,
@@ -471,15 +535,15 @@ def _residual_guard(
 ) -> Callable[..., None]:
     """Host recorder of one solve's true residual, opt-in through ``record_adjoint``.
 
-    The acceptance test itself is traced (:func:`_admit`): a solve that misses
-    ``factor * max(atol, tol*||b||)`` returns NaN, so a stalled *adjoint*
-    (the singular Fokker-Planck + ``constraintScheme=1`` failure mode, where the
-    forward answer stays good but the implicit-function-theorem gradient is
-    wrong) cannot pass for a number. This callback only fills ``diagnostics``.
+    The admission itself is traced (:func:`_refined_admission`, or
+    :func:`_admit` on the unchecked path): a solve it rejects returns NaN, so a
+    stalled or diverged adjoint cannot pass for a number. This callback only
+    fills ``diagnostics``.
     """
 
-    def record(res, b_norm, x_norm, a_norm, ok) -> None:
-        res, b_norm, x_norm, a_norm = (float(np.asarray(v)) for v in (res, b_norm, x_norm, a_norm))
+    def record(res, b_norm, x_norm, a_norm, ok, err=float("nan")) -> None:
+        res, b_norm, x_norm, a_norm, err = (
+            float(np.asarray(v)) for v in (res, b_norm, x_norm, a_norm, err))
         target = max(atol, tol * b_norm)
         diagnostics._record(
             SolveResidualRecord(
@@ -493,6 +557,7 @@ def _residual_guard(
                 floor=float(_backward_error_floor(a_norm, x_norm, b_norm)),
                 limit=factor * target,
                 within_tolerance=bool(np.asarray(ok)),
+                error_estimate=err,
             )
         )
 
@@ -510,13 +575,24 @@ def _guarded_solve(
     factor: float,
     check: bool,
     diagnostics: AdjointDiagnostics | None,
+    correct: Callable[[jnp.ndarray], tuple[jnp.ndarray, jnp.ndarray]] | None = None,
 ) -> jnp.ndarray:
-    """Return ``x``, or NaN when ``check`` and its true residual misses the limit."""
-    ok, (res, bn, xn) = _admit(x, matvec(x) - rhs_col, rhs_col, (tol, atol, factor))
+    """Return ``x`` admitted, or NaN for a miss when ``check``.
+
+    With ``check`` and a ``correct`` the solve is refined and admitted by
+    :func:`_refined_admission`; otherwise ``x`` is held to its residual by
+    :func:`_admit`.
+    """
+    lim = (tol, atol, factor)
+    if check and correct is not None:
+        x, ok, (res, bn, xn), err = _refined_admission(x, matvec, rhs_col, lim, correct)
+    else:
+        ok, (res, bn, xn) = _admit(x, matvec(x) - rhs_col, rhs_col, lim)
+        err = jnp.full_like(res, jnp.nan)
     if diagnostics is not None:
         jax.debug.callback(
             _residual_guard(label, rhs_index, tol=tol, atol=atol, factor=factor, diagnostics=diagnostics),
-            res, bn, xn, _operator_norm_estimate(matvec, rhs_col.shape[0]), ok,
+            res, bn, xn, _operator_norm_estimate(matvec, rhs_col.shape[0]), ok, err,
         )
     return jnp.where(ok, x, jnp.nan) if check else x
 

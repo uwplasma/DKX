@@ -157,8 +157,10 @@ class BatchedSolveResult:
             zero drive, entrywise zero defect maps to zero and any nonzero
             defect to inf, even if its squared norm underflows.
         algebraic_converged: per-element finite state/RHS/residual and original
-            residual-tolerance check. Zero tolerance requires entrywise zero
-            defect. This is not an observable/grid certificate.
+            residual-tolerance check, or, for a differentiable full-state solve,
+            the forward-error admission of :func:`dkx.solve.solve`. Zero
+            tolerance requires entrywise zero defect. This is not an
+            observable/grid certificate.
         legendre_tail_relative_l2_upper_bound: selected-tail upper bound with
             shape ``(batch, speed, species)`` when explicitly retained on the
             truncated structured route; ``None`` otherwise.
@@ -516,7 +518,10 @@ def batched_solve(
         relative = jnp.where(rhs_norm > 0, residual_norm / jnp.where(rhs_norm > 0, rhs_norm, 1),
                              jnp.where(zero_defect, 0.0, jnp.inf))
         relative = jnp.where(jnp.isfinite(rhs_norm) & jnp.isfinite(residual_norm), relative, jnp.inf)
-        accepted = ok[0]
+        # A differentiable full-state solve is already admitted by its forward-error
+        # estimate (NaN otherwise), which a residual cannot judge at rounding level.
+        full_state = differentiable and result.method != "block_tridiagonal_truncated"
+        accepted = ok[0] | (full_state & jnp.all(jnp.isfinite(state)))
         tail_bound = jnp.zeros((op.n_x, op.n_species), dtype=jnp.float64)
         if retain_selected_tail:
             from .moments import (  # noqa: PLC0415

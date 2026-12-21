@@ -60,10 +60,11 @@ recovery retains its reduced-system derivative, with one in-graph defect
 correction when the retained rows miss ``tol``. Sparse direct differentiates
 eagerly: its host solves sit in ``custom_linear_solve``.
 
-Full-state implicit routes recompute forward/transpose residuals from their
-original physical actions. Unless ``check_adjoint=False``, a missed requested
-tolerance (or explicitly relaxed residual factor) returns NaN, traced, so the
-solve stays jit-compilable; ``record_adjoint=True`` also records bounded
+Full-state implicit routes refine each forward/transpose solve with defect
+corrections against their original physical actions and admit it by the size
+of the last correction and a conditioning cap. Unless ``check_adjoint=False``,
+a solve whose error estimate stays above ``max(tol, 32 eps)`` returns NaN,
+traced, so the solve stays jit-compilable; ``record_adjoint=True`` also records bounded
 :class:`AdjointDiagnostics` through a host callback. Padded coordinates cannot
 enlarge the generated full route's physical adjoint tolerance.
 
@@ -461,26 +462,25 @@ def solve(
             ``check_adjoint`` does not apply).
             Generated full recovery builds its transpose from the generated
             RHS pullback; partial recovery retains the reduced-system derivative.
-        check_adjoint: (differentiable routes, default on) return NaN when the
-            forward or the adjoint (transposed) solve misses its residual
-            (partial truncated recovery: the rows its retained blocks fix),
-            in-graph, with no host callback. A
-            stalled *adjoint* solve is invisible from the outside: the forward
-            solution is fine and only the implicit-function-theorem gradient
-            is wrong, which is how the singular Fokker-Planck +
-            ``constraintScheme=1`` system corrupts an optimization. The check
-            recomputes the true residual from the operator (``||A^T y - g||``)
-            rather than trusting the Krylov method's internal estimate.
-            ``False`` skips it.
+        check_adjoint: (differentiable routes, default on) refine the forward
+            and the adjoint (transposed) solve with two to four defect
+            corrections ``A dx = b - A x`` from the route's own factors or
+            preconditioner, and return NaN, in-graph, for a column whose last
+            correction is unconverged or above ``factor * max(tol, 32 eps)
+            ||x||``, or whose ``||A|| ||x||`` exceeds ``||b|| / (32 eps)``. A residual bounds nothing on an ill-conditioned system:
+            an adjoint can meet ``tol ||g||`` and give a wrong gradient, or sit
+            at its rounding floor and be exact. Partial truncated recovery
+            keeps the residual test on the rows its retained blocks fix.
+            ``False`` skips the check and the refinement.
         record_adjoint: (default off) also record those residuals in
             :attr:`SolveResult.adjoint`, which costs a host callback per
             solve.
-        adjoint_residual_factor: how far over its residual a differentiable
+        adjoint_residual_factor: how far over its bound a differentiable
             solve may land before ``check_adjoint`` calls it a failure
-            (default 1). The accepted residual is ``factor`` times the limit
-            given under ``tol``. A column whose limit is zero (``b = 0``,
-            ``atol = 0``) requires entrywise zero defect. Raising the factor
-            is an explicit relaxation, not an observable-accuracy certificate.
+            (default 1): the admitted relative correction is ``factor *
+            max(tol, 32 eps)`` (on partial truncated recovery, the residual
+            limit under ``tol``). Raising the factor is an explicit
+            relaxation, not an observable-accuracy certificate.
 
 
     Operators with a truncated Legendre resolution (non-uniform ``Nxi_for_x``)
