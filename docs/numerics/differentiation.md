@@ -171,8 +171,8 @@ correction test (estimates 5e-5 to 9). On the Krylov route the correction
 test rejects the forward solves and one adjoint; the other adjoint has an
 estimate of 6e-10, inside the bound, because its arbitrary null component
 makes every correction small next to $\|y\|$, and only condition 3 rejects
-it ($\|A\|\|y\|/\|g\| = 1.6\times10^{27}$). The two probes give 0.1 to 0.5
-of $\|A\|_2$ on the decks measured. Condition 1 on the second correction
+it ($\|A\|\|y\|/\|g\| = 1.6\times10^{27}$). The two probes give 0.10 to 0.15
+of $\|A\|_2$ on the two singular decks (schemes 5 and 11) and 0.53 on scheme 12. Condition 1 on the second correction
 catches a correction that cannot see a direction of the error: the first
 correction leaves the defect concentrated in that direction, and the second
 cannot halve it.
