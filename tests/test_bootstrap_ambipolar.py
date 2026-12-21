@@ -60,6 +60,22 @@ def test_newton_reports_a_missing_root_and_caps_its_step(operator) -> None:
     assert not converged and abs(e - 3.0) <= 16 * 0.5  # no root: no convergence, bounded drift
     e, *_ = _newton(operator, lambda e: e - 10.0, np.float64(0.0), er_max_step=2.0, er_tol=1e-6)
     assert abs(e - 10.0) < 1e-6  # a linear curve is solved in steps of at most 2 kV/m
+    # A root 40 kV/m away is beyond the 16 x 2 kV/m reach: reported, not returned as found.
+    e, _, _, converged = _newton(operator, lambda e: e - 40.0, np.float64(0.0), er_tol=1e-6)
+    assert not converged and e == 32.0
+    e, _, _, converged = _newton(operator, lambda e: e - 40.0, np.float64(0.0), er_tol=1e-6, er_iterations=24)
+    assert converged and abs(e - 40.0) < 1e-6
+
+
+def test_the_host_report_refuses_after_a_traced_search() -> None:
+    term = KineticBootstrapMismatch(Profiles(), ambipolar=True)
+    assert term.unconverged == 0 and np.all(term.electric_field() == term.er_initial)
+    term._traced_search = True  # what a root search inside jit leaves behind
+    for read in (term.electric_field, lambda: term.unconverged):
+        with pytest.raises(RuntimeError, match="with_roots=True"):
+            read()
+    with pytest.raises(ValueError, match="ambipolar"):
+        KineticBootstrapMismatch(Profiles()).current_profiles(None, None, with_roots=True)
 
 
 def test_the_ambipolar_row_has_its_own_default_grid() -> None:
