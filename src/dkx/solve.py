@@ -188,7 +188,6 @@ def _auto_route_structural(
     op: KineticOperator,
     budget_gb: float | None = None,
     keep_lowest: int | None = _TIER1_KEEP_LOWEST_DEFAULT,
-    moments_only: bool = False,
 ) -> str:
     """The ``method="auto"`` structured route decided from operator structure.
 
@@ -210,8 +209,6 @@ def _auto_route_structural(
     budget_bytes, _ = _tier1_budget_bytes(budget_gb)
     keep = _keep_lowest(op, keep_lowest)
     sup_ok, _sup_reason = _truncation_supported(op, keep)
-    if _moments_take_truncated(op, keep, moments_only, sup_ok):
-        return "block_tridiagonal_truncated"
     if _uniform_nxi_for_x(op) and tier1_peak_memory_bytes(op) <= budget_bytes:
         return "block_tridiagonal"
     if sup_ok and int(op.rhs_mode) in (1, 2, 3):
@@ -225,13 +222,14 @@ def _moments_take_truncated(op: KineticOperator, keep: int, moments_only: bool, 
     The lowest ``keep`` Legendre blocks carry every RHSMode 1/2/3 drive and
     every written moment (:func:`dkx.structured_direct._keep_lowest`), and the
     truncated elimination returns exactly those blocks. With ``keep == Nxi`` it
-    would recover the whole state at a higher cost than the full bands. It is
-    taken only where its chains are half size (:func:`_parity_reducible`): with
-    full-size chains it saves memory but not time (19 x 31 x 48 x 5 with
+    would recover the whole state at a higher cost than the full bands, and with
+    fewer blocks than the default it would drop part of a moment (``L = 3`` of
+    the RHSMode 1 momentum flux). It is taken only where its chains are half
+    size (:func:`_parity_reducible`): with full-size chains it saves memory but not time (19 x 31 x 48 x 5 with
     ``E_r``: 29 to 34 s against 18 to 20 s for the full bands).
     """
-    return (moments_only and supported and keep < op.n_xi and int(op.rhs_mode) in (1, 2, 3)
-            and _parity_reducible(op))
+    return (moments_only and supported and _keep_lowest(op, None) <= keep < op.n_xi
+            and int(op.rhs_mode) in (1, 2, 3) and _parity_reducible(op))
 
 
 def auto_solve_peak_memory_bytes(

@@ -75,15 +75,17 @@ A caller that reads only the written moments can say so with
 `solve(..., outputs="moments")`. `auto` then takes the truncated elimination
 also when the full bands fit, wherever it is valid and its chains are half
 size (a stellarator-symmetric deck without $E_r$, on concrete inputs; see
-below). On a `19 x 31` surface with $N_\xi = 48$ and five speeds that is 3 to
-10 s and 0.5 GB against 12 to 31 s and 2.3 GB, on a shared host. The moments
+below). On a `19 x 31` surface with $N_\xi = 48$ and five speeds that takes
+about a third of the time or less and a quarter of the memory; decks well
+below `13 x 21 x 48` gain no time. For $\nu_n \ge 8.5\times10^{-5}$ the moments
 agree with the full-band route to $10^{-6}$ relative: $10^{-12}$ at moderate
-collisionality and $7\times10^{-8}$ at $\nu_n = 8.5\times10^{-5}$, where
-the full bands are the closer of the two to the sparse direct referee. With
+collisionality and $7\times10^{-8}$ at the lower end, where the full bands are
+the closer of the two to the sparse direct referee. With
 full-size chains the truncated sweep saves memory but not time, so those
 decks keep the full bands. The returned state is zero above the retained
 blocks, so the default stays `outputs="state"`, and an explicit `method`,
-stored `factors`, `keep_lowest = Nxi` or a traced solve is never rerouted.
+stored `factors`, `keep_lowest = Nxi` or below its default, or a traced solve
+is never rerouted.
 The monoenergetic database, which reads the transport matrix only, asks for
 moments.
 

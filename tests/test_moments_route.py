@@ -105,7 +105,6 @@ def test_default_is_the_present_route():
     op = _op()
     assert solve(op, op.rhs(), emit=None).method == FULL
     assert _auto_route_structural(op) == FULL
-    assert _auto_route_structural(op, moments_only=True) == TRUNCATED
     with pytest.raises(ValueError, match="outputs"):
         solve(op, op.rhs(), emit=None, outputs="f")
 
@@ -134,6 +133,8 @@ def test_route_is_not_taken_where_it_must_not_be():
     assert _taken(op, method=FULL) == FULL
     assert _taken(op, factors=build_tier1_solver(op)) == FULL
     assert _taken(op, tier1_keep_lowest=op.n_xi) == FULL
+    # Three blocks would drop L = 3 of the momentum flux.
+    assert _taken(op, tier1_keep_lowest=3) == FULL
     assert _taken(op, method="gmres") == "gcrot"
     # A right-hand side that is not a transport drive: content above the retained
     # blocks (the l = 0 drive pattern copied to l = 6, same parity sector), or in
@@ -150,7 +151,6 @@ def test_route_is_not_taken_where_it_must_not_be():
     assert _taken(fokker_planck) == solve(fokker_planck, fokker_planck.rhs(), emit=None).method != TRUNCATED
     # With E_r the chains are full size: the truncated sweep is valid but not cheaper.
     assert _taken(_op(**DKES_ER)) == FULL
-    assert _auto_route_structural(_op(**DKES_ER), moments_only=True) == FULL
     forced = solve(_op(**DKES_ER), _op(**DKES_ER).rhs(), emit=None, method=TRUNCATED)
     assert _worst(_op(**DKES_ER), solve(_op(**DKES_ER), _op(**DKES_ER).rhs(), emit=None).x, forced.x) <= TOL
     # A field that is not stellarator symmetric on the grid has no half-size chains either.
@@ -161,7 +161,7 @@ def test_route_is_not_taken_where_it_must_not_be():
     # A constraint border that couples the speed nodes.
     assert _taken(_op(constraintScheme=1)) == "gcrot"
     # A speed grid with a node at x = 0.
-    assert _auto_route_structural(replace(op, point_at_x0=True), moments_only=True) != TRUNCATED
+    assert _taken(replace(op, point_at_x0=True)) != TRUNCATED
 
 
 def test_monoenergetic_scan_asks_for_moments(monkeypatch):
