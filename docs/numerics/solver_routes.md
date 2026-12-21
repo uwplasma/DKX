@@ -84,8 +84,8 @@ the closer of the two to the sparse direct referee. With
 full-size chains the truncated sweep saves memory but not time, so those
 decks keep the full bands. The returned state is zero above the retained
 blocks, so the default stays `outputs="state"`, and an explicit `method`,
-stored `factors`, `keep_lowest = Nxi` or below its default, or a traced solve
-is never rerouted.
+stored `factors`, `keep_lowest = Nxi` or below its default, or a traced,
+transposed or differentiable solve is never rerouted.
 The monoenergetic database, which reads the transport matrix only, asks for
 moments.
 

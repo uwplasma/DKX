@@ -133,6 +133,10 @@ def test_route_is_not_taken_where_it_must_not_be():
     assert _taken(op, method=FULL) == FULL
     assert _taken(op, factors=build_tier1_solver(op)) == FULL
     assert _taken(op, tier1_keep_lowest=op.n_xi) == FULL
+    # A transposed or differentiable solve needs the full factors, also on concrete inputs.
+    np.testing.assert_array_equal(*(solve(op, op.rhs(), emit=None, transpose=True, outputs=o).x
+                                    for o in ("state", "moments")))
+    assert _taken(op, differentiable=True) == FULL
     # Three blocks would drop L = 3 of the momentum flux.
     assert _taken(op, tier1_keep_lowest=3) == FULL
     assert _taken(op, method="gmres") == "gcrot"

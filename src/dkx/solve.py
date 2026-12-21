@@ -693,7 +693,8 @@ def solve(
             concrete inputs), and the returned vector is zero above the
             retained blocks. It never changes an explicitly requested
             ``method``, a solve with stored ``factors``, one with
-            ``tier1_keep_lowest = Nxi``, or a traced solve.
+            ``tier1_keep_lowest = Nxi``, or a traced, transposed or
+            differentiable solve.
         transpose: solve ``A^T x = rhs`` instead of ``A x = rhs``, on the two
             direct routes, from the same factors.  This is the adjoint of
             §5.2: with ``factors`` from the primal, a gradient's linear algebra
@@ -814,7 +815,8 @@ def solve(
             tier1_keep_lowest,
             subsystem_batch,
             emit,
-            moments_only=outputs == "moments",
+            # The truncated elimination has no transposed or recorded adjoint solve.
+            moments_only=outputs == "moments" and not (transpose or differentiable),
         )
     if method != "auto":
         route_reason = f"requested method {method!r}"
