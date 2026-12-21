@@ -389,9 +389,11 @@ class KineticBootstrapCurrent:
 #: ``|E_r| <= 1`` kV/m, where ``Nxi = 16`` was 16-44% low (plan.md 16.7).  The
 #: angular grid is not converged here: refine ``Ntheta``/``Nzeta`` next.
 DEFAULT_TRACED_RESOLUTION: dict[str, int] = {"Ntheta": 11, "Nzeta": 11, "Nxi": 48, "NL": 4, "Nx": 4}
-#: Grid of the ambipolar row (spectral angles).  The speed grid is the sensitive axis once
-#: E_r != 0: on the QI example seed (s = 0.3, 0.6) ``Nx = 4`` is 30% high at s = 0.3 at every
-#: ``Nxi``, ``9 x 9 x 32 x 5`` is within 2.1% and 1.0% of ``13 x 13 x 64 x 5`` (roots within 2%).
+#: Grid of the ambipolar row (spectral angles).  At a prescribed ``E_r`` of -5 and -1 kV/m
+#: (beta = 1.5%), ``<j.B>`` on quasi-axisymmetric, quasi-helical and tokamak fields is within
+#: 2.3% of finer grids at s = 0.6, 8% at s = 0.3 and 16% at s = 0.19; ``Nx = 7`` brings all
+#: three within 4%.  For fields with a small bootstrap current, such as quasi-isodynamic ones,
+#: pass a finer ``resolution`` and check that ``<j.B>`` no longer changes.
 DEFAULT_AMBIPOLAR_RESOLUTION: dict[str, int] = {"Ntheta": 9, "Nzeta": 9, "Nxi": 32, "NL": 4, "Nx": 5}
 
 def batched_with_reverse_jvp(function: Any, stacked: Any) -> Any:
@@ -486,15 +488,19 @@ class KineticBootstrapMismatch:
 
     **Ambipolar.**  ``ambipolar=True`` replaces the prescribed field by the root
     of the radial current on every surface (``er_initial`` first guess,
-    ``er_tol`` and ``er_max_step`` Newton controls, ``spectral_angles`` for
-    Fourier angles).  The roots are found by a separate compiled program run
+    ``er_tol``, ``er_max_step`` and ``er_iterations`` Newton controls, ``spectral_angles``
+    for Fourier angles).  The search moves at most ``er_iterations * er_max_step``
+    (32 kV/m by default) from its start; a root farther away is reported unconverged.
+    The roots are found by a separate compiled program run
     from the host, warm-started at the previous roots, so a call is not
     reproducible bit for bit across histories when several roots exist;
     :meth:`electric_field` returns them and ``unconverged`` counts failures.
     The default grid is ``DEFAULT_AMBIPOLAR_RESOLUTION``.  Called as
     ``residuals_state(state, rt)`` on a traced ``state`` the roots are found inside the traced
-    program from ``er_initial`` (no warm start; :meth:`electric_field` and ``unconverged``
-    are not updated); on a concrete ``state`` the host search of :meth:`roots` runs first;
+    program from ``er_initial`` (no warm start); that search cannot write back to the object,
+    so ``current_profiles(..., with_roots=True)`` returns its roots and convergence flags, and
+    :meth:`electric_field` and ``unconverged`` raise until the next host search.  On a concrete
+    ``state`` the host search of :meth:`roots` runs first;
     :meth:`roots` / ``roots=`` or :meth:`cached_residuals` keep the warm start.
     """
 
@@ -514,6 +520,7 @@ class KineticBootstrapMismatch:
         er_initial: float = -2.0,
         er_tol: float = 0.05,
         er_max_step: float = 2.0,
+        er_iterations: int = 16,
         spectral_angles: bool = False,
         minor_radius: float = 1.0,
         mboz: int = 6,
@@ -538,11 +545,12 @@ class KineticBootstrapMismatch:
                                    else int(collision_model != "fokker_planck"))  # fmt: skip
         self.er_kV_per_m = er_kV_per_m
         self.ambipolar = bool(ambipolar)
-        self.er_tol, self.er_max_step = float(er_tol), float(er_max_step)
+        self.er_tol, self.er_max_step, self.er_iterations = float(er_tol), float(er_max_step), int(er_iterations)
         self.spectral_angles = bool(spectral_angles)
         self.er_initial = float(er_initial)
         self._er = np.full(self.surfaces.size, self.er_initial)  # warm start of the root, per row
-        self.unconverged = 0  # rows whose last root search did not converge
+        self._converged = np.ones(self.surfaces.size, bool)  # per row, last host root search
+        self._traced_search = False  # a root search ran inside a trace after the last host search
         self.minor_radius = float(minor_radius)
         self.mboz, self.nboz = int(mboz), int(nboz)
         self.tol = float(tol)
@@ -630,33 +638,42 @@ class KineticBootstrapMismatch:
 
     # -- traced evaluation ----------------------------------------------------
 
-    def _kinetic(self, state: Any, rt: Any, roots: Any = None) -> tuple[np.ndarray, Any]:
-        """``(s_rows, <j.B>_kinetic)`` [A T/m^2], traced in ``state``.
+    def _kinetic(self, state: Any, rt: Any, roots: Any = None) -> tuple[np.ndarray, Any, Any]:
+        """``(s_rows, <j.B>_kinetic [A T/m^2], (E_r, converged))``, traced in ``state``.
 
         ``roots`` is the output of :meth:`roots`; without it an ambipolar row finds
-        its roots from ``er_initial`` inside the traced program.
+        its roots from ``er_initial`` inside the traced program.  The last item is
+        ``None`` without ``ambipolar``; supplied roots count as converged where finite.
         """
         import jax  # noqa: PLC0415
         import jax.numpy as jnp  # noqa: PLC0415
 
-        s_full = np.asarray(rt.setup.s_full)
+        s_full, found = np.asarray(rt.setup.s_full), None
         if not any(isinstance(v, jax.core.Tracer) for v in jax.tree_util.tree_leaves(state)):
             # An eager caller (VMEX's set-up preflight, a reporter) would
             # dispatch the Boozer tables op by op; compile the whole row once
             # per runtime instead.  The runtime is held so its id stays unique.
             if self.ambipolar and roots is None:
                 roots = self.roots(state, rt)  # the host search records E_r and `unconverged`
+                found = (roots[0], self._converged.copy())
             if self._eager[0] is not rt:
                 self._eager = (rt, jax.jit(lambda st, ro: self._kinetic(st, rt, ro)[1]))
-            return self._setup(int(s_full.size), int(rt.resolution.nfp))[1], self._eager[1](state, roots)
-        key, s_rows, spectra, psi_a = self._stage(state, rt)
-        if self.ambipolar:
-            if roots is None:
-                sg = jax.lax.stop_gradient
-                find, stacked = self._roots[key]
-                roots = find(stacked, sg(spectra), sg(psi_a), jnp.full(s_rows.size, self.er_initial))[:3]
-            spectra = dict(spectra, root=tuple(jax.lax.stop_gradient(jnp.asarray(r)) for r in roots))
-        return s_rows, self._chains[key](spectra, psi_a)
+            s_rows = self._setup(int(s_full.size), int(rt.resolution.nfp))[1]
+            kinetic = self._eager[1](state, roots)
+        else:
+            key, s_rows, spectra, psi_a = self._stage(state, rt)
+            if self.ambipolar:
+                if roots is None:
+                    self._traced_search = True  # it cannot write back: electric_field() refuses
+                    sg = jax.lax.stop_gradient
+                    find, stacked = self._roots[key]
+                    *roots, ok = find(stacked, sg(spectra), sg(psi_a), jnp.full(s_rows.size, self.er_initial))
+                    found = (roots[0], ok & jnp.isfinite(roots[0]))
+                spectra = dict(spectra, root=tuple(jax.lax.stop_gradient(jnp.asarray(r)) for r in roots))
+            kinetic = self._chains[key](spectra, psi_a)
+        if self.ambipolar and found is None:
+            found = (roots[0], jnp.isfinite(jnp.asarray(roots[0])))
+        return s_rows, kinetic, found
 
     def _stage(self, state: Any, rt: Any) -> tuple[Any, np.ndarray, dict, Any]:
         """``(key, s_rows, Boozer spectra, psi_a)`` of ``state``; builds the row programs of ``key``."""
@@ -806,14 +823,30 @@ class KineticBootstrapMismatch:
         if self._er.size != n:
             self._er = np.full(n, self.er_initial)
         e, d_r, d_b, converged = (np.asarray(v) for v in roots(stacked, spectra, psi, self._er.copy()))
-        ok = converged & np.isfinite(e)
-        self._er = np.where(ok, e, self._er)
-        self.unconverged = int(np.sum(~ok))
+        self._converged = converged & np.isfinite(e)
+        self._er = np.where(self._converged, e, self._er)
+        self._traced_search = False
         return e, d_r, d_b
 
     def electric_field(self) -> np.ndarray:
-        """Ambipolar ``E_r`` [kV/m] on the kinetic rows as of the last evaluation."""
+        """Ambipolar ``E_r`` [kV/m] on the kinetic rows found by the last host root search.
+
+        The host search is :meth:`roots`, also run by an eager (unjitted) call.  A search inside
+        a traced program cannot write back here, so after one this raises until the next host
+        search: ``current_profiles(..., with_roots=True)`` returns the roots of that call.
+        """
+        if self._traced_search:
+            raise RuntimeError(
+                "the last ambipolar root search ran inside a traced program and is not recorded on the "
+                "object: read E_r and the convergence flags from current_profiles(..., with_roots=True), "
+                "or run roots(state, rt) on the host")
         return self._er.copy()
+
+    @property
+    def unconverged(self) -> int:
+        """Rows whose last host root search did not converge; raises as :meth:`electric_field` does."""
+        self.electric_field()
+        return int(np.sum(~self._converged))
 
     def _newton(self, evaluate: Any, operator: Any, er0: Any) -> tuple:
         r"""Ambipolar ``E_r`` of one surface by damped Newton: ``(E_r, dJ_r/dE, d<j.B>/dE, converged)``.
@@ -848,16 +881,23 @@ class KineticBootstrapMismatch:
 
         zero = jnp.zeros_like(er0)
         e, _, _, _, gap, d_r, d_b = jax.lax.while_loop(
-            lambda c: (c[4] > self.er_tol) & (c[3] < 16), step,
+            lambda c: (c[4] > self.er_tol) & (c[3] < self.er_iterations), step,
             (er0, er0, zero, 0, jnp.full_like(er0, jnp.inf), zero, zero))
         return e, d_r, d_b, gap <= self.er_tol
 
-    def current_profiles(self, state: Any, rt: Any, roots: Any = None) -> tuple[np.ndarray, Any, Any]:
-        """``(s, <j.B>_VMEX, <j.B>_DKX)`` in A T/m^2 on the kinetic rows."""
+    def current_profiles(self, state: Any, rt: Any, roots: Any = None, *, with_roots: bool = False) -> tuple:
+        """``(s, <j.B>_VMEX, <j.B>_DKX)`` in A T/m^2 on the kinetic rows.
+
+        ``with_roots=True`` (``ambipolar=True`` only) appends the ``E_r`` [kV/m] this call used
+        and a per-row ``converged`` flag: under ``jit`` the only report of the root search.
+        Roots passed as ``roots`` count as converged where finite.
+        """
+        if with_roots and not self.ambipolar:
+            raise ValueError("with_roots needs ambipolar=True")
         from vmex.core.bootstrap import vmec_j_dot_B  # noqa: PLC0415
 
-        s_rows, kinetic = self._kinetic(state, rt, roots)
-        return s_rows, vmec_j_dot_B(state, rt, surfaces=s_rows), kinetic
+        s_rows, kinetic, found = self._kinetic(state, rt, roots)
+        return (s_rows, vmec_j_dot_B(state, rt, surfaces=s_rows), kinetic) + (found if with_roots else ())
 
     def residuals_state(self, state: Any, rt: Any, roots: Any = None) -> Any:
         """Traceable residual vector; ``sum(r**2) = total``.  ``roots``: see :meth:`roots`."""
