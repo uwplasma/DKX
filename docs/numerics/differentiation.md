@@ -165,11 +165,14 @@ $\rho\kappa/(1-\rho\kappa)\,\|\delta x\|$, so condition 2 bounds the
 normwise forward error by about $\tau\|x\|$. Condition 3 rejects states whose
 rounding in $Ax$ alone exceeds $\|b\|$: $\|A\|\|x\|/\|b\|$ is a lower bound on
 $\kappa$, and beyond $1/(32\epsilon)$ float64 carries no information about
-the solution. This is what returns NaN on the numerically singular test decks
-(condition $10^{19}$) at tolerances up to 1e-6: their adjoints have
-$\|A\|\|y\|/\|g\|$ between $10^{19}$ and $10^{33}$, and a relative test alone
-would admit them, because the arbitrary null component makes every
-correction small next to $\|y\|$. Condition 1 on the second correction
+the solution. On the two numerically singular test decks at tol 1e-6, the
+structured routes reject every forward and transposed solve by the
+correction test (estimates 5e-5 to 9). On the Krylov route the correction
+test rejects the forward solves and one adjoint; the other adjoint has an
+estimate of 6e-10, inside the bound, because its arbitrary null component
+makes every correction small next to $\|y\|$, and only condition 3 rejects
+it ($\|A\|\|y\|/\|g\| = 1.6\times10^{27}$). The two probes give 0.1 to 0.5
+of $\|A\|_2$ on the decks measured. Condition 1 on the second correction
 catches a correction that cannot see a direction of the error: the first
 correction leaves the defect concentrated in that direction, and the second
 cannot halve it.
@@ -180,23 +183,24 @@ practice. A user `precond=` that is rank-deficient along a direction is
 caught once the error along it shows in the defect; below that it is not (on
 the condition-$6\times10^{10}$ deck, a correction blind to the smallest
 singular vector admits an error of 1e-9 along it at tol 1e-10 and rejects
-1e-7 and above). The bound is normwise: a component much smaller than $\|x\|$ can keep a large
-relative error, and an observable that is a cancellation,
-$|J||\lambda| \gg |g|$, can be wrong by more than the bound on $\lambda$
-(measured on that deck with collisions scaled by 0.01: a flow moment off by
-3e-8 at tol 1e-10). A solve whose attainable accuracy, about $\kappa\epsilon$,
-is above $\tau$ returns NaN, even where the requested derivative is
-structurally zero. On the scheme-12 monoenergetic test deck
+1e-7 and above). The bound is normwise: a component much smaller than
+$\|x\|$ can keep a large relative error, and an observable that is a
+cancellation, $|J||\lambda| \gg |g|$, can be wrong by more than the bound
+on $\lambda$ (measured on that deck with collisions scaled by 0.01: a flow
+moment off by 3e-8 at tol 1e-10). A solve whose attainable accuracy, about
+$\kappa\epsilon$, is above $\tau$ returns NaN, even where the requested
+derivative is structurally zero. On the scheme-12 monoenergetic test deck
 ($\kappa = 2.6\times10^{13}$, so $\kappa\epsilon \approx 6\times10^{-3}$) the
-corrections of the flux adjoints stay between $10^{-6}$ and
+corrections of the flux adjoints stay between $7\times10^{-7}$ and
 $2\times10^{-5}$ of $\|\lambda\|$, above $\tau$ at the default tolerance, and
 their gradients are NaN. The derivatives with respect to $\hat T$, $\hat n$
 and $E_r$ are exactly zero there, because those parameters do not enter that
 system ($\partial b/\partial p - (\partial A/\partial p)\,u = 0$): for such a
-derivative, `check_adjoint=False` returns the zero, and it also drops the
-check for every other derivative of the same call. When the estimate lands within rounding of $\tau$, a
-jitted and an eager evaluation of the same point can disagree on NaN; where
-measured, the finite one is right.
+derivative, `method="direct"` returns the zeros with its own check;
+`check_adjoint=False` also returns them, but drops the check for every other
+derivative of the same call. When the estimate lands within rounding of
+$\tau$, a jitted and an eager evaluation of the same point can disagree on
+NaN; where measured, the finite one is right.
 
 The refined admission covers the recycled Krylov route, full-state
 structured solves and generated full recovery, including its half-size
@@ -205,10 +209,13 @@ sectors. `batched_solve` certifies a differentiable element of the Krylov
 and full-state structured routes by that admission and the
 momentum-corrected PAS solve accepts what it admits; other states are held to
 their residual. The sparse direct route keeps its own test: the residual
-under `tol`, or the rounding floor confirmed by one correction. Partial recovery on the truncated structured kernel (next
-section) has no full-equation adjoint admission, because its zero-padded
-state is not a full-equation solution; its retained rows keep the residual
-test.
+under `tol`, or the rounding floor confirmed by one correction. Its LU solve
+with one refinement step is backward stable and does not stop at `tol`, so
+its accuracy does not depend on `tol`: on the condition-$6\times10^{10}$ deck
+its flux gradients are right to 1e-14 at tol 1e-10 and 1e-6. Partial
+recovery on the truncated structured kernel (next section) has no
+full-equation adjoint admission, because its zero-padded state is not a
+full-equation solution; its retained rows keep the residual test.
 
 ## The truncated structured kernel
 
