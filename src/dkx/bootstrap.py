@@ -890,7 +890,9 @@ class KineticBootstrapMismatch:
 
         ``with_roots=True`` (``ambipolar=True`` only) appends the ``E_r`` [kV/m] this call used
         and a per-row ``converged`` flag: under ``jit`` the only report of the root search.
-        Roots passed as ``roots`` count as converged where finite.
+        Roots passed as ``roots`` count as converged where finite.  The traced-search flag that makes
+        ``electric_field()`` refuse is set while this method is traced without ``roots``, so it reflects
+        the trace-time choice and not the run-time values.
         """
         if with_roots and not self.ambipolar:
             raise ValueError("with_roots needs ambipolar=True")
