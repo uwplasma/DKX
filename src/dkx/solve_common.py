@@ -430,6 +430,9 @@ _ADJOINT_FLOOR_MAX_RELATIVE = 1e-6
 # operator apply against the hundreds the Krylov solve itself runs.
 _ADJOINT_NORM_PROBES = 2
 
+# The rounding unit of every bound here. Solves run in float64 only:
+# :func:`dkx.require_float64` refuses single precision and :func:`_as_columns`
+# casts every right-hand side, so no admitted array is float32.
 _EPS64 = float(np.finfo(np.float64).eps)
 
 def _operator_norm_estimate(

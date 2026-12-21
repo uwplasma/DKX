@@ -145,8 +145,11 @@ times `adjoint_residual_factor`. A column is admitted if and only if
 1. its last correction converged and at least halved the defect it was
    computed for,
 2. $\|\delta x\| \le \tau\,\|x\|$ for that correction, and
-3. $\|A\|\,\|x\| \le \|b\|/(32\,\epsilon)$, with $\|A\|$ from two random
-   probes (a lower estimate).
+3. $\|A\|\,\|x\| \le \|b\|/(32\,\epsilon)$, with $\|A\|$ estimated from two
+   random sign probes.
+
+Here $\epsilon$ is the float64 rounding unit: DKX solves run in float64 only
+(`dkx.require_float64`), and every right-hand side is cast to it.
 
 Otherwise the result is NaN. The loop is traced (`lax.while_loop`), so it
 works under `jit` and `vmap`; a gradient costs four to eight extra solves of
@@ -182,16 +185,27 @@ relative error, and an observable that is a cancellation,
 $|J||\lambda| \gg |g|$, can be wrong by more than the bound on $\lambda$
 (measured on that deck with collisions scaled by 0.01: a flow moment off by
 3e-8 at tol 1e-10). A solve whose attainable accuracy, about $\kappa\epsilon$,
-is above $\tau$ returns NaN even where the requested gradient is
-structurally zero. When the estimate lands within rounding of $\tau$, a
+is above $\tau$ returns NaN, even where the requested derivative is
+structurally zero. On the scheme-12 monoenergetic test deck
+($\kappa = 2.6\times10^{13}$, so $\kappa\epsilon \approx 6\times10^{-3}$) the
+corrections of the flux adjoints stay between $10^{-6}$ and
+$2\times10^{-5}$ of $\|\lambda\|$, above $\tau$ at the default tolerance, and
+their gradients are NaN. The derivatives with respect to $\hat T$, $\hat n$
+and $E_r$ are exactly zero there, because those parameters do not enter that
+system ($\partial b/\partial p - (\partial A/\partial p)\,u = 0$): for such a
+derivative, `check_adjoint=False` returns the zero, and it also drops the
+check for every other derivative of the same call. When the estimate lands within rounding of $\tau$, a
 jitted and an eager evaluation of the same point can disagree on NaN; where
 measured, the finite one is right.
 
 The refined admission covers the recycled Krylov route, full-state
-structured solves and generated full recovery. `batched_solve` certifies a
-differentiable full-state element by that admission and the
+structured solves and generated full recovery, including its half-size
+parity chains, whose traced right-hand sides and corrections take both
+sectors. `batched_solve` certifies a differentiable element of the Krylov
+and full-state structured routes by that admission and the
 momentum-corrected PAS solve accepts what it admits; other states are held to
-their residual. Partial recovery on the truncated structured kernel (next
+their residual. The sparse direct route keeps its own test: the residual
+under `tol`, or the rounding floor confirmed by one correction. Partial recovery on the truncated structured kernel (next
 section) has no full-equation adjoint admission, because its zero-padded
 state is not a full-equation solution; its retained rows keep the residual
 test.
