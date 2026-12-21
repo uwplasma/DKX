@@ -84,6 +84,11 @@ from dkx.structured_direct import (  # noqa: E402
 # electron flow 2.2e-5 off at tol 1e-7 (float64: 1e-13; CPU 101 -> 140 s).
 _COUPLED_PRECOND_KEEP = 2
 
+# Relative residual of the defect solves that refine and admit a
+# differentiable GCROT solve (``_refined_admission``), and their restart cap.
+_DEFECT_RTOL = 1e-2
+_DEFECT_RESTARTS = 4
+
 _TIER2_PRECONDITIONERS = ("coarse", "coarse_triangle", "coupled", "sparse", "sparse_triangle", "none")
 
 def _wide_restart_for_preconditioner(
@@ -661,6 +666,7 @@ def _solve_tier2(
                     factor=adjoint_residual_factor,
                     check=check_adjoint,
                     diagnostics=diagnostics,
+                    correct=lambda r: _defect_solve(mv, pc, r),
                 )
                 return measured, (
                     s.recycle,
@@ -668,6 +674,13 @@ def _solve_tier2(
                     s.converged,
                     s.residual_norm,
                 )
+
+            def _defect_solve(mv, pc, r):
+                # A correction only needs a few digits: the admission bound
+                # is on its norm, and the next sweep corrects what it missed.
+                s = gcrot(mv, r, precond=pc, m=restart, k=recycle_dim, rtol=_DEFECT_RTOL,
+                          atol=0.0, max_restarts=min(max_restarts, _DEFECT_RESTARTS))
+                return s.x, jnp.linalg.norm(mv(s.x) - r) <= _DEFECT_RTOL * jnp.linalg.norm(r)
 
             def fwd_solve(rhs_col: jnp.ndarray, warm=recycle):
                 return _measured("forward", matvec, precond, rhs_col, warm)

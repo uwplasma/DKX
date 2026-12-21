@@ -124,27 +124,98 @@ The differentiable $\Phi_1$ helper raises `NotImplementedError` with an active
 
 ## Admission of the adjoint
 
-A gradient is only as good as its transposed solve, and a stalled adjoint is
+A gradient is only as good as its transposed solve, and a bad adjoint is
 invisible from outside: the forward solution and every field of `SolveResult`
-look healthy while the vector-Jacobian product is wrong. This happens on
-operators whose null space the constraint scheme does not span; the singular
-full Fokker–Planck system with `constraintScheme = 1` is the recorded case. DKX
-therefore recomputes $\|A^\mathsf{T}\lambda - g\|$ from the operator after the
-transposed solve, never the Krylov estimate, and returns NaN if either the
-forward or the transposed residual misses `max(atol, tol ||b||)`. The
-gradient guards do not admit the rounding floor that final states may use: a
-singular Fokker-Planck adjoint stalls at a residual (7e-7 at ||b|| = 40) that
-the floor could admit while its gradient is wrong. The test
-is traced, so the whole solve stays `jit`- and `grad`-compatible with no host
-callback. `check_adjoint=False` disables it; `record_adjoint=True` also records
-the residuals in `SolveResult.adjoint` through a host callback;
-`adjoint_residual_factor` (default 1) relaxes the gate explicitly. A
-homogeneous equation with `atol = 0` requires entrywise zero defect.
+look healthy while the vector-Jacobian product is wrong. A residual does not
+tell. On the two-species Fokker–Planck deck with `constraintScheme = 1` and
+finite $E_r$ (condition number $6\times10^{10}$, the near-null vector is the
+ion parallel flow) an unrefined electron-flux adjoint meets `1e-10 ||g||`
+with a forward error of 8e-6 and a gradient wrong by 4e-4, while a
+random-cotangent adjoint that stalls at 1.5e-8 ||g||, its rounding floor, is
+exact to 1e-15.
 
-The gate covers the recycled Krylov route and full-state structured solves.
-Partial recovery on the truncated structured kernel (next section) has no
+DKX therefore admits each forward and transposed solve by an estimate of its
+forward error. After the solve, a defect correction $A\,\delta x = b - Ax$ is
+computed with the route's own factors or preconditioner (a GCROT solve to
+`1e-2` on the Krylov route, a substitution on the structured ones) and added
+to $x$. At least two and at most four corrections run, the later ones while a
+correction is above $\tau\|x\|$ with $\tau = \max(\mathrm{tol}, 32\,\epsilon)$
+times `adjoint_residual_factor`. A column is admitted if and only if
+
+1. its last correction converged and at least halved the defect it was
+   computed for,
+2. $\|\delta x\| \le \tau\,\|x\|$ for that correction, and
+3. $\|A\|\,\|x\| \le \|b\|/(32\,\epsilon)$, with $\|A\|$ estimated from two
+   random sign probes.
+
+Here $\epsilon$ is the float64 rounding unit: DKX solves run in float64 only
+(`dkx.require_float64`), and every right-hand side is cast to it.
+
+Otherwise the result is NaN. The loop is traced (`lax.while_loop`), so it
+works under `jit` and `vmap`; a gradient costs four to eight extra solves of
+the kind the route already runs. `check_adjoint=False` skips the refinement
+and the check and returns the unrefined solves; `record_adjoint=True` also
+records the residuals and the last relative correction in
+`SolveResult.adjoint` through a host callback.
+
+What this guarantees. If the correction operator $M$ leaves a relative
+defect $\rho$ ($\|A M r - r\| \le \rho \|r\|$) with $\rho\,\kappa(A) < 1$, the
+error left after the last correction is at most
+$\rho\kappa/(1-\rho\kappa)\,\|\delta x\|$, so condition 2 bounds the
+normwise forward error by about $\tau\|x\|$. Condition 3 rejects states whose
+rounding in $Ax$ alone exceeds $\|b\|$: $\|A\|\|x\|/\|b\|$ is a lower bound on
+$\kappa$, and beyond $1/(32\epsilon)$ float64 carries no information about
+the solution. On the two numerically singular test decks at tol 1e-6, the
+structured routes reject every forward and transposed solve by the
+correction test (estimates 5e-5 to 9). On the Krylov route the correction
+test rejects the forward solves and one adjoint; the other adjoint has an
+estimate of 6e-10, inside the bound, because its arbitrary null component
+makes every correction small next to $\|y\|$, and only condition 3 rejects
+it ($\|A\|\|y\|/\|g\| = 1.6\times10^{27}$). The two probes give 0.1 to 0.5
+of $\|A\|_2$ on the decks measured. Condition 1 on the second correction
+catches a correction that cannot see a direction of the error: the first
+correction leaves the defect concentrated in that direction, and the second
+cannot halve it.
+
+What it assumes and what stays undetectable. Nothing checks
+$\rho\kappa < 1$; the built-in preconditioners and factorizations meet it in
+practice. A user `precond=` that is rank-deficient along a direction is
+caught once the error along it shows in the defect; below that it is not (on
+the condition-$6\times10^{10}$ deck, a correction blind to the smallest
+singular vector admits an error of 1e-9 along it at tol 1e-10 and rejects
+1e-7 and above). The bound is normwise: a component much smaller than
+$\|x\|$ can keep a large relative error, and an observable that is a
+cancellation, $|J||\lambda| \gg |g|$, can be wrong by more than the bound
+on $\lambda$ (measured on that deck with collisions scaled by 0.01: a flow
+moment off by 3e-8 at tol 1e-10). A solve whose attainable accuracy, about
+$\kappa\epsilon$, is above $\tau$ returns NaN, even where the requested
+derivative is structurally zero. On the scheme-12 monoenergetic test deck
+($\kappa = 2.6\times10^{13}$, so $\kappa\epsilon \approx 6\times10^{-3}$) the
+corrections of the flux adjoints stay between $7\times10^{-7}$ and
+$2\times10^{-5}$ of $\|\lambda\|$, above $\tau$ at the default tolerance, and
+their gradients are NaN. The derivatives with respect to $\hat T$, $\hat n$
+and $E_r$ are exactly zero there, because those parameters do not enter that
+system ($\partial b/\partial p - (\partial A/\partial p)\,u = 0$): for such a
+derivative, `method="direct"` returns the zeros with its own check;
+`check_adjoint=False` also returns them, but drops the check for every other
+derivative of the same call. When the estimate lands within rounding of
+$\tau$, a jitted and an eager evaluation of the same point can disagree on
+NaN; where measured, the finite one is right.
+
+The refined admission covers the recycled Krylov route, full-state
+structured solves and generated full recovery, including its half-size
+parity chains, whose traced right-hand sides and corrections take both
+sectors. `batched_solve` certifies a differentiable element of the Krylov
+and full-state structured routes by that admission and the
+momentum-corrected PAS solve accepts what it admits; other states are held to
+their residual. The sparse direct route keeps its own test: the residual
+under `tol`, or the rounding floor confirmed by one correction. Its LU solve
+with one refinement step is backward stable and does not stop at `tol`, so
+its accuracy does not depend on `tol`: on the condition-$6\times10^{10}$ deck
+its flux gradients are right to 1e-14 at tol 1e-10 and 1e-6. Partial
+recovery on the truncated structured kernel (next section) has no
 full-equation adjoint admission, because its zero-padded state is not a
-full-equation solution.
+full-equation solution; its retained rows keep the residual test.
 
 ## The truncated structured kernel
 
