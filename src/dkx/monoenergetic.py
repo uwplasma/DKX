@@ -560,6 +560,8 @@ def monoenergetic_database_from_operator(
             differentiable=differentiable,
             x0=None if warm is None else warm.x,
             recycle=None if warm is None else warm.recycle,
+            # Only the transport matrix is read.
+            outputs="moments",
         )
         _, _, surface, _ = operator_containers(op_point)
         tm = transport_matrix_from_state_vectors(
