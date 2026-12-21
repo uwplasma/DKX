@@ -827,8 +827,11 @@ def solve(
             tier1_available(op)[1] or "no structured direct route fits the memory budget"
         ) + "; recycled Krylov (gcrot)"
     elif chosen == "block_tridiagonal_truncated":
+        # Only the moments rule picks this route when the full bands were available.
+        bands_fit = (_uniform_nxi_for_x(op)
+                     and tier1_peak_memory_bytes(op) <= _tier1_budget_bytes(tier1_memory_budget_gb)[0])
         route_reason = "auto: truncated block-Thomas direct solve (" + (
-            "only the moments are read" if outputs == "moments"
+            "only the moments are read" if outputs == "moments" and bands_fit
             else "full bands do not fit or Nxi_for_x is ramped") + ")"
     else:
         route_reason = f"auto: {chosen} direct solve (operator is block-tridiagonal in Legendre index and fits the memory budget)"

@@ -110,6 +110,20 @@ def test_default_is_the_present_route():
         solve(op, op.rhs(), emit=None, outputs="f")
 
 
+def test_route_reason_names_the_actual_decision():
+    """A truncated solve forced by memory or by the Legendre ramp says so, also
+    when the caller asked for moments."""
+    over_budget = _op(**DKES_ER)
+    for op, kwargs in ((over_budget, {"tier1_memory_budget_gb": 1e-6}), (_op(Nxi_for_x_option=1), {})):
+        for outputs in ("state", "moments"):
+            result = solve(op, op.rhs(), emit=None, outputs=outputs, **kwargs)
+            assert result.method == TRUNCATED
+            assert "do not fit or Nxi_for_x is ramped" in result.route_reason
+            assert "moments" not in result.route_reason
+    op = _op()
+    assert "only the moments are read" in solve(op, op.rhs(), emit=None, outputs="moments").route_reason
+
+
 def _taken(op: KineticOperator, rhs=None, **kwargs) -> str:
     return solve(op, op.rhs() if rhs is None else rhs, emit=None, outputs="moments", **kwargs).method
 
