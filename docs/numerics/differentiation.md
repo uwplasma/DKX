@@ -394,6 +394,11 @@ runs JAX inside a host callback. Calling
 `jax.config.update("jax_cpu_enable_async_dispatch", False)` before the first
 operation has the same effect as the early import.
 
+`examples/advanced/ambipolar_bootstrap_dkx.py` uses a demonstration grid. Its
+check shows that the Jacobian matches the discrete equations, not that the
+derivative is converged: from `MPOL = 5`, `NS = 13` to `MPOL = 7`, `NS = 51` it
+changes by about 50 %, with the two surfaces moving by up to 0.04 in $s$.
+
 With `ambipolar=True`, called as `term.residuals_state(state, rt)` the roots are found
 inside the traced program, starting from `er_initial`. Finding them on the host first,
 warm-started, and passing them in keeps the warm start: `roots = term.roots(state, rt)`, then
