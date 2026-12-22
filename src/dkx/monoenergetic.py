@@ -861,7 +861,8 @@ def _dstar_lookup(
     d31 = _bilinear(log_nu, er_grid, jnp.asarray(db.d31_star, dtype=jnp.float64), q_nu, q_er)
     return d11, d13, d31, d33
 
-#: Largest share of an energy integral that may use a clamped ``EStar``.
+#: Largest share of an energy integral that may use a clamped ``EStar``. It bounds the error only where the
+#: clamped coefficient is the larger one, as for D11 above the table; below a table that starts at EStar > 0 it does not.
 _E_STAR_OUTSIDE_SHARE = 0.01
 
 
@@ -980,7 +981,9 @@ def energy_convolution(
         grid = jnp.asarray(db.e_star, dtype=jnp.float64)
         slack = 1e-12 * jnp.max(jnp.abs(grid))
         outside = (e_star_x < jnp.min(grid) - slack) | (e_star_x > jnp.max(grid) + slack)
-        share = jnp.max(jnp.stack([jnp.sum(k * outside) / jnp.sum(k) for k in (jnp.abs(quad * d11), jnp.abs(quad * d33))]))
+        size = jnp.abs(quad * jnp.stack([d11, d13, d31, d33]))  # absolute values: D13 and D31 change sign
+        total = jnp.sum(size, axis=1)
+        share = jnp.max(jnp.sum(size * outside, axis=1) / jnp.where(total > 0.0, total, 1.0))
         if not isinstance(share, jax.core.Tracer) and float(share) > _E_STAR_OUTSIDE_SHARE:
             raise ValueError(
                 f"species {s}: {100 * float(share):.0f}% of an energy integral lies at EStar outside the table "

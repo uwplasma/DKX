@@ -110,7 +110,6 @@ def test_write_output_default_qn_phi1_path_regression(tmp_path: Path) -> None:
     src = Path(__file__).parent / "ref" / "include_phi1_linear_subset_tiny.input.namelist"
     text = src.read_text()
     text = text.replace("  quasineutralityOption = 2\n", "")
-    text = text.replace("Nzeta = 5", "Nzeta = 1")
     text = text.replace("Nxi = 6", "Nxi = 4")
     text = text.replace("Nx = 4", "Nx = 2")
 

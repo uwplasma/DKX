@@ -130,6 +130,7 @@ error: the same run matches (1) -- which uses the *exact* ``nuDHat`` -- to
 
 from __future__ import annotations
 
+from dataclasses import replace
 from math import gamma, pi, sqrt
 from pathlib import Path
 
@@ -780,3 +781,8 @@ def test_convolution_refuses_an_electric_field_outside_the_table() -> None:
         value, slope = jax.value_and_grad(lambda d: energy_convolution(db, dphi_hat_dpsi_hat=d, **plasma).l_matrix[0, 0, 0])(
             e_star_thermal / per_dphi)
         assert np.isnan(value) and np.isnan(slope)  # a traced call cannot raise
+    # The bootstrap coefficient alone decides where it is the only one: the shares of the zero tables are 0, not 0/0.
+    only_d31 = replace(db, d11_star=0 * flat, d13_star=0 * flat, d33_star=0 * flat)
+    energy_convolution(only_d31, dphi_hat_dpsi_hat=0.3 / per_dphi, **plasma)
+    with pytest.raises(ValueError, match="EStar outside the table"):
+        energy_convolution(only_d31, dphi_hat_dpsi_hat=3.0 / per_dphi, **plasma)
