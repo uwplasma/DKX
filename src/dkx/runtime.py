@@ -70,7 +70,7 @@ def _check_numpy() -> None:
             f"dkx needs numpy>=2.1 (jax's own requirement); found {numpy.__version__}. "
             "numpy 1.x crashes inside ml_dtypes at 'import jax'. Fix the "
             "environment with:\n"
-            "    pip install -U 'numpy>=2.1' jax\n"
+            "    pip install -U 'numpy>=2.1' 'jax!=0.10.*,!=0.11.0.*'\n"
             "or, better, install into a clean environment rather than the "
             "Anaconda base one:\n"
             "    conda create -n dkx python=3.12 -y && conda activate dkx\n"
