@@ -393,7 +393,7 @@ DEFAULT_TRACED_RESOLUTION: dict[str, int] = {"Ntheta": 11, "Nzeta": 11, "Nxi": 4
 #: (beta = 1.5%), ``<j.B>`` on quasi-axisymmetric, quasi-helical and tokamak fields is within
 #: 2.3% of finer grids at s = 0.6, 8% at s = 0.3 and 16% at s = 0.19; ``Nx = 7`` brings all
 #: three within 4%.  For fields with a small bootstrap current, such as quasi-isodynamic ones,
-#: pass a finer ``resolution`` and check that ``<j.B>`` no longer changes.
+#: pass a finer ``resolution`` until :meth:`KineticBootstrapMismatch.check_grid` no longer warns.
 DEFAULT_AMBIPOLAR_RESOLUTION: dict[str, int] = {"Ntheta": 9, "Nzeta": 9, "Nxi": 32, "NL": 4, "Nx": 5}
 
 def batched_with_reverse_jvp(function: Any, stacked: Any) -> Any:
@@ -900,6 +900,37 @@ class KineticBootstrapMismatch:
 
         s_rows, kinetic, found = self._kinetic(state, rt, roots)
         return (s_rows, vmec_j_dot_B(state, rt, surfaces=s_rows), kinetic) + (found if with_roots else ())
+
+    def check_grid(self, state: Any, rt: Any, *, limit: float = 0.1) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Solve once more on a finer grid and warn where ``<j.B>`` changes by more than ``limit``.
+
+        Both angles get 4 more points and ``Nxi`` at least 64; ``E_r`` stays at the values of this
+        grid.  Returns ``(s, <j.B>, <j.B> on the finer grid)`` in A T/m^2; the change is relative to the
+        finer value.  Host only.  No warning does not mean converged: ``Nx``, ``NL`` and the
+        ambipolar root are not checked, and the finer grid can be too coarse as well.
+        """
+        import warnings  # noqa: PLC0415
+
+        _, s, (grid, *_) = self._setup(len(rt.setup.s_full), int(rt.resolution.nfp))
+        er, roots = self.er_kV_per_m, None
+        if self.ambipolar:
+            roots = self.roots(state, rt)
+            er = lambda x: float(np.interp(x, s, roots[0]))  # noqa: E731
+        finer = KineticBootstrapMismatch(
+            self.profiles, self.surfaces, er_kV_per_m=er, spectral_angles=self.spectral_angles,
+            resolution=dict(self.resolution, Ntheta=grid.n_theta + 4, Nzeta=grid.n_zeta + 4, Nxi=max(grid.n_xi, 64)),
+            collision_operator=self.collision_operator,
+            collision_model="pas+momentum_correction" if self.momentum_correction else None,
+            minor_radius=self.minor_radius, mboz=self.mboz, nboz=self.nboz, tol=self.tol)  # fmt: skip
+        coarse, fine = np.asarray(self._kinetic(state, rt, roots)[1]), np.asarray(finer._kinetic(state, rt)[1])
+        moved = ~(np.abs(fine - coarse) <= limit * np.abs(fine))  # NaN counts as moved
+        if moved.any():
+            rows = ", ".join(f"s = {a:.3f}: {b / 1e6:.3g} to {c / 1e6:.3g}"
+                             for a, b, c in zip(s[moved], coarse[moved], fine[moved]))
+            warnings.warn(f"the grid does not resolve the bootstrap current: <j.B> changes by more than {limit:.0%} "
+                          f"on a finer grid ({rows} MA T/m^2); refine Ntheta, Nzeta and Nxi until it stops "
+                          "changing", stacklevel=2)
+        return s, coarse, fine
 
     def residuals_state(self, state: Any, rt: Any, roots: Any = None) -> Any:
         """Traceable residual vector; ``sum(r**2) = total``.  ``roots``: see :meth:`roots`."""
