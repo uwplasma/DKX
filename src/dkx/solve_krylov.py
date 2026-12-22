@@ -86,8 +86,12 @@ _COUPLED_PRECOND_KEEP = 2
 
 # Relative residual of the defect solves that refine and admit a
 # differentiable GCROT solve (``_refined_admission``), and their restart cap.
+# A defect is what the solve converged last, so it is harder than the right-hand
+# side: 4 cycles missed 1e-2 where the solve itself took 16 to 19. One close to
+# rounding may stop short of 1e-2; 1e-1 still sizes the error to about 25%.
 _DEFECT_RTOL = 1e-2
-_DEFECT_RESTARTS = 4
+_DEFECT_ACCEPT = 1e-1
+_DEFECT_RESTARTS = 16
 
 _TIER2_PRECONDITIONERS = ("coarse", "coarse_triangle", "coupled", "sparse", "sparse_triangle", "none")
 
@@ -680,7 +684,7 @@ def _solve_tier2(
                 # is on its norm, and the next sweep corrects what it missed.
                 s = gcrot(mv, r, precond=pc, m=restart, k=recycle_dim, rtol=_DEFECT_RTOL,
                           atol=0.0, max_restarts=min(max_restarts, _DEFECT_RESTARTS))
-                return s.x, jnp.linalg.norm(mv(s.x) - r) <= _DEFECT_RTOL * jnp.linalg.norm(r)
+                return s.x, jnp.linalg.norm(mv(s.x) - r) <= _DEFECT_ACCEPT * jnp.linalg.norm(r)
 
             def fwd_solve(rhs_col: jnp.ndarray, warm=recycle):
                 return _measured("forward", matvec, precond, rhs_col, warm)

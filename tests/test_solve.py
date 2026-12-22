@@ -1891,6 +1891,23 @@ def test_rounding_floor_adjoint_gradient_matches_finite_differences(method) -> N
     np.testing.assert_allclose(g, gmres, rtol=1e-8)
 
 
+def test_slow_krylov_solve_is_admitted_and_an_unfinished_one_is_not() -> None:
+    """Short cycles converge, slowly. The defect is what they removed last, so a cold
+    four-cycle correction missed its 1e-2 and an accurate solve came back NaN. A solve
+    stopped after two cycles is not solved, and stays NaN.
+    """
+    op0 = _load_op("multispecies_quick_2species_FPCollisions_noEr")
+    w = jnp.asarray(np.random.default_rng(1).standard_normal(op0.total_size))
+    def loss(s, **kw):
+        op = replace(op0, t_hat=op0.t_hat * s)
+        return jnp.dot(w, solve(op, op.rhs(), differentiable=True, emit=None, **kw).x)
+    value, gradient = jax.value_and_grad(loss)(1.0, method="gmres", restart=6)
+    lu_value, lu_gradient = jax.value_and_grad(loss)(1.0, method="direct")
+    np.testing.assert_allclose(value, lu_value, rtol=1e-9)
+    np.testing.assert_allclose(gradient, lu_gradient, rtol=1e-7)
+    assert np.all(np.isnan(jax.value_and_grad(loss)(1.0, method="gmres", restart=6, max_restarts=2)))
+
+
 @pytest.mark.parametrize("deck,tol,method", [
     ("output_scheme4_1species_tiny", 1e-10, "gmres"),
     ("output_scheme4_1species_tiny", 1e-10, "block_tridiagonal"),
@@ -1953,6 +1970,8 @@ def _blind_to_first(r):
 @pytest.mark.parametrize("case,a,exact,start,correction", [
     # Near-null mode a correction cannot see; it meets a 1e-2 inner tolerance on the first defect.
     ("near-null", jnp.diag(jnp.array([1.0, 5e-13])), [2.0, 2.0], [2.0 - 1.5e-10, 0.0], _blind_to_second),
+    # The same with a defect at rounding, 1e-15 against ||A|| ||x|| = 2.
+    ("near-null at rounding", jnp.diag(jnp.array([1.0, 5e-16])), [2.0, 2.0], [2.0 - 1.5e-10, 0.0], _blind_to_second),
     # Non-normal: the correction cuts the residual by 1e6 and leaves the error 7e-5.
     ("non-normal", jnp.array([[1e-6, 1.0], [0.0, 1e-6]]), [1.0, 1.0], [1.0 - 1e-4, 1.0 - 1e-16], _blind_to_first),
 ])
@@ -1961,6 +1980,15 @@ def test_refined_admission_rejects_a_correction_blind_to_the_error(case, a, exac
     acts on the defect the first left, which the blind correction cannot reduce."""
     admitted, error = _synthetic_admission(a, exact, start, correction, rtol=1e-2)
     assert error > 1e-6 and not admitted
+
+
+def test_refined_admission_gives_no_credit_above_rounding() -> None:
+    """The first correction shrinks 2e6-fold, the later ones 2.5-fold: accepting the second
+    for its contraction (5e-10, bound 1e-10) would return an error of 3e-10."""
+    a = jnp.diag(jnp.array([1.0, 1e-3]))
+    admitted, error = _synthetic_admission(a, [1.0, 1.0], [1.0 - 1e-3, 1.0 - 3e-9],
+                                           lambda r: r * jnp.array([[1 - 5e-7], [600.0]]))
+    assert admitted and error <= 1e-10
 
 
 def test_refined_admission_is_normwise() -> None:

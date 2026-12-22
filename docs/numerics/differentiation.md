@@ -136,8 +136,9 @@ exact to 1e-15.
 
 DKX therefore admits each forward and transposed solve by an estimate of its
 forward error. After the solve, a defect correction $A\,\delta x = b - Ax$ is
-computed with the route's own factors or preconditioner (a GCROT solve to
-`1e-2` on the Krylov route, a substitution on the structured ones) and added
+computed with the route's own factors or preconditioner (a substitution on the
+structured routes; on the Krylov route a GCROT solve to `1e-2` in at most 16
+restart cycles, which counts as converged at `1e-1`) and added
 to $x$. At least two and at most four corrections run, the later ones while a
 correction is above $\tau\|x\|$ with $\tau = \max(\mathrm{tol}, 32\,\epsilon)$
 times `adjoint_residual_factor`. A column is admitted if and only if
@@ -147,6 +148,14 @@ times `adjoint_residual_factor`. A column is admitted if and only if
 2. $\|\delta x\| \le \tau\,\|x\|$ for that correction, and
 3. $\|A\|\,\|x\| \le \|b\|/(32\,\epsilon)$, with $\|A\|$ estimated from two
    random sign probes.
+
+A defect of at most $4\epsilon\|A\|\|x\|$ is rounding, and a further correction
+would not improve $x$; GCROT cannot even solve for it, because noise is full
+of the directions the preconditioner treats worst. If a correction leaves only
+that, condition 2 allows $10\,\tau$, provided the correction is at most a tenth
+of the previous one and left at most a tenth of its defect: the returned $x$
+includes the correction. A direction the correction cannot see is still
+refused, because its defect is not halved.
 
 Here $\epsilon$ is the float64 rounding unit: DKX solves run in float64 only
 (`dkx.require_float64`), and every right-hand side is cast to it.
