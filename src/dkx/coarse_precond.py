@@ -277,14 +277,15 @@ def coarse_preconditioner_factor_bytes(op: KineticOperator) -> float:
     return blocks * (m * m * 8.0 + m * 4.0)  # LU + int32 pivots
 
 def _coarse_generated_peak_bytes(op: KineticOperator) -> float:
-    """Bound on the dense-factor bytes the *generated* coarse route holds per subsystem.
+    """Working memory of the *generated* coarse route, which solves one subsystem at a time.
 
-    One Schur checkpoint per ``cs = ceil(sqrt(Nxi))`` rows plus one segment's
-    recomputed factors: ``Nxi / cs + 3 cs`` blocks against the bands' ``3 Nxi``.
+    One Schur checkpoint per ``cs = ceil(sqrt(Nxi))`` rows plus one segment's recomputed
+    factors: ``Nxi / cs + 3 cs`` blocks against the bands' ``3 Nxi``.  A generated row holds
+    the blocks of all ``S X`` subsystems: ``4 S X + 10`` more, fitted to XLA's buffer sizes.
     """
-    _n_s, _n_x, n_xi, n_t, n_z = op.f_shape
+    n_s, n_x, n_xi, n_t, n_z = op.f_shape
     cs = math.isqrt(n_xi - 1) + 1 if n_xi > 1 else 1
-    return (-(-n_xi // cs) + 3 * cs) * (n_t * n_z) ** 2 * 8.0
+    return (-(-n_xi // cs) + 3 * cs + 4 * n_s * n_x + 10) * (n_t * n_z) ** 2 * 8.0
 
 def _coarse_bands_fit(
     op: KineticOperator, itemsize: int = 8, *, indexed_in_loop: bool = False,
@@ -387,8 +388,8 @@ def _coarse_generated_fallback_message(
         f"{_coarse_route_preamble(op, gpu_krylov_memory)}"
         f"Schur LU estimate {coarse_preconditioner_factor_bytes(op) / 2**30:.1f} GiB "
         f"at float64 also fails admission. Using solvax "
-        f"block_thomas_checkpointed_fn, estimated dense-factor storage "
-        f"{_coarse_generated_peak_bytes(op) / 2**30:.2f} GiB per (species, x) subsystem. "
+        f"block_thomas_checkpointed_fn, estimated working memory "
+        f"{_coarse_generated_peak_bytes(op) / 2**30:.2f} GiB. "
         f"Each Krylov application repeats the elimination instead of reusing factors."
         f"{_coarse_memory_scope()}"
     )
@@ -1386,16 +1387,17 @@ def _apply_reusable_coarse_factors(facs, gen, v, *, transpose, n_xi, lengths, ba
 def _apply_generated_coarse(gen, v, *, transpose, n_xi, batch, n_tz, drop_l_coupling):
     """The checkpointed route: each application eliminates the generated rows again.
 
-    Serial over the 5-10 subsystems on purpose: vmap would broadcast the generator,
-    which computes all (S, X) blocks internally, to (S, X, TZ, TZ) per lane -- exactly
-    the storage this route avoids.
+    One subsystem at a time: ``vmap`` would broadcast the generator, which computes all
+    (S, X) blocks internally, to (S, X, TZ, TZ) per lane, and in a Python loop XLA
+    overlaps the buffers of about half of the subsystems.
     """
     coef, subs, floor, gamma = gen
     g = v.reshape(batch, n_xi, n_tz)
-    return jnp.stack([
-        block_thomas_checkpointed_fn(f, n_xi, g[b], transpose=transpose)
-        for b, f in enumerate(_coarse_pinned_block_fns(coef, n_xi, subs, floor, gamma, drop_l_coupling))
-    ]).reshape(v.shape)
+    solves = [
+        lambda rhs, f=f: block_thomas_checkpointed_fn(f, n_xi, rhs, transpose=transpose)
+        for f in _coarse_pinned_block_fns(coef, n_xi, subs, floor, gamma, drop_l_coupling)
+    ]
+    return jax.lax.map(lambda b: jax.lax.switch(b, solves, g[b]), jnp.arange(batch)).reshape(v.shape)
 
 
 def build_coarse_preconditioner(

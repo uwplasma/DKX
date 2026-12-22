@@ -120,13 +120,25 @@ def test_generating_the_rows_stores_an_order_of_magnitude_less():
     """The reason the fallback exists at all, stated as the two sizes.
 
     The bands hold ``3 Nxi`` dense blocks per subsystem; the checkpointed
-    elimination holds ``Nxi/cs + 3 cs`` with ``cs ~ sqrt(Nxi)``, which is what
-    turns 53.3 GB into something a 24 GB machine can run.
+    elimination holds ``Nxi/cs + 3 cs`` with ``cs ~ sqrt(Nxi)`` for one subsystem
+    at a time, which is what turns 53.3 GB into something a 24 GB machine can run.
     """
     op = _load_op("pas_1species_PAS_noEr_tiny_scheme1")
     tall = replace(op, n_xi=400, n_xi_for_x=jnp.full(op.n_x, 400))
-    per_subsystem = coarse_preconditioner_band_bytes(tall) / (tall.n_species * tall.n_x)
-    assert _coarse_generated_peak_bytes(tall) < 0.1 * per_subsystem
+    assert _coarse_generated_peak_bytes(tall) < 0.1 * coarse_preconditioner_band_bytes(tall)
+
+
+def test_the_one_shot_route_holds_one_subsystem_at_a_time(monkeypatch):
+    """XLA's buffer size of one application is the printed estimate, with every subsystem in the program."""
+    monkeypatch.setattr(coarse_precond, "_coarse_memory_budget", lambda: 1.0)
+    calls = {}
+    monkeypatch.setattr(coarse_precond, "_apply_generated_coarse", lambda gen, v, **kw: calls.update(args=(gen, v), kw=kw) or v)
+    op = _small_op()
+    solve_coarse, _ = build_coarse_preconditioner(op)
+    solve_coarse(op.rhs().reshape(-1))
+    monkeypatch.undo()
+    program = coarse_precond._apply_generated_coarse.lower(*calls["args"], **calls["kw"]).compile()
+    assert program.memory_analysis().temp_size_in_bytes == pytest.approx(_coarse_generated_peak_bytes(op), rel=0.25)
 
 
 def test_keeping_only_the_schur_lu_is_a_third_of_the_bands():
