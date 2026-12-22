@@ -254,9 +254,10 @@ def test_ambipolar_traced_row_holds_no_callback() -> None:
     term._er[:] = term.er_initial
     np.testing.assert_allclose(jax.jvp(f, (state,), (tangent,))[1], jvp, rtol=1e-7)
 
+    term.roots = lambda *_: roots  # a repeated search moves the root by up to er_tol, and this row with it
     with pytest.warns(UserWarning, match="does not resolve the bootstrap current"):
-        _, coarse, fine = term.check_grid(state, rt)
-    np.testing.assert_allclose(coarse, 1e6 * row(state, roots), rtol=1e-4)
-    finer = KineticBootstrapMismatch(profiles, [FIXTURE["s"]], er_kV_per_m=float(term.electric_field()[0]),
+        currents = term.check_grid(state, rt)[1]
+    np.testing.assert_allclose(currents[0], 1e6 * row(state, roots), rtol=1e-4)
+    finer = KineticBootstrapMismatch(profiles, [FIXTURE["s"]], er_kV_per_m=float(roots[0][0]),
                                      resolution=dict(Ntheta=11, Nzeta=11, Nxi=64, NL=4, Nx=3))  # fmt: skip
-    np.testing.assert_allclose(fine, finer.current_profiles(state, rt)[2], rtol=1e-9)
+    np.testing.assert_allclose(currents[1], finer.current_profiles(state, rt)[2], rtol=1e-9)

@@ -310,18 +310,18 @@ equilibrium and differentiated with the VMEX implicit Jacobian;
 The default grid is $N_\theta = 21$, $N_\zeta = 31$, $N_\xi = 32$, $N_x = 5$
 (`DEFAULT_RESOLUTION`). See {doc}`../tutorials/08_phi1_bootstrap_gradients`.
 
-The default grid of `KineticBootstrapMismatch(ambipolar=True)`, 9 x 9 angles and $N_\\xi = 32$, can give a
-wrong current. `term.check_grid(state, rt)` solves once more at the same $E_r$ with 4 more points in
-each angle and at least 64 Legendre modes, and warns where the current changes by more than 10 %.
-Tested on one equilibrium per class at four surfaces, pitch-angle scattering, $N_x = 6$, against
-21 x 21 x 64:
+The default grid of `KineticBootstrapMismatch(ambipolar=True)`, 9 x 9 angles and $N_\xi = 32$, can give a
+wrong current. `term.check_grid(state, rt)` solves again at the same $E_r$ with 4 and with 8 more points
+in each angle and at least 64 Legendre modes, and warns where one of the two steps changes the current by
+more than 10 %. On the 9 x 9 x 32 grid, pitch-angle scattering, $N_x = 6$:
 
-| field | 9 x 9 x 32: more than 10 % off | warned | 13 x 13 x 64: more than 10 % off | warned |
+| field | surfaces | more than 10 % off | warned | largest error without a warning |
 |---|---|---|---|---|
-| quasi-isodynamic | 4 of 4 (15 % to a wrong sign) | 4 | 4 of 4 | 4 |
-| quasi-helical | 2 of 4 (12 % and 16 %) | the same 2 | 0 of 4 | 0 |
-| quasi-axisymmetric | 0 of 4 | 0 | 0 of 4 | 0 |
+| quasi-isodynamic, two choices of $E_r$ | 8 | 8 (15 % to a wrong sign) | 8 | |
+| quasi-helical | 4 | 2 (12 % and 16 %) | the same 2 | 6 % |
+| quasi-axisymmetric, two equilibria | 6 | 1 (14 %, from $N_\xi$) | the same 1 | 6 % |
 
-No warning does not mean converged: the check covers neither $N_x$ nor the ambipolar root, and 21 x 21
-is itself too coarse for the quasi-isodynamic field. Repeat it on the finer grid until the current
-stops changing. Where the current is close to zero the warning can stay; compare the returned values.
+The references are finer grids, 21 x 21 x 64 or better. No warning does not mean converged: the check covers
+neither $N_x$ nor the ambipolar root, and all three grids can be too coarse. Repeat it on the finer grid
+until the current stops changing. Where the current is close to zero the warning can stay; compare the
+returned values.

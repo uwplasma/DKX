@@ -88,20 +88,26 @@ def test_the_ambipolar_row_has_its_own_default_grid() -> None:
     assert KineticBootstrapMismatch(Profiles(), ambipolar=True, resolution={"Nx": 3}).resolution == {"Nx": 3}
 
 
-@pytest.mark.parametrize("coarse, fine, unresolved", [
-    # <j.B> [MA T/m^2] at s = 0.183, 0.383, 0.583, 0.783 on 9 x 9 x 32 and 13 x 13 x 64, PAS, Nx = 6.
-    # Against 21 x 21 x 64 the unresolved rows are off by 12 % or more, the others by 6 % or less.
-    ([0.7074, 0.1855, -0.1142, -0.0792], [0.0116, -0.1263, -0.2001, -0.0885], [1, 1, 1, 1]),  # quasi-isodynamic
-    ([14.4138, -1.5902, -6.0367, -5.8846], [14.3530, -1.5739, -6.0846, -6.1542], [0, 0, 0, 0]),  # quasi-axisymmetric
-    ([-0.3459, -0.4172, -0.5131, -0.5006], [-0.3365, -0.3582, -0.4607, -0.4772], [0, 1, 1, 0]),  # quasi-helical
-    ([1.0, 1.0, 1.0, 1.0], [1.0, np.nan, 1.0, 1.0], [0, 1, 0, 0]),  # a failed solve is not a resolved one
+# <j.B> [MA T/m^2] at s = 0.183, 0.383, 0.583, 0.783 on 9 x 9 x 32, 13 x 13 x 64 and 17 x 17 x 64 (second case:
+# 17 x 21 x 64), PAS, Nx = 6.  Against the finest grid of each series, rows marked 1 are off by 12 % or more,
+# the others by 6 % or less.
+@pytest.mark.parametrize("currents, unresolved", [
+    ([[0.7074, 0.1855, -0.1142, -0.0792], [0.0116, -0.1263, -0.2001, -0.0885],
+      [0.0028, -0.1049, -0.1056, -0.0598]], [1, 1, 1, 1]),  # quasi-isodynamic, one E_r
+    ([[0.7067, 0.1629, -0.1500, -0.0840], [0.0061, -0.1282, -0.1817, -0.0781],
+      [-0.0491, -0.0853, -0.0954, -0.0520]], [1, 1, 1, 1]),  # E_r per surface: s = 0.783 needs the third grid
+    ([[14.4138, -1.5902, -6.0367, -5.8846], [14.3530, -1.5739, -6.0846, -6.1542],
+      [14.3533, -1.5744, -6.0834, -6.2871]], [0, 0, 0, 0]),  # quasi-axisymmetric
+    ([[-0.3459, -0.4172, -0.5131, -0.5006], [-0.3365, -0.3582, -0.4607, -0.4772],
+      [-0.3376, -0.3575, -0.4557, -0.4730]], [0, 1, 1, 0]),  # quasi-helical
+    ([[1.0] * 4, [1.0, np.nan, 1.0, 1.0], [1.0] * 4], [0, 1, 0, 0]),  # a failed solve is not a resolved one
 ])  # fmt: skip
-def test_the_grid_check_names_the_unresolved_surfaces_and_no_other(monkeypatch, coarse, fine, unresolved) -> None:
+def test_the_grid_check_names_the_unresolved_surfaces_and_no_other(monkeypatch, currents, unresolved) -> None:
     roots, solved = np.array([-9.8, -14.1, -18.0, -20.8]), []
 
     def kinetic(term, state, rt, found=None):
         solved.append((term.resolution, [term._er_at(x) for x in s], found))
-        return s, 1e6 * np.array(coarse if term.resolution["Ntheta"] == 9 else fine), None
+        return s, 1e6 * np.array(currents[len(solved) - 1]), None
 
     monkeypatch.setattr(KineticBootstrapMismatch, "_kinetic", kinetic)
     monkeypatch.setattr(KineticBootstrapMismatch, "roots", lambda *_: (roots, None, None))
@@ -110,9 +116,10 @@ def test_the_grid_check_names_the_unresolved_surfaces_and_no_other(monkeypatch, 
     rt = SimpleNamespace(setup=SimpleNamespace(s_full=np.linspace(0, 1, 31)), resolution=SimpleNamespace(nfp=2))
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        term.check_grid(None, rt)
+        np.testing.assert_allclose(term.check_grid(None, rt)[1], 1e6 * np.array(currents))
     text = "".join(str(w.message) for w in caught if "does not resolve" in str(w.message))
     assert [f"s = {x:.3f}" in text for x in s] == [bool(u) for u in unresolved], text
-    assert solved[0][2][0] is roots and solved[1][2] is None
-    assert solved[1][0] == dict(term.resolution, Ntheta=13, Nzeta=13, Nxi=64)
-    np.testing.assert_allclose(solved[1][1], roots)  # the finer solve runs at the roots of this grid
+    assert solved[0][2][0] is roots
+    for (grid, er, found), n in zip(solved[1:], (13, 17)):  # the finer solves run at the roots of this grid
+        assert grid == dict(term.resolution, Ntheta=n, Nzeta=n, Nxi=64) and found is None
+        np.testing.assert_allclose(er, roots)

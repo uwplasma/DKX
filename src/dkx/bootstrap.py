@@ -901,13 +901,13 @@ class KineticBootstrapMismatch:
         s_rows, kinetic, found = self._kinetic(state, rt, roots)
         return (s_rows, vmec_j_dot_B(state, rt, surfaces=s_rows), kinetic) + (found if with_roots else ())
 
-    def check_grid(self, state: Any, rt: Any, *, limit: float = 0.1) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Solve once more on a finer grid and warn where ``<j.B>`` changes by more than ``limit``.
+    def check_grid(self, state: Any, rt: Any, *, limit: float = 0.1) -> tuple[np.ndarray, np.ndarray]:
+        """Solve again on two finer grids and warn where ``<j.B>`` changes by more than ``limit``.
 
-        Both angles get 4 more points and ``Nxi`` at least 64; ``E_r`` stays at the values of this
-        grid.  Returns ``(s, <j.B>, <j.B> on the finer grid)`` in A T/m^2; the change is relative to the
-        finer value.  Host only.  No warning does not mean converged: ``Nx``, ``NL`` and the
-        ambipolar root are not checked, and the finer grid can be too coarse as well.
+        Both angles get 4 and then 8 more points and ``Nxi`` at least 64; ``E_r`` stays at the values
+        of this grid.  Returns ``s`` and ``<j.B>`` in A T/m^2, one row per grid, coarsest first; each
+        change is relative to the finer value.  Host only.  No warning does not mean converged: ``Nx``,
+        ``NL`` and the ambipolar root are not checked, and all three grids can be too coarse.
         """
         import warnings  # noqa: PLC0415
 
@@ -916,21 +916,25 @@ class KineticBootstrapMismatch:
         if self.ambipolar:
             roots = self.roots(state, rt)
             er = lambda x: float(np.interp(x, s, roots[0]))  # noqa: E731
-        finer = KineticBootstrapMismatch(
-            self.profiles, self.surfaces, er_kV_per_m=er, spectral_angles=self.spectral_angles,
-            resolution=dict(self.resolution, Ntheta=grid.n_theta + 4, Nzeta=grid.n_zeta + 4, Nxi=max(grid.n_xi, 64)),
-            collision_operator=self.collision_operator,
-            collision_model="pas+momentum_correction" if self.momentum_correction else None,
-            minor_radius=self.minor_radius, mboz=self.mboz, nboz=self.nboz, tol=self.tol)  # fmt: skip
-        coarse, fine = np.asarray(self._kinetic(state, rt, roots)[1]), np.asarray(finer._kinetic(state, rt)[1])
-        moved = ~(np.abs(fine - coarse) <= limit * np.abs(fine))  # NaN counts as moved
-        if moved.any():
-            rows = ", ".join(f"s = {a:.3f}: {b / 1e6:.3g} to {c / 1e6:.3g}"
-                             for a, b, c in zip(s[moved], coarse[moved], fine[moved]))
-            warnings.warn(f"the grid does not resolve the bootstrap current: <j.B> changes by more than {limit:.0%} "
-                          f"on a finer grid ({rows} MA T/m^2); refine Ntheta, Nzeta and Nxi until it stops "
+        current = [np.asarray(self._kinetic(state, rt, roots)[1])]
+        for more in (4, 8):
+            finer = KineticBootstrapMismatch(
+                self.profiles, self.surfaces, er_kV_per_m=er, spectral_angles=self.spectral_angles,
+                resolution=dict(self.resolution, Ntheta=grid.n_theta + more, Nzeta=grid.n_zeta + more,
+                                Nxi=max(grid.n_xi, 64)),
+                collision_operator=self.collision_operator,
+                collision_model="pas+momentum_correction" if self.momentum_correction else None,
+                minor_radius=self.minor_radius, mboz=self.mboz, nboz=self.nboz, tol=self.tol)  # fmt: skip
+            current.append(np.asarray(finer._kinetic(state, rt)[1]))
+        j = np.array(current)
+        settled = np.abs(np.diff(j, axis=0)) <= limit * np.abs(j[1:])  # False for NaN
+        rows = "; ".join(f"s = {x:.3f}: " + ", ".join(f"{v / 1e6:.3g}" for v in column)
+                         for x, column, ok in zip(s, j.T, settled.all(axis=0)) if not ok)
+        if rows:
+            warnings.warn(f"this grid does not resolve the bootstrap current: <j.B> [MA T/m^2] changes by more than "
+                          f"{limit:.0%} on finer grids ({rows}); refine Ntheta, Nzeta and Nxi until it stops "
                           "changing", stacklevel=2)
-        return s, coarse, fine
+        return s, j
 
     def residuals_state(self, state: Any, rt: Any, roots: Any = None) -> Any:
         """Traceable residual vector; ``sum(r**2) = total``.  ``roots``: see :meth:`roots`."""
