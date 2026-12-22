@@ -388,6 +388,12 @@ through the Boozer transform and an exact structured drift-kinetic solve on
 each surface. `examples/advanced/QA_optimization_bootstrap_dkx.py` runs it.
 The workflow is in {doc}`../tutorials/08_phi1_bootstrap_gradients`.
 
+On the CPU, use VMEX 0.17 or newer and import `vmex.core` before the first JAX
+operation. Otherwise an equilibrium solve outside `jax.jit` can hang, because it
+runs JAX inside a host callback. Calling
+`jax.config.update("jax_cpu_enable_async_dispatch", False)` before the first
+operation has the same effect as the early import.
+
 With `ambipolar=True`, called as `term.residuals_state(state, rt)` the roots are found
 inside the traced program, starting from `er_initial`. Finding them on the host first,
 warm-started, and passing them in keeps the warm start: `roots = term.roots(state, rt)`, then

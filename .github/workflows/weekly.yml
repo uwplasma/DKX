@@ -53,7 +53,7 @@ jobs:
         run: |
           uv pip install ".[dev]"
           python -c 'import importlib.metadata as m; print("jax==" + m.version("jax") + "\njaxlib==" + m.version("jaxlib"))' > "${RUNNER_TEMP}/constraints.txt"
-          uv pip install -c "${RUNNER_TEMP}/constraints.txt" vmex==0.13.0 booz_xform_jax==0.5.1
+          uv pip install -c "${RUNNER_TEMP}/constraints.txt" vmex==0.18.2 booz_xform_jax==0.8.2
           python -m dkx.validation.data_fetch --quiet
           echo "DKX_COMPILATION_CACHE_DIR=${RUNNER_TEMP}/jax_compilation_cache" >> "${GITHUB_ENV}"
           echo "MPLCONFIGDIR=${RUNNER_TEMP}/matplotlib" >> "${GITHUB_ENV}"
