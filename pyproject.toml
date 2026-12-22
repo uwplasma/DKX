@@ -18,7 +18,8 @@ classifiers = [
 dependencies = [
   # 0.6.2 is the last jax with Python 3.10 wheels and the oldest the test
   # suite passes on.
-  "jax>=0.6.2",
+  # The excluded releases can hang on the CPU in batched linear solves.
+  "jax>=0.6.2,!=0.10.*,!=0.11.0.*",
   # numpy>=2.1 is not a new constraint -- it is the one jax already carries,
   # made explicit so the resolver says so.  Left implicit, `pip install dkx`
   # into an environment holding a conda-managed numpy 1.x resolves happily and

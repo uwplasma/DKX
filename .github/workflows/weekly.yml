@@ -129,7 +129,7 @@ jobs:
 
   linux-physics:
     # Hosted Linux x86 and the newest jax, which needs Python 3.12 or later.
-    # The other CPU test jobs run at most Python 3.11, where jax stops at 0.10.2.
+    # The other CPU test jobs run at most Python 3.11, where jax resolves to 0.9.2.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
