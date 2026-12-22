@@ -274,7 +274,7 @@ def _make_grids(case: Case, *, n_periods: int):
 def _geometry_context(
     case: Case, grids, surface_index: int, geometry_state: _GeometryState
 ):
-    from dkx.magnetic_geometry import FluxSurfaceGeometry  # noqa: PLC0415
+    from dkx.magnetic_geometry import FluxSurfaceGeometry, require_zeta_resolution  # noqa: PLC0415
 
     psi_n = float(case.geometry.surfaces[surface_index])
     r_n = math.sqrt(psi_n)
@@ -299,6 +299,7 @@ def _geometry_context(
             psi_n_wish=psi_n,
             vmec_radial_option=0,
         )
+    require_zeta_resolution(geometry, grids.n_zeta)
     return geometry, RadialCoordinates(
         psi_a_hat=geometry_state.psi_a_hat,
         a_hat=geometry_state.a_hat,

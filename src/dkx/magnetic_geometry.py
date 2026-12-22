@@ -40,6 +40,7 @@ from .runtime import configure as _configure_runtime
 
 _configure_runtime()
 
+import jax  # noqa: E402
 import jax.numpy as jnp  # noqa: E402
 import numpy as np  # noqa: E402
 
@@ -263,6 +264,20 @@ def _harmonics_bhat_jax(
     dzeta_basis = jnp.where(parity3, dzeta_factor * sin_a, -dzeta_factor * cos_a)
     db_hat_dzeta = jnp.sum(amp3 * dzeta_basis, axis=0)
     return b_hat, db_hat_dtheta, db_hat_dzeta
+
+def require_zeta_resolution(geometry: FluxSurfaceGeometry, n_zeta: int) -> None:
+    """Refuse one toroidal point for a field that varies in ``zeta``.
+
+    ``B`` would keep the variation while the ``zeta`` derivatives of ``f`` vanish:
+    neither the axisymmetric problem nor the three-dimensional one.
+    """
+    if int(n_zeta) != 1 or isinstance(geometry.db_hat_dzeta, jax.core.Tracer):
+        return
+    if float(jnp.max(jnp.abs(geometry.db_hat_dzeta))) > 1e-10 * float(jnp.max(geometry.b_hat)):
+        raise ValueError(
+            "Nzeta = 1 needs an axisymmetric field, and |B| varies in zeta on this surface: raise Nzeta "
+            "(resolution.zeta), or remove the toroidal variation (geometryScheme 1: epsilon_h = 0)."
+        )
 
 def _grid_mode_mask(
     *,

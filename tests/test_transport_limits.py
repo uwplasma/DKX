@@ -755,3 +755,28 @@ def test_convolved_lorentz_conductivity_shows_the_same_thermal_enhancement() -> 
     # Freezing nuDHat at the thermal speed leaves d33 = K33 x^2 -> K33 M(4).
     frozen = k33 * _maxwellian_moment(4)
     assert l33 / frozen == pytest.approx(LORENTZ_THERMAL_FACTOR, rel=1e-12)
+
+
+def test_convolution_refuses_an_electric_field_outside_the_table() -> None:
+    """``EStar ~ 1/x``: only the slow nodes, which carry little of the integrals, may leave the table."""
+    import jax
+
+    from dkx.monoenergetic import energy_convolution
+
+    e_star = np.linspace(0.0, 1.0, 3)
+    flat = np.ones((2, 3))
+    db = _manufactured_database(nu_prime=np.array([1e-24, 1e24]), e_star=e_star,
+                                d11_star=flat, d13_star=flat, d31_star=flat, d33_star=flat)
+    plasma = dict(z_s=[1.0], m_hats=[1.0], t_hats=[1.0], n_hats=[1.0], nu_n=1e-3)
+    g = CONV_GEOMETRY
+    per_dphi = 0.5 * g["alpha"] * g["delta"] * g["g_hat"] / (g["iota"] * g["b0"])  # EStar at x = 1
+
+    reference = energy_convolution(db, **plasma).l_matrix
+    inside = energy_convolution(db, dphi_hat_dpsi_hat=0.3 / per_dphi, **plasma).l_matrix
+    np.testing.assert_allclose(np.asarray(inside), np.asarray(reference), rtol=1e-12)  # constant tables
+    for e_star_thermal in (3.0, -0.3):  # above the table; the sign it does not hold
+        with pytest.raises(ValueError, match="EStar outside the table"):
+            energy_convolution(db, dphi_hat_dpsi_hat=e_star_thermal / per_dphi, **plasma)
+        value, slope = jax.value_and_grad(lambda d: energy_convolution(db, dphi_hat_dpsi_hat=d, **plasma).l_matrix[0, 0, 0])(
+            e_star_thermal / per_dphi)
+        assert np.isnan(value) and np.isnan(slope)  # a traced call cannot raise

@@ -40,9 +40,7 @@ def _strip_fortran_comments(line: str) -> str:
     return "".join(out)
 
 
-_GROUP_START_RE = re.compile(r"^\s*&\s*(?P<name>[A-Za-z_]\w*)\s*$", flags=re.IGNORECASE)
 _GROUP_END_RE = re.compile(r"^\s*/\s*$")
-_ASSIGN_RE = re.compile(r"(?P<key>[A-Za-z_]\w*(?:\([^\)]*\))?)\s*=", re.MULTILINE)
 
 
 _TOKEN_RE = re.compile(r"""(?:[^\s,'"]|'[^']*'?|"[^"]*"?)+""")
@@ -101,6 +99,8 @@ def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None)
     Fortran-v3 decks without keeping a directory of one-file inputs.
     """
 
+    from .inputs import _apply_assignment, _assignments, _group_start  # noqa: PLC0415
+
     source = None if source_path is None else Path(source_path)
     lines = [_strip_fortran_comments(ln) for ln in text.splitlines()]
 
@@ -110,7 +110,7 @@ def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None)
 
     first_line: Dict[str, int] = {}
     for lineno, raw in enumerate(lines, 1):
-        m = _GROUP_START_RE.match(raw)
+        m = _group_start(raw, lineno)
         if m:
             if current_name is not None:
                 raise ValueError(f"Nested namelist group found while in &{current_name}")
@@ -130,8 +130,6 @@ def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None)
     if current_name is not None:
         raise ValueError(f"Namelist &{current_name} not terminated by '/'")
 
-    from .inputs import _apply_assignment  # noqa: PLC0415
-
     parsed_groups: Dict[str, Dict[str, Value]] = {}
     parsed_indexed: Dict[str, Dict[str, Dict[Tuple[int, ...], Scalar]]] = {}
 
@@ -140,7 +138,7 @@ def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None)
         scalars: Dict[str, Value] = {}
         indexed: Dict[str, Dict[Tuple[int, ...], Scalar]] = {}
 
-        matches = list(_ASSIGN_RE.finditer(cleaned))
+        matches = _assignments(cleaned)
         for i, m in enumerate(matches):
             val_end = matches[i + 1].start() if i + 1 < len(matches) else len(cleaned)
             chunk = cleaned[m.end() : val_end].strip()

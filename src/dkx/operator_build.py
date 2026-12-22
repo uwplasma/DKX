@@ -45,6 +45,7 @@ from dkx.magnetic_geometry import (  # noqa: E402
     psi_a_hat_from_wout,
     read_boozer_bc,
     read_vmec_wout,
+    require_zeta_resolution,
     selected_r_n_from_bc,
     vmec_radial_interpolation,
 )
@@ -551,6 +552,7 @@ def kinetic_operator_build_from_namelist(nml: Any) -> KineticOperatorBuild:
         grids=grids,
         compute_grad_psi_dot_grad_b=magnetic_drift_scheme in {5, 6},
     )
+    require_zeta_resolution(geom, grids.n_zeta)
     fsab_hat2 = float(geom.fsab_hat2(theta_weights=grids.theta_weights, zeta_weights=grids.zeta_weights))
 
     # ---- species (species) ----
