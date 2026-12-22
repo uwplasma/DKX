@@ -264,7 +264,7 @@ def test_low_collisionality_converges_to_bounce_averaged_prediction(tmp_path: Pa
 
 
 def test_surrogate_is_faster_than_the_full_dke_solve(tmp_path: Path) -> None:
-    """The bounce-averaged evaluation is cheaper than one full-DKE solve, both compiled, best of three."""
+    """The bounce-averaged evaluation is cheaper than one full-DKE solve with its deck, both compiled, best of three."""
     geom = _scheme1(_EPS_T, _EPS_H)
 
     def best(run) -> float:
