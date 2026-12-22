@@ -280,7 +280,8 @@ def require_zeta_resolution(field: Callable[[jnp.ndarray], FluxSurfaceGeometry],
     if not isinstance(here, jax.core.Tracer) and float(jnp.max(jnp.abs(there - here))) > 1e-10 * float(jnp.max(here)):
         raise ValueError(
             "Nzeta = 1 needs an axisymmetric field, and |B| varies in zeta on this surface: raise Nzeta "
-            "(resolution.zeta), or remove the toroidal variation (geometryScheme 1: epsilon_h = 0)."
+            "(resolution.zeta), or remove the toroidal variation (geometryScheme 1: epsilon_h = 0; "
+            "noise in a namelist run's equilibrium file: min_Bmn_to_load)."
         )
 
 def _grid_mode_mask(
