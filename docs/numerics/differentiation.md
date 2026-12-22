@@ -138,7 +138,7 @@ DKX therefore admits each forward and transposed solve by an estimate of its
 forward error. After the solve, a defect correction $A\,\delta x = b - Ax$ is
 computed with the route's own factors or preconditioner (a substitution on the
 structured routes; on the Krylov route a GCROT solve to `1e-2` in at most 16
-restart cycles, which counts as converged at `1e-1`) and added
+restart cycles, which counts as converged at `1e-1`, or at `0.5` for a defect at rounding) and added
 to $x$. At least two and at most four corrections run, the later ones while a
 correction is above $\tau\|x\|$ with $\tau = \max(\mathrm{tol}, 32\,\epsilon)$
 times `adjoint_residual_factor`. A column is admitted if and only if
@@ -150,7 +150,7 @@ times `adjoint_residual_factor`. A column is admitted if and only if
    random sign probes.
 
 A defect of at most $4\epsilon\|A\|\|x\|$ is rounding, and a further correction
-would not improve $x$; GCROT cannot even solve for it, because noise is full
+would not improve $x$; GCROT can hardly solve for it, because noise is full
 of the directions the preconditioner treats worst. If a correction leaves only
 that, condition 2 allows $10\,\tau$, provided the correction is at most a tenth
 of the previous one and left at most a tenth of its defect: the returned $x$
