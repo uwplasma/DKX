@@ -374,3 +374,19 @@ def test_full_dke_one_over_nu_vanishes_in_a_quasisymmetric_field(tmp_path: Path)
     # The 1e-4 values move by <1% when the angular grid goes 21 -> 31 and Nxi doubles.
     assert qs[2] < 0.1 * qs[0] and qs[2] < 0.1 * qs[1]
     assert 1 / 1.5 < ripple[2] / ripple[1] < 1.5
+
+
+@pytest.mark.slow
+def test_the_banana_regime_case_needs_no_iterative_or_sparse_fallback(tmp_path: Path, monkeypatch) -> None:
+    """At ``nu* = 1e-4`` in the tokamak field the truncated elimination can miss ``tol = 1e-11`` by rounding.
+
+    The full Legendre bands then solve the case, so its value does not depend on the free memory that
+    decides whether the sparse direct fallback is admitted.
+    """
+    def forbidden(*args, **kwargs):
+        raise AssertionError("the structured direct routes solve this case")
+
+    monkeypatch.setattr("dkx.solve._solve_tier2", forbidden)
+    monkeypatch.setattr("dkx.solve._solve_tier3", forbidden)
+    value = _d11_star_nu_star(tmp_path, eps_h=0.0, nu=1e-4, res=(21, 21, 160))
+    assert value == pytest.approx(3.777e-6, rel=1e-3)

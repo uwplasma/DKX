@@ -21,6 +21,7 @@ import numpy as np
 import pytest
 
 from dkx import monoenergetic
+from dkx import solve as solve_module
 from dkx.drift_kinetic import KineticOperator
 from dkx.namelist import parse_sfincs_input_text
 from dkx.run import profile_moments_from_operator
@@ -166,6 +167,24 @@ def test_route_is_not_taken_where_it_must_not_be():
     assert _taken(_op(constraintScheme=1)) == "gcrot"
     # A speed grid with a node at x = 0.
     assert _taken(replace(op, point_at_x0=True)) != TRUNCATED
+
+
+def test_a_truncated_miss_takes_the_full_bands_before_krylov(monkeypatch):
+    """The full bands fit when the moments rule truncates, so they come next; a
+    deck whose bands exceed the budget still goes to Krylov."""
+    truncated = solve_module._solve_tier1_truncated
+
+    def spoiled(*args, **kwargs):  # half the solution: one defect correction cannot repair it
+        result = truncated(*args, **kwargs)
+        return replace(result, x=0.5 * result.x, converged=False)
+
+    monkeypatch.setattr(solve_module, "_solve_tier1_truncated", spoiled)
+    op = _op()
+    result = solve(op, op.rhs(), emit=None, outputs="moments")
+    assert result.method == FULL and result.converged
+    assert "missed the tolerance" in result.route_reason
+    np.testing.assert_array_equal(result.x, solve(op, op.rhs(), emit=None).x)
+    assert _taken(op, tier1_memory_budget_gb=1e-6) == "gcrot"
 
 
 def test_monoenergetic_scan_asks_for_moments(monkeypatch):

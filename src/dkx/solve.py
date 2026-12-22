@@ -864,12 +864,15 @@ def solve(
                 recycle = jax.device_put(recycle, target_device)
 
     if chosen in ("block_tridiagonal", "block_tridiagonal_truncated"):
-        if chosen == "block_tridiagonal":
-            result = _solve_tier1(
+        def solve_full():
+            return _solve_tier1(
                 op, rhs2d, tol=tol, atol=atol, differentiable=differentiable,
                 check_adjoint=check_adjoint, adjoint_residual_factor=adjoint_residual_factor,
                 record_adjoint=record_adjoint, factors=factors, transpose=transpose, emit=emit,
             )
+
+        if chosen == "block_tridiagonal":
+            result = solve_full()
         else:
             keep = _keep_lowest(op, tier1_keep_lowest)
             if differentiable and keep == op.n_xi:
@@ -926,6 +929,17 @@ def solve(
                         res, rhs2d, tol, atol, op, x, emit, correction=correction,
                     )
                     result = replace(result, x=x, residual_norms=res, converged=converged)
+                if (method == "auto" and not differentiable and not result.converged
+                        and _uniform_nxi_for_x(op)
+                        and tier1_peak_memory_bytes(op) <= _tier1_budget_bytes(tier1_memory_budget_gb)[0]):
+                    # The moments rule chose truncation although the full bands
+                    # fit. They round less at low collisionality.
+                    chosen = "block_tridiagonal"
+                    route_reason = ("auto: full block-Thomas direct solve (the truncated "
+                                    "solve for the moments missed the tolerance)")
+                    if emit is not None:
+                        emit(f"[dkx.solve] {route_reason}")
+                    result = solve_full()
         if method == "auto" and not result.converged and not differentiable:
             # Structured elimination has no pivoting across blocks: on
             # near-singular systems (e.g. a nu_n=0 collisionless deck, whose
