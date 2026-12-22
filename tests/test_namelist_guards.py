@@ -496,8 +496,8 @@ def test_one_toroidal_point_needs_an_axisymmetric_field() -> None:
             theta=np.arange(9) * 2 * np.pi / 9, zeta=z, bmnc=np.array([1.0, -0.1, ripple]), m=np.array([0, 1, 0]),
             n=np.array([0, 0, 1]), n_periods=5, iota=0.4, g_hat=1.0, i_hat=0.0)
     with pytest.raises(ValueError, match="Nzeta = 1 needs an axisymmetric field"):
-        require_zeta_resolution(boozer(0.05), zeta)
-    require_zeta_resolution(boozer(0.0), zeta)
+        require_zeta_resolution(boozer(0.05)(zeta), boozer(0.05), zeta)
+    require_zeta_resolution(boozer(0.0)(zeta), boozer(0.0), zeta)
     kinetic_operator_from_namelist(parse_raw_deck(deck(geometryParameters="epsilon_h = 0")))
     kinetic_operator_from_namelist(
         parse_raw_deck(deck(geometryParameters="epsilon_h = 0.05", resolutionParameters="Nzeta = 5")))

@@ -292,7 +292,7 @@ def _geometry_context(
             geometry_state.source, theta=grids.theta, zeta=zeta, psi_n_wish=psi_n, vmec_radial_option=0)
 
     geometry = field(grids.zeta)
-    require_zeta_resolution(field, grids.zeta)
+    require_zeta_resolution(geometry, field, grids.zeta)
     return geometry, RadialCoordinates(
         psi_a_hat=geometry_state.psi_a_hat,
         a_hat=geometry_state.a_hat,
