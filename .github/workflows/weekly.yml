@@ -26,7 +26,7 @@ env:
 jobs:
   slow:
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-22.04"') }}
-    timeout-minutes: 120
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -59,12 +59,13 @@ jobs:
           echo "MPLCONFIGDIR=${RUNNER_TEMP}/matplotlib" >> "${GITHUB_ENV}"
       - name: Slow tests
         # One process per shard: these are the heaviest tests in the suite, and
-        # two xdist workers could exceed the runner's memory.
+        # two xdist workers could exceed the runner's memory. A test that runs
+        # for 15 minutes prints its name and its stack.
         env:
           TESTS: ${{ matrix.tests }}
         run: |
           # shellcheck disable=SC2086 # TESTS holds several arguments
-          python -m pytest -q -m slow -p no:cacheprovider ${TESTS}
+          python -m pytest -v -m slow -p no:cacheprovider --durations=0 -o faulthandler_timeout=900 ${TESTS}
 
   sealed-record:
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-22.04"') }}
