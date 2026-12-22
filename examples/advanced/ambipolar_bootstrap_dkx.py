@@ -17,6 +17,10 @@ Redl's.  It then compares the Jacobian row of the ambipolar current with
 central finite differences of the same row along boundary coefficients, each
 difference point a full VMEX re-solve.  Finally it writes a figure and a CSV.
 
+The grid is for demonstration.  The check shows that the Jacobian matches the discrete
+equations, not that the derivative is converged: from MPOL = 5, NS = 13 to MPOL = 7, NS = 51
+it changes by about 50 %, with the two surfaces moving by up to 0.04 in s.
+
 The Redl column is the tokamak formula with helicity 0, shown for contrast and not as a
 check.  At this strongly shaped equilibrium (iota = 1.3 from the vacuum shaping, f_t 0.4-0.5)
 it has the opposite sign to DKX, at E_r = 0 as well as at the ambipolar root.  That is the
@@ -24,7 +28,7 @@ formula leaving its range, not a sign error: with SEED_PERTURBATION = 0.01 (near
 iota = -0.2) the same code gives DKX 0.68 / 0.84 and Redl 0.63 / 0.52 MA T/m^2 at E_r = 0,
 the same sign (tests/test_examples_bootstrap_dkx.py pins this).
 
-Needs vmex and booz_xform_jax >= 0.4.
+Needs vmex >= 0.17 and booz_xform_jax.
 
 Run:              python examples/advanced/ambipolar_bootstrap_dkx.py
 Runtime:          about four minutes on a CPU laptop; the log prints cold and warm times.
