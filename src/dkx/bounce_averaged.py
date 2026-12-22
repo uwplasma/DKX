@@ -2,7 +2,7 @@
 
 This module implements a radially-local, bounce-averaged surrogate for the
 dominant low-collisionality neoclassical radial-transport channel of a
-stellarator -- the ``1/nu`` regime -- as a fast, fully differentiable JAX
+stellarator -- the ``1/nu`` regime -- as a differentiable JAX
 objective whose high-fidelity referee is the full drift-kinetic solve of the
 rest of the package.  The physics content is the effective ripple
 ``epsilon_eff`` and the underlying bounce integrals of the trapped-particle

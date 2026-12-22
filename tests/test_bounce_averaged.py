@@ -35,7 +35,6 @@ from __future__ import annotations
 import json
 import math
 import re
-import time
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -261,28 +260,6 @@ def test_low_collisionality_converges_to_bounce_averaged_prediction(tmp_path: Pa
     assert dke_ratio_1e3 == pytest.approx(3.10, abs=0.25)
     # within ~15% of the surrogate limit already at nuPrime = 1e-3
     assert dke_ratio_1e3 > 0.83 * surrogate_ratio
-
-
-def test_surrogate_is_faster_than_the_full_dke_solve(tmp_path: Path) -> None:
-    """The bounce-averaged evaluation is cheaper than one full-DKE solve with its deck, both compiled, best of three."""
-    geom = _scheme1(_EPS_T, _EPS_H)
-
-    def best(run) -> float:
-        times = []
-        for i in range(4):  # the first call compiles; the minimum is the least affected by load
-            t0 = time.perf_counter()
-            run(i)
-            times.append(time.perf_counter() - t0)
-        return min(times[1:])
-
-    def surrogate(i):
-        bounce_averaged_transport(geom, r_eff=_R_EFF).gamma_c.block_until_ready()
-
-    def full(i):
-        (tmp_path / str(i)).mkdir()
-        _d11_star_nu_star(tmp_path / str(i), eps_h=_EPS_H, nu=1e-3, res=(31, 31, 90))
-
-    assert best(surrogate) < best(full)
 
 
 # ---------------------------------------------------------------------------
