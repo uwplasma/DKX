@@ -171,6 +171,17 @@ def _vm_moments(op: KineticOperator, x_stack: np.ndarray) -> dict[str, np.ndarra
     }
 
 
+@pytest.mark.parametrize("method", ["auto", "block_tridiagonal", "gmres", "direct"])
+def test_complex_right_hand_side_is_refused_and_its_parts_solve_as_columns(method) -> None:
+    """The operator is real: ``A x = (1 + 2i) b`` has ``x = (1 + 2i) A^-1 b``, so no route may drop the imaginary part."""
+    op = _load_op("pas_1species_PAS_noEr_tiny_scheme1")
+    b = op.rhs()
+    with pytest.raises(TypeError, match="two columns"):
+        solve(op, (1 + 2j) * b, method=method, emit=None)
+    parts = np.asarray(solve(op, jnp.stack([b, 2 * b], axis=1), method=method, emit=None).x)
+    np.testing.assert_allclose(parts[:, 1], 2 * parts[:, 0], rtol=1e-7, atol=1e-9 * np.abs(parts).max())
+
+
 def test_tier1_memory_estimate_hand_computed() -> None:
     """The full-band byte formula must match a hand-computed value exactly.
 

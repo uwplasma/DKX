@@ -287,6 +287,8 @@ class SolveResult:
         return "iterative" if self.method in {"gcrot", "gmres"} else "direct"
 
 def _as_columns(rhs: jnp.ndarray) -> tuple[jnp.ndarray, bool]:
+    if jnp.iscomplexobj(rhs):
+        raise TypeError("the operator is real: solve the real and imaginary parts of the source as two columns")
     rhs = jnp.asarray(rhs, dtype=jnp.float64)
     if rhs.ndim == 1:
         return rhs[:, None], True
