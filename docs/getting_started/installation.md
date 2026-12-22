@@ -58,10 +58,11 @@ only with SOLVAX 0.25.0 or later and PyMUMPS installed; see
 
 ## GPU
 
-Install the CUDA build of JAX that matches the driver, for example
+Install the CUDA build of JAX that matches the driver, and exclude the releases
+that DKX does not accept, for example
 
 ```console
-pip install -U "jax[cuda12]"
+pip install -U dkx "jax[cuda12]!=0.10.*,!=0.11.0.*"
 ```
 
 No DKX change is needed; the same solves run on the accelerator. A single

@@ -386,7 +386,7 @@ def _warnings(report: dict) -> list[str]:
                        f"{report['packages'].get('jaxlib', '?')} and the driver.")
         else:
             out.append(f"{gpu}: this is a CPU-only jaxlib with no CUDA plugin; install the CUDA build "
-                       "(pip install -U \"jax[cuda12]\") in this environment.")
+                       "(pip install -U dkx \"jax[cuda12]!=0.10.*,!=0.11.0.*\") in this environment.")
     gpus = sum(1 for d in report["devices"] if d["id"].split(":")[0] in ("cuda", "gpu", "rocm"))
     on_node = slurm.get("SLURM_GPUS_ON_NODE", "")
     if on_node.isdigit() and gpus and int(on_node) > gpus:
