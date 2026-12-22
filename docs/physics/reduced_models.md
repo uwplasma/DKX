@@ -311,9 +311,10 @@ The default grid is $N_\theta = 21$, $N_\zeta = 31$, $N_\xi = 32$, $N_x = 5$
 (`DEFAULT_RESOLUTION`). See {doc}`../tutorials/08_phi1_bootstrap_gradients`.
 
 The default grid of `KineticBootstrapMismatch(ambipolar=True)`, 9 x 9 angles and $N_\xi = 32$, can give a
-wrong current. `term.check_grid(state, rt)` solves again at the same $E_r$ with 4 and with 8 more points
-in each angle and at least 64 Legendre modes, and warns where one of the two steps changes the current by
-more than 10 %. On the 9 x 9 x 32 grid, pitch-angle scattering, $N_x = 6$:
+wrong current. `term.check_grid(state, rt)` solves on this grid and on two finer ones at the same prescribed
+$E_r$, with 4 and with 8 more points in each angle and at least 64 Legendre modes. It warns where one of the
+two steps changes the current by more than 10 %, and raises if a root or a solve failed. The table replays
+stored solves from the 9 x 9 x 32 grid, pitch-angle scattering, $N_x = 6$:
 
 | field | surfaces | more than 10 % off | warned | largest error without a warning |
 |---|---|---|---|---|
@@ -321,8 +322,9 @@ more than 10 %. On the 9 x 9 x 32 grid, pitch-angle scattering, $N_x = 6$:
 | quasi-helical | 4 | 2 (12 % and 16 %) | the same 2 | 6 % |
 | quasi-axisymmetric, two equilibria | 6 | 1 (14 %, from $N_\xi$) | the same 1 | 6 % |
 
-The references are finer grids, 21 x 21 x 64 or better. No warning does not mean converged: the check covers
-neither $N_x$ nor the ambipolar root, and all three grids can be too coarse. Repeat it on the finer grid
-until the current stops changing. Where the current is close to zero the warning can stay; compare the
-returned values. On a CPU the check costs about 100 times one solve on the default grid, so call it once, on the
-final design.
+The third grid was 17 x 17 x 64, but 17 x 21 x 64 in one quasi-isodynamic and one quasi-axisymmetric case.
+One quasi-isodynamic surface was caught only by the 17 x 21 grid. The references are finer grids, 21 x 21 x 64 or better.
+No warning does not mean converged: the check covers neither $N_x$ nor the ambipolar root, and all three
+grids can be too coarse. Repeat it on the finer grid until the current stops changing. Where the current is
+close to zero the warning can stay; compare the returned values. On a CPU the check costs about 100 times one
+solve at fixed $E_r$ on the default grid, so call it once, on the final design.

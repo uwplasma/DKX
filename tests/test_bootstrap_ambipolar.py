@@ -100,26 +100,55 @@ def test_the_ambipolar_row_has_its_own_default_grid() -> None:
       [14.3533, -1.5744, -6.0834, -6.2871]], [0, 0, 0, 0]),  # quasi-axisymmetric
     ([[-0.3459, -0.4172, -0.5131, -0.5006], [-0.3365, -0.3582, -0.4607, -0.4772],
       [-0.3376, -0.3575, -0.4557, -0.4730]], [0, 1, 1, 0]),  # quasi-helical
-    ([[1.0] * 4, [1.0, np.nan, 1.0, 1.0], [1.0] * 4], [0, 1, 0, 0]),  # a failed solve is not a resolved one
 ])  # fmt: skip
 def test_the_grid_check_names_the_unresolved_surfaces_and_no_other(monkeypatch, currents, unresolved) -> None:
-    roots, solved = np.array([-9.8, -14.1, -18.0, -20.8]), []
-
-    def kinetic(term, state, rt, found=None):
-        solved.append((term.resolution, [term._er_at(x) for x in s], found))
-        return s, 1e6 * np.array(currents[len(solved) - 1]), None
-
-    monkeypatch.setattr(KineticBootstrapMismatch, "_kinetic", kinetic)
-    monkeypatch.setattr(KineticBootstrapMismatch, "roots", lambda *_: (roots, None, None))
-    term = KineticBootstrapMismatch(Profiles(), [0.2, 0.4, 0.6, 0.8], ambipolar=True)
+    term, rt, solved = _grid_check(monkeypatch, currents)
     s = term.rows(31)[1]
-    rt = SimpleNamespace(setup=SimpleNamespace(s_full=np.linspace(0, 1, 31)), resolution=SimpleNamespace(nfp=2))
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         np.testing.assert_allclose(term.check_grid(None, rt)[1], 1e6 * np.array(currents))
     text = "".join(str(w.message) for w in caught if "does not resolve" in str(w.message))
     assert [f"s = {x:.3f}" in text for x in s] == [bool(u) for u in unresolved], text
-    assert solved[0][2][0] is roots
-    for (grid, er, found), n in zip(solved[1:], (13, 17)):  # the finer solves run at the roots of this grid
-        assert grid == dict(term.resolution, Ntheta=n, Nzeta=n, Nxi=64) and found is None
-        np.testing.assert_allclose(er, roots)
+    sizes = dict(Ntheta=9, Nzeta=9, Nxi=32), dict(Ntheta=13, Nzeta=13, Nxi=64), dict(Ntheta=17, Nzeta=17, Nxi=64)
+    assert [grid for grid, _ in solved] == [dict(term.resolution, **size) for size in sizes]
+    for _, er in solved:  # every grid, also this one, is solved at the roots of this grid
+        np.testing.assert_allclose(er, ROOTS)
+
+
+ROOTS = np.array([-9.8, -14.1, -18.0, -20.8])
+
+
+def _grid_check(monkeypatch, currents, converged=(True,) * 4):
+    """A row whose real host root search gets ``ROOTS`` and whose prescribed-``E_r`` solves return ``currents``."""
+    solved = []
+
+    def kinetic(term, state, rt, roots=None):
+        assert not term.ambipolar and roots is None  # no root correction: a plain solve at the prescribed E_r
+        s = term.rows(31)[1]
+        solved.append((term.resolution, [term._er_at(x) for x in s]))
+        return s, 1e6 * np.array(currents[len(solved) - 1]), None
+
+    monkeypatch.setattr(KineticBootstrapMismatch, "_kinetic", kinetic)
+    term = KineticBootstrapMismatch(Profiles(), [0.2, 0.4, 0.6, 0.8], ambipolar=True)
+    rt = SimpleNamespace(setup=SimpleNamespace(s_full=np.linspace(0, 1, 31)), resolution=SimpleNamespace(nfp=2))
+    term._stager = (rt, lambda state: ({"iota": np.ones(4)}, 1.0), {"key": 0})
+    term._roots[0] = (lambda *_: (ROOTS, np.ones(4), np.ones(4), np.array(converged)), None)
+    return term, rt, solved
+
+
+def test_the_grid_check_refuses_failed_roots_failed_solves_and_bad_limits(monkeypatch) -> None:
+    term, rt, solved = _grid_check(monkeypatch, [[1.0] * 4] * 3, converged=(True, False, True, True))
+    with pytest.raises(RuntimeError, match=r"no converged ambipolar root at s = \[0.383\]"):
+        term.check_grid(None, rt)  # the root is finite, but the search did not converge
+    assert not solved
+    for bad in (np.nan, np.inf):
+        for k in range(3):
+            currents = np.ones((3, 4))
+            currents[k, 1] = bad
+            term, rt, solved = _grid_check(monkeypatch, currents)
+            with pytest.raises(RuntimeError, match=r"solve on the .* grid failed at s = \[0.383\]"):
+                term.check_grid(None, rt)
+            assert len(solved) == k + 1  # nothing is solved after a failure
+    for limit in (-0.1, np.nan, np.inf):
+        with pytest.raises(ValueError, match="limit"):
+            term.check_grid(None, rt, limit=limit)
