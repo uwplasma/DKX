@@ -61,6 +61,7 @@ import math
 import os
 import subprocess
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Callable
 
 # The JAX backend is imported below; dkx/runtime.py explains why this is here.
@@ -193,6 +194,23 @@ def _host_memory_bytes() -> float | None:
     except (ValueError, OSError, AttributeError):
         return None
 
+def _cgroup_available_bytes(own: str = "/proc/self/cgroup", root: str = "/sys/fs/cgroup") -> float:
+    """Memory left under the tightest cgroup v2 limit of this process (containers, Slurm, systemd), or infinity."""
+    left = math.inf
+    try:
+        path = next(line[3:].strip("/") for line in Path(own).read_text().splitlines() if line.startswith("0::"))
+    except (OSError, StopIteration):
+        return left
+    for group in (Path(root, path), *Path(root, path).parents):
+        try:  # page cache on the inactive list is given back before the limit kills
+            limit = float((group / "memory.max").read_text().replace("max", "inf"))
+            stat = dict(line.split() for line in (group / "memory.stat").read_text().splitlines())
+            used = float((group / "memory.current").read_text()) - float(stat["inactive_file"])
+        except (OSError, ValueError, KeyError):
+            continue
+        left = min(left, max(limit - used, 0.0))
+    return left
+
 def _available_memory_bytes() -> float | None:
     """Memory the OS can hand out *now*, or ``None`` where it cannot be read.
 
@@ -209,7 +227,7 @@ def _available_memory_bytes() -> float | None:
         with open("/proc/meminfo", encoding="ascii") as handle:
             for line in handle:
                 if line.startswith("MemAvailable:"):
-                    return float(line.split()[1]) * 1024.0
+                    return min(float(line.split()[1]) * 1024.0, _cgroup_available_bytes())
     except (OSError, ValueError, IndexError):
         pass
     try:  # macOS: free + inactive + speculative are all reclaimable

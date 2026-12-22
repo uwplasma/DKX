@@ -50,6 +50,7 @@ from dkx.coarse_precond import (
     _coarse_generated_peak_bytes,
     _coarse_reusable_fallback_message,
     _available_memory_bytes,
+    _cgroup_available_bytes,
     _host_memory_bytes,
     build_coarse_preconditioner,
     coarse_preconditioner_band_bytes,
@@ -701,3 +702,19 @@ def test_coarse_gpu_guards_charge_the_krylov_workspace():
     factor_peak = 2 * factors + workspace
     assert _coarse_factors_fit(op, gpu_krylov_memory=(factor_peak, workspace))
     assert not _coarse_factors_fit(op, gpu_krylov_memory=(factor_peak - 1, workspace))
+
+
+def test_available_memory_stops_at_the_tightest_cgroup_limit(tmp_path) -> None:
+    """A job of 8 GiB inside a slice of 6 GiB: every ancestor's ``memory.max`` binds, and inactive page cache is free."""
+    gib = 2**30
+    own = tmp_path / "self"
+    own.write_text("0::/slice/job\n")
+    for group, limit, current, cache in (("slice/job", 8 * gib, 2 * gib, gib), ("slice", 6 * gib, 3 * gib, 0)):
+        (tmp_path / group).mkdir(parents=True, exist_ok=True)
+        (tmp_path / group / "memory.max").write_text(f"{limit}\n")
+        (tmp_path / group / "memory.current").write_text(f"{current}\n")
+        (tmp_path / group / "memory.stat").write_text(f"anon 0\ninactive_file {cache}\n")
+    assert _cgroup_available_bytes(str(own), str(tmp_path)) == 3 * gib
+    (tmp_path / "slice" / "memory.max").write_text("max\n")
+    assert _cgroup_available_bytes(str(own), str(tmp_path)) == 7 * gib
+    assert _cgroup_available_bytes(str(tmp_path / "absent"), str(tmp_path)) == float("inf")
