@@ -390,14 +390,16 @@ The workflow is in {doc}`../tutorials/08_phi1_bootstrap_gradients`.
 
 On the CPU, use VMEX 0.17 or later and import `vmex.core` before the first JAX
 operation. Otherwise an equilibrium solve outside `jax.jit` can hang, because it
-runs JAX inside a host callback. Calling
+runs JAX inside a host callback. This includes the solves of a `VmecProblem`
+with a `KineticBootstrapMismatch` term, also with VMEX 0.18.2. Calling
 `jax.config.update("jax_cpu_enable_async_dispatch", False)` before the first
 operation has the same effect as the early import.
 
 `examples/advanced/ambipolar_bootstrap_dkx.py` uses a demonstration grid. Its
 check shows that the Jacobian matches the discrete equations, not that the
-derivative is converged: from `MPOL = 5`, `NS = 13` to `MPOL = 7`, `NS = 51` it
-changes by about 50 %, with the two surfaces moving by up to 0.04 in $s$.
+derivative is converged. At fixed surfaces it changes by +31 % ($s = 0.29$) and
++8 % ($s = 0.63$) from the grid of its test (`MPOL = 5`, `NS = 13`) to
+`MPOL = 7`, `NS = 37`, and it is not converged at either.
 
 With `ambipolar=True`, called as `term.residuals_state(state, rt)` the roots are found
 inside the traced program, starting from `er_initial`. Finding them on the host first,
