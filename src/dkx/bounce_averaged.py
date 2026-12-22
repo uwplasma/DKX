@@ -126,8 +126,8 @@ class BounceAveragedTransport:
         grad_psi_avg: the ``<|grad psi|>`` used in the normalization.
         r_major: ``R_0 = G/B_0`` used in the normalization.
         n_wells: largest number of trapping wells found on a field line at one
-            pitch. Above ``max_wells`` the excess wells are missing from
-            ``gamma_c``; concrete calls raise then, traced ones only report it here.
+            pitch. Above ``max_wells`` wells are missing from the sum: concrete
+            calls raise, traced ones return ``nan`` for ``gamma_c`` and the ripples.
     """
 
     gamma_c: jnp.ndarray
@@ -463,7 +463,7 @@ def bounce_averaged_transport(
             16 x max_wells x n_quad x modes (pitch nodes are evaluated 16 at a time).
         max_wells: static upper bound on trapping wells per field line. A
             concrete call that finds more raises ``ValueError``; under ``jit``,
-            ``grad`` or ``vmap`` check ``n_wells <= max_wells`` on the result.
+            ``grad`` or ``vmap`` the result and its derivative are ``nan``.
         n_field_lines: number of field lines averaged; ``> 1`` reduces the
             pitch-bifurcation staircase in the gradient as ``1/sqrt``.
         m_keep, n_keep: retained Boozer ``(m, n)`` bandwidth.
@@ -486,6 +486,8 @@ def bounce_averaged_transport(
             f"a field line has {int(n_wells)} trapping wells at one pitch and max_wells = {int(max_wells)}: "
             f"the others would be left out of gamma_c. Pass max_wells >= {int(n_wells)} or fewer n_field_periods."
         )
+    # A factor, not where(nan, gamma_c): that has a zero derivative where wells are missing.
+    gamma_c = gamma_c * jnp.where(n_wells > int(max_wells), jnp.nan, 1.0)
 
     r_major = jnp.abs(g_hat) / b0
     gpsi = _resolve_grad_psi_avg(geometry, grad_psi_avg, r_eff, b0)

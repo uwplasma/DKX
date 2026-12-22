@@ -37,6 +37,7 @@ import math
 import re
 import time
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import jax
@@ -322,9 +323,9 @@ def test_w7x_effective_ripple_matches_neo_for_either_sign_of_g() -> None:
 def test_more_wells_than_max_wells_is_refused() -> None:
     """The W7-X line of 40 periods: wells beyond ``max_wells`` must not vanish from the sum over wells of Gamma_c.
 
-    A concrete call raises; a traced one reports ``n_wells``. ``max_wells = n_wells`` already gives the full sum.
+    A concrete call raises; a traced one is ``nan``, derivative included. ``max_wells = n_wells`` gives the full sum.
     """
-    opts = dict(n_field_periods=40, points_per_period=32, n_pitch=16, n_quad=8)
+    opts = dict(n_field_periods=40, points_per_period=32, n_pitch=16, n_quad=8, grad_psi_avg=1.0208846)
     geo = _w7x_s050(1)
     full = bounce_averaged_transport(geo, max_wells=160, **opts)
     n = int(full.n_wells)
@@ -333,12 +334,14 @@ def test_more_wells_than_max_wells_is_refused() -> None:
     with pytest.raises(ValueError, match=f"max_wells >= {n}"):
         bounce_averaged_transport(geo, max_wells=n - 1, **opts)
 
-    def traced(scale):
-        out = bounce_averaged_transport(replace(geo, b_hat=scale * geo.b_hat), max_wells=n // 2, **opts)
-        return out.gamma_c, out.n_wells
+    def ripple(scale, max_wells):
+        out = bounce_averaged_transport(replace(geo, b_hat=scale * geo.b_hat), max_wells=max_wells, **opts)
+        return out.epsilon_eff_32, out.n_wells
 
-    gamma_c, n_wells = jax.jit(traced)(1.0)
-    assert int(n_wells) == n and float(gamma_c) < float(full.gamma_c)
+    for max_wells, defined in ((n, True), (n - 1, False)):
+        (value, n_wells), slope = jax.jit(jax.value_and_grad(partial(ripple, max_wells=max_wells), has_aux=True))(1.0)
+        assert int(n_wells) == n
+        assert bool(jnp.isfinite(value)) is bool(jnp.isfinite(slope)) is defined
 
 
 def test_a_well_cut_by_the_field_line_ends_is_dropped() -> None:
