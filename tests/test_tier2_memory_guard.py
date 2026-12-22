@@ -130,7 +130,7 @@ def test_generating_the_rows_stores_an_order_of_magnitude_less():
 
 
 def test_the_one_shot_route_holds_one_subsystem_at_a_time(monkeypatch):
-    """XLA's buffer size of one application is the printed estimate, with every subsystem in the program."""
+    """The printed estimate covers XLA's arguments and buffers of one application, by at most 30%."""
     monkeypatch.setattr(coarse_precond, "_coarse_memory_budget", lambda: 1.0)
     calls = {}
     monkeypatch.setattr(coarse_precond, "_apply_generated_coarse", lambda gen, v, **kw: calls.update(args=(gen, v), kw=kw) or v)
@@ -139,7 +139,9 @@ def test_the_one_shot_route_holds_one_subsystem_at_a_time(monkeypatch):
     solve_coarse(op.rhs().reshape(-1))
     monkeypatch.undo()
     program = coarse_precond._apply_generated_coarse.lower(*calls["args"], **calls["kw"]).compile()
-    assert program.memory_analysis().temp_size_in_bytes == pytest.approx(_coarse_generated_peak_bytes(op), rel=0.25)
+    memory = program.memory_analysis()
+    held = memory.temp_size_in_bytes + memory.argument_size_in_bytes
+    assert held <= _coarse_generated_peak_bytes(op) <= 1.3 * held
 
 
 def test_keeping_only_the_schur_lu_is_a_third_of_the_bands():
