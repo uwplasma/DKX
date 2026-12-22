@@ -125,6 +125,9 @@ class BounceAveragedTransport:
         b_max: maximum ``|B|`` sampled on the surface.
         grad_psi_avg: the ``<|grad psi|>`` used in the normalization.
         r_major: ``R_0 = G/B_0`` used in the normalization.
+        n_wells: largest number of trapping wells found on a field line at one
+            pitch. Above ``max_wells`` the excess wells are missing from
+            ``gamma_c``; concrete calls raise then, traced ones only report it here.
     """
 
     gamma_c: jnp.ndarray
@@ -134,6 +137,7 @@ class BounceAveragedTransport:
     b_max: jnp.ndarray
     grad_psi_avg: jnp.ndarray
     r_major: jnp.ndarray
+    n_wells: jnp.ndarray
 
 # =============================================================================
 # Spectral field-line evaluation
@@ -304,7 +308,7 @@ def _deep_well(b_hat, g_hat, i_hat, iota, n_periods, reflect_fraction,
 @functools.partial(jax.jit, static_argnums=(4, 7, 8, 9, 10, 11, 12, 13))
 def _gamma_c_line(b_hat, g_hat, i_hat, iota, n_periods, b0, alpha0,
                   m_keep, n_keep, npi, ppp, n_rho, n_q, w_max):  # fmt: skip
-    """Reduced 1/nu functional ``Gamma_c`` on one ergodic field line at ``alpha0``."""
+    """``(Gamma_c, B_min, B_max, n_wells)`` on one ergodic field line at ``alpha0``."""
     c_j, m_j, nph_j, w_j = _line_spectrum(b_hat, n_periods, iota, alpha0, m_keep, n_keep)
     g_plus = g_hat + iota * i_hat
     # dl/|B| = |G + iota I|/B^2 dzeta: (G, I) -> (-G, -I) is the same field in the other
@@ -399,11 +403,11 @@ def _gamma_c_line(b_hat, g_hat, i_hat, iota, n_periods, b0, alpha0,
         h_w = jnp.sum(wgt * rootq * (4.0 * xref / bq - 1.0) * d_psi * measq, axis=1) * r ** (-1.5)
         good = valid & (i_w > 1e-300)
         ratio = h_w * h_w / jnp.where(good, i_w, 1.0)
-        return jnp.sum(jnp.where(good, ratio, 0.0))
+        return jnp.sum(jnp.where(good, ratio, 0.0)), n_pair
 
     # pitch nodes in batches: vmap over all of them held n_pitch x max_wells x n_quad x modes at once
-    integ = jax.lax.map(per_rho, rho, batch_size=16)
-    return jnp.trapezoid(integ, rho) / l_norm, b_min, b_max
+    integ, n_wells = jax.lax.map(per_rho, rho, batch_size=16)
+    return jnp.trapezoid(integ, rho) / l_norm, b_min, b_max, jnp.max(n_wells)
 
 @functools.partial(jax.jit, static_argnums=(4, 6, 7, 8, 9, 10, 11, 12, 13))
 def _gamma_c(b_hat, g_hat, i_hat, iota, n_periods, b0,
@@ -412,14 +416,13 @@ def _gamma_c(b_hat, g_hat, i_hat, iota, n_periods, b0,
     alphas = jnp.linspace(0.0, 2.0 * jnp.pi, n_lines, endpoint=False)
 
     def one(a):
-        gc, bmn, bmx = _gamma_c_line(
+        return _gamma_c_line(
             b_hat, g_hat, i_hat, iota, n_periods, b0, a,
             m_keep, n_keep, npi, ppp, n_rho, n_q, w_max,
         )  # fmt: skip
-        return gc, bmn, bmx
 
-    gcs, bmins, bmaxs = jax.vmap(one)(alphas)
-    return jnp.mean(gcs), jnp.min(bmins), jnp.max(bmaxs)
+    gcs, bmins, bmaxs, n_wells = jax.vmap(one)(alphas)
+    return jnp.mean(gcs), jnp.min(bmins), jnp.max(bmaxs), jnp.max(n_wells)
 
 def bounce_averaged_transport(
     geometry: Any,
@@ -458,8 +461,9 @@ def bounce_averaged_transport(
             96 on W7-X EIM (s = 0.2, 0.5, 0.7) and QA (s = 0.25, 0.52), one line;
             14 was 1-88% high, 32 5% low on QA s = 0.25. Memory grows as
             16 x max_wells x n_quad x modes (pitch nodes are evaluated 16 at a time).
-        max_wells: static upper bound on trapping wells per field line (must
-            exceed the number of ripple wells over ``n_field_periods``).
+        max_wells: static upper bound on trapping wells per field line. A
+            concrete call that finds more raises ``ValueError``; under ``jit``,
+            ``grad`` or ``vmap`` check ``n_wells <= max_wells`` on the result.
         n_field_lines: number of field lines averaged; ``> 1`` reduces the
             pitch-bifurcation staircase in the gradient as ``1/sqrt``.
         m_keep, n_keep: retained Boozer ``(m, n)`` bandwidth.
@@ -471,11 +475,17 @@ def bounce_averaged_transport(
     b_hat, g_hat, i_hat, iota, n_periods, b0 = _geometry_fields(geometry)
     m_keep, n_keep = _default_bandwidth(b_hat.shape[0], b_hat.shape[1], m_keep, n_keep)
 
-    gamma_c, b_min, b_max = _gamma_c(
+    gamma_c, b_min, b_max, n_wells = _gamma_c(
         b_hat, g_hat, i_hat, iota, n_periods, b0,
         m_keep, n_keep, int(n_field_periods), int(points_per_period),
         int(n_pitch), int(n_quad), int(max_wells), int(n_field_lines),
     )  # fmt: skip
+
+    if not isinstance(n_wells, jax.core.Tracer) and int(n_wells) > int(max_wells):
+        raise ValueError(
+            f"a field line has {int(n_wells)} trapping wells at one pitch and max_wells = {int(max_wells)}: "
+            f"the others would be left out of gamma_c. Pass max_wells >= {int(n_wells)} or fewer n_field_periods."
+        )
 
     r_major = jnp.abs(g_hat) / b0
     gpsi = _resolve_grad_psi_avg(geometry, grad_psi_avg, r_eff, b0)
@@ -496,6 +506,7 @@ def bounce_averaged_transport(
         b_max=b_max,
         grad_psi_avg=gpsi_out,
         r_major=r_major,
+        n_wells=n_wells,
     )
 
 def effective_ripple(geometry: Any, **kwargs) -> jnp.ndarray:

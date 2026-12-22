@@ -36,6 +36,7 @@ import json
 import math
 import re
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import jax
@@ -316,6 +317,28 @@ def test_w7x_effective_ripple_matches_neo_for_either_sign_of_g() -> None:
     eps32_neo = float(plus.epsilon_eff_32) * (2.7760465 * 5.5530995 / abs(d["G"])) ** 2
     np.testing.assert_allclose(eps32_neo, 4.4748e-4, rtol=0.06)
     np.testing.assert_allclose(float(minus.gamma_c), float(plus.gamma_c), rtol=1e-10)
+
+
+def test_more_wells_than_max_wells_is_refused() -> None:
+    """The W7-X line of 40 periods: wells beyond ``max_wells`` must not vanish from the sum over wells of Gamma_c.
+
+    A concrete call raises; a traced one reports ``n_wells``. ``max_wells = n_wells`` already gives the full sum.
+    """
+    opts = dict(n_field_periods=40, points_per_period=32, n_pitch=16, n_quad=8)
+    geo = _w7x_s050(1)
+    full = bounce_averaged_transport(geo, max_wells=160, **opts)
+    n = int(full.n_wells)
+    exact = bounce_averaged_transport(geo, max_wells=n, **opts)
+    np.testing.assert_allclose(float(exact.gamma_c), float(full.gamma_c), rtol=1e-12)
+    with pytest.raises(ValueError, match=f"max_wells >= {n}"):
+        bounce_averaged_transport(geo, max_wells=n - 1, **opts)
+
+    def traced(scale):
+        out = bounce_averaged_transport(replace(geo, b_hat=scale * geo.b_hat), max_wells=n // 2, **opts)
+        return out.gamma_c, out.n_wells
+
+    gamma_c, n_wells = jax.jit(traced)(1.0)
+    assert int(n_wells) == n and float(gamma_c) < float(full.gamma_c)
 
 
 def test_a_well_cut_by_the_field_line_ends_is_dropped() -> None:
