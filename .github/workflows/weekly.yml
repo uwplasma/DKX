@@ -127,8 +127,8 @@ jobs:
           PY
 
   linux-physics:
-    # Hosted Linux x86: every other test job runs on the self-hosted macOS
-    # runners, so this is the suite's one check on another platform.
+    # Hosted Linux x86 and the newest jax, which needs Python 3.12 or later.
+    # The other CPU test jobs run at most Python 3.11, where jax stops at 0.10.2.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -137,7 +137,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: "3.11"
+          python-version: "3.13"
           enable-cache: false
           activate-environment: true
           venv-path: ${{ runner.temp }}/venv
