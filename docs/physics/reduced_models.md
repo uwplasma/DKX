@@ -324,4 +324,5 @@ more than 10 %. On the 9 x 9 x 32 grid, pitch-angle scattering, $N_x = 6$:
 The references are finer grids, 21 x 21 x 64 or better. No warning does not mean converged: the check covers
 neither $N_x$ nor the ambipolar root, and all three grids can be too coarse. Repeat it on the finer grid
 until the current stops changing. Where the current is close to zero the warning can stay; compare the
-returned values.
+returned values. On a CPU the check costs about 100 times one solve on the default grid, so call it once, on the
+final design.
