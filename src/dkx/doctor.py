@@ -424,7 +424,8 @@ def _warnings(report: dict) -> list[str]:
                        "on the CPU (jax-ml/jax#33479, fixed in 0.8.2); upgrade jax where possible.")
         if (0, 10, 0) <= _version_tuple(jax_version) < (0, 11, 1):
             out.append(f"jax {jax_version} can hang on the CPU in batched linear solves; install another "
-                       "release (pip install -U \"jax!=0.10.*,!=0.11.0.*\").")
+                       "release (pip install -U \"jax!=0.10.*,!=0.11.0.*\", on an NVIDIA GPU "
+                       "\"jax[cuda12]!=0.10.*,!=0.11.0.*\").")
     except ValueError:
         pass
     if gpus and env.get("XLA_PYTHON_CLIENT_PREALLOCATE", "true").lower() not in ("false", "0"):
