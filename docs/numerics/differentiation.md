@@ -162,7 +162,7 @@ This is an estimate, not a bound. If the correction operator $M$ leaves a relati
 defect $\rho$ ($\|A M r - r\| \le \rho \|r\|$) with $\rho\,\kappa(A) < 1$, the
 error left after the last correction is at most
 $\rho\kappa/(1-\rho\kappa)\,\|\delta x\|$. Nothing checks $\rho\kappa < 1$, and at
-$\rho = 10^{-2}$ it holds only up to $\kappa = 100$. Beyond that the test relies on
+$\rho = 10^{-2}$ it holds only for $\kappa < 100$. Beyond that the test relies on
 the error showing in the defect. Condition 3 rejects states whose
 rounding in $Ax$ alone exceeds $\|b\|$: $\|A\|\|x\|/\|b\|$ is a lower bound on
 $\kappa$, and beyond $1/(32\epsilon)$ float64 carries no information about
