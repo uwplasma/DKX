@@ -327,6 +327,9 @@ def configure(*, jax_x64: bool | None = None) -> None:
         from jax import monitoring as _jax_monitoring  # noqa: PLC0415
 
         _jax_monitoring.register_event_duration_secs_listener(_after_compile)
+        # Before the first trace: solvax works around CPU hangs of jax before 0.12.
+        import solvax  # noqa: F401, PLC0415
+
         # Enable the persistent compilation cache via the current jax config API.
         # The JAX_COMPILATION_CACHE_DIR env var set above only takes effect if jax
         # reads its config for the first time here; when the user imported jax
