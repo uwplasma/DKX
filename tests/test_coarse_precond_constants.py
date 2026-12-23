@@ -196,7 +196,7 @@ def test_the_coarse_guards_count_the_krylov_programs_copy_of_the_factors(monkeyp
     def temp(precond, factors=()) -> float:
         def run(factors, op, b):
             pc = precond and (lambda v: jax.core.eval_jaxpr(precond, factors, v)[0])
-            return solvax.krylov._gcrot_impl(op.apply, b, precond=pc, m=30, k=10, rtol=1e-8, max_restarts=3).x
+            return solvax.gcrot(op.apply, b, precond=pc, m=30, k=10, rtol=1e-8, max_restarts=3).x
 
         return jax.jit(run).lower(factors, op, b).compile().memory_analysis().temp_size_in_bytes
 
