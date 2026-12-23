@@ -135,7 +135,7 @@ def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None)
     current_lines: List[str] = []
     first_line: Dict[str, int] = {}
     for lineno, raw in enumerate(lines, 1):
-        m = _GROUP_START_RE.match(raw)
+        m = _group_start(raw, lineno)
         if m:
             if current_name is not None:
                 raise ValueError(f"Nested namelist group found while in &{current_name}")
@@ -160,7 +160,7 @@ def parse_sfincs_input_text(text: str, *, source_path: str | Path | None = None)
         cleaned = "\n".join(glines)
         scalars: Dict[str, Value] = {}
         indexed: Dict[str, Dict[Tuple[int, ...], Scalar]] = {}
-        matches = list(_ASSIGN_RE.finditer(cleaned))
+        matches = _assignments(cleaned)
         for i, m in enumerate(matches):
             val_end = matches[i + 1].start() if i + 1 < len(matches) else len(cleaned)
             chunk = cleaned[m.end() : val_end].strip()
@@ -619,6 +619,19 @@ class SfincsInput:
         out = Path(path)
         out.write_text(self.to_namelist(include_defaults=include_defaults), encoding="utf-8")
         return out
+
+
+def _group_start(raw: str, line: int) -> re.Match[str] | None:
+    """Match a ``&group`` header; refuse text after the name, which would be dropped with its whole group."""
+    m = _GROUP_START_RE.match(raw)
+    if m is None and raw.lstrip().startswith("&"):
+        raise ValueError(f"Line {line}: '{raw.strip()}': put each assignment and the closing '/' on lines after '&group'.")
+    return m
+
+
+def _assignments(text: str) -> List[re.Match[str]]:
+    """The ``key =`` matches of a group body, ignoring any ``=`` inside a quoted string."""
+    return list(_ASSIGN_RE.finditer(re.sub(r"'[^']*'|\"[^\"]*\"", lambda q: "'" * len(q[0]), text)))
 
 
 def _apply_assignment(

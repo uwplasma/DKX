@@ -525,6 +525,7 @@ def test_equilibrium_override_matches_explicit_geometry_and_leaves_the_input_int
     ref = Path(__file__).parent / "ref"
     template = (ref / "pas_1species_PAS_noEr_tiny_scheme1.input.namelist").read_text()
     text = template.replace("geometryScheme = 1", 'geometryScheme = 5\n equilibriumFile = "missing.nc"\n VMECRadialOption = 0')
+    text = text.replace("Nzeta = 1", "Nzeta = 5")  # the file is a stellarator
     source, explicit = tmp_path / "input.namelist", tmp_path / "reference.namelist"
     source.write_text(text)
     equilibrium = ref / "wout_vmex_seed_nfp2_ns13.nc"

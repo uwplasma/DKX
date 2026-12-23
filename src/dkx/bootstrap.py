@@ -600,7 +600,7 @@ class KineticBootstrapMismatch:
             dTHatdrHats=[dti / 1e3 * to_r_hat, dte / 1e3 * to_r_hat],
             collisionOperator=(self.collision_operator if collision_operator is None
                                else collision_operator), Delta=4.5694e-3, alpha=1.0,
-            nu_n=8.330e-3, Er=self._er_at(s), helicity_n=int(nfp),
+            nu_n=8.330e-3, Er=self._er_at(s), helicity_n=int(nfp), epsilon_h=0.0,
             **({"thetaDerivativeScheme": 0, "zetaDerivativeScheme": 0} if self.spectral_angles else {}),
             **self.resolution,
         )  # fmt: skip

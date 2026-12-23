@@ -29,7 +29,7 @@ PAS = """&general
 /
 &geometryParameters
   geometryScheme = 1
-  epsilon_t = -0.07, epsilon_h = 0.05, iota = 0.45, GHat = 3.7, IHat = 0.0
+  epsilon_t = -0.07, epsilon_h = 0.0, iota = 0.45, GHat = 3.7, IHat = 0.0
   helicity_l = 2, helicity_n = 1, B0OverBBar = 1.0
 /
 &speciesParameters
