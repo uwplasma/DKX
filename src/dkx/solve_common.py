@@ -517,7 +517,10 @@ def _refined_admission(x, apply, b, lim, correct):
         k, _, _, err, converged = state
         return (k < 1) | ((k < _ADMISSION_SWEEPS - 1) & jnp.any(~converged | (err > bound)))
 
-    _, x, dx, err, converged = jax.lax.while_loop(unfinished, sweep, (0, x, *estimate(x)))
+    # The first pass adds a zero correction, so the program holds one copy of the solve.
+    columns = x.shape[1:]
+    start = (-1, x, jnp.zeros_like(x), jnp.full(columns, jnp.inf, x.dtype), jnp.zeros(columns, bool))
+    _, x, dx, err, converged = jax.lax.while_loop(unfinished, sweep, start)
     x = x + dx
     _, norms = _admit(x, apply(x) - b, b, lim)
     finite = jnp.isfinite(norms[0]) & jnp.isfinite(norms[1]) & jnp.isfinite(norms[2])
