@@ -1902,6 +1902,23 @@ def test_rounding_floor_adjoint_gradient_matches_finite_differences(method) -> N
     np.testing.assert_allclose(g, gmres, rtol=1e-8)
 
 
+def test_slow_krylov_solve_is_admitted_and_an_unfinished_one_is_not() -> None:
+    """Short cycles converge, slowly. The defect is what they removed last, so a cold
+    four-cycle correction missed its 1e-2 and an accurate solve came back NaN. A solve
+    stopped after two cycles is not solved, and stays NaN.
+    """
+    op0 = _load_op("multispecies_quick_2species_FPCollisions_noEr")
+    w = jnp.asarray(np.random.default_rng(1).standard_normal(op0.total_size))
+    def loss(s, **kw):
+        op = replace(op0, t_hat=op0.t_hat * s)
+        return jnp.dot(w, solve(op, op.rhs(), differentiable=True, emit=None, **kw).x)
+    value, gradient = jax.value_and_grad(loss)(1.0, method="gmres", restart=6)
+    lu_value, lu_gradient = jax.value_and_grad(loss)(1.0, method="direct")
+    np.testing.assert_allclose(value, lu_value, rtol=1e-9)
+    np.testing.assert_allclose(gradient, lu_gradient, rtol=1e-7)
+    assert np.all(np.isnan(jax.value_and_grad(loss)(1.0, method="gmres", restart=6, max_restarts=2)))
+
+
 @pytest.mark.parametrize("deck,tol,method", [
     ("output_scheme4_1species_tiny", 1e-10, "gmres"),
     ("output_scheme4_1species_tiny", 1e-10, "block_tridiagonal"),
@@ -1964,6 +1981,8 @@ def _blind_to_first(r):
 @pytest.mark.parametrize("case,a,exact,start,correction", [
     # Near-null mode a correction cannot see; it meets a 1e-2 inner tolerance on the first defect.
     ("near-null", jnp.diag(jnp.array([1.0, 5e-13])), [2.0, 2.0], [2.0 - 1.5e-10, 0.0], _blind_to_second),
+    # The same with a defect at rounding, 1e-15 against ||A|| ||x|| = 2.
+    ("near-null at rounding", jnp.diag(jnp.array([1.0, 5e-16])), [2.0, 2.0], [2.0 - 1.5e-10, 0.0], _blind_to_second),
     # Non-normal: the correction cuts the residual by 1e6 and leaves the error 7e-5.
     ("non-normal", jnp.array([[1e-6, 1.0], [0.0, 1e-6]]), [1.0, 1.0], [1.0 - 1e-4, 1.0 - 1e-16], _blind_to_first),
 ])
@@ -1972,6 +1991,43 @@ def test_refined_admission_rejects_a_correction_blind_to_the_error(case, a, exac
     acts on the defect the first left, which the blind correction cannot reduce."""
     admitted, error = _synthetic_admission(a, exact, start, correction, rtol=1e-2)
     assert error > 1e-6 and not admitted
+
+
+def test_refined_admission_rejects_a_direction_hidden_below_the_visible_defect() -> None:
+    """The second correction is 5e-10 and leaves only rounding, but the error is 1e-6."""
+    admitted, error = _synthetic_admission(
+        jnp.diag(jnp.array([1.0, 1e-6, 1e-12])), [1.0, 1e-7, 1e-6], [1.0, 0.0, 0.0],
+        lambda r: jnp.stack([r[0], 0.995e6 * r[1], jnp.zeros_like(r[2])]), rtol=1e-2)
+    assert error > 1e-7 and not admitted
+
+
+@pytest.mark.parametrize("diagonal,b,tol,hidden", [
+    # The second correction leaves 0.074 of its defect; x is 2% off (condition 3e12).
+    ([1.0, 0.5738029020826885, 0.32924977043851533, 0.18892447378767907, 0.10840541133381505, 3.9034851521941114e-13],
+     [0.7355830924283736, 0.37438645170626306, 0.6319814837613953, -1.404269098090749, 0.3310401549961956,
+      7.159507285058778e-14], 1e-10, 2e-2),
+    # The third leaves 0.28 of a defect that is only rounding; x is 7e-7 off (condition 6e10).
+    ([1.0, 0.6118200426268416, 0.37432376455991034, 0.22901878158928418, 0.14011828071430318, 1.8460158595086183e-11],
+     [-1.502503456040897, -2.964528837841651, -0.5434955079326346, 2.4204150122474024, 0.4348842714636474,
+      1.4709274080687976e-16], 1e-12, 6e-7),
+])
+def test_krylov_correction_short_of_its_tolerance_is_not_accepted(diagonal, b, tol, hidden) -> None:
+    """Accepting either correction would return an error far above tol: the defect hides it."""
+    from dkx.solve_common import _refined_admission
+    from dkx.solve_krylov import _DEFECT_RESTARTS, _DEFECT_RTOL, gcrot
+
+    a, b = jnp.diag(jnp.array(diagonal)).at[0, -1].set(0.25), jnp.array(b)
+    exact = jnp.linalg.solve(a, b)
+    def krylov(r, rtol, cycles):
+        return gcrot(lambda v: a @ v, r, m=2, k=1, rtol=rtol, atol=0.0, max_restarts=cycles).x
+    def correct(r):
+        dx = krylov(r, _DEFECT_RTOL, _DEFECT_RESTARTS)
+        return dx, jnp.linalg.norm(a @ dx - r) <= _DEFECT_RTOL * jnp.linalg.norm(r)
+    start = krylov(b, tol, 200)
+    assert jnp.linalg.norm(a @ start - b) <= tol * jnp.linalg.norm(b)
+    assert jnp.linalg.norm(start - exact) > hidden * jnp.linalg.norm(exact)
+    _, admitted, _, _ = _refined_admission(start, lambda v: a @ v, b, (tol, 0.0, 1.0), correct)
+    assert not admitted
 
 
 def test_refined_admission_is_normwise() -> None:
