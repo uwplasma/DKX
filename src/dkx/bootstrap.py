@@ -490,7 +490,9 @@ class KineticBootstrapMismatch:
     **Ambipolar.**  ``ambipolar=True`` replaces the prescribed field by the root
     of the radial current on every surface (``er_initial`` first guess,
     ``er_tol``, ``er_max_step`` and ``er_iterations`` Newton controls, ``spectral_angles``
-    for Fourier angles).  The search moves at most ``er_iterations * er_max_step``
+    for Fourier angles).  A root counts as converged by the size of the last Newton step: a step
+    below ``er_tol`` does not prove a root, so compare the field from a second start (``er_initial``)
+    or on a finer grid.  The search moves at most ``er_iterations * er_max_step``
     (32 kV/m by default) from its start; a search for a root farther away fails.
     The roots are found by a separate compiled program run
     from the host, warm-started at the previous roots, so a call is not
@@ -503,7 +505,9 @@ class KineticBootstrapMismatch:
     program from ``er_initial`` (no warm start); that search cannot write back to the object,
     so ``current_profiles(..., with_roots=True)`` returns its roots and convergence flags, and
     :meth:`electric_field` and ``unconverged`` raise until the next host search.  That search
-    cannot raise either: the rows of a surface where it fails are not finite.  On a concrete
+    cannot raise either: the rows of a surface where it fails are not finite.  In reverse mode the
+    gradient of the converged rows is then NaN as well, and with ``mismatch=True`` every row is NaN,
+    since the rows share a norm.  On a concrete
     ``state`` the host search of :meth:`roots` runs first;
     :meth:`roots` / ``roots=`` or :meth:`cached_residuals` keep the warm start.
     """
@@ -842,8 +846,10 @@ class KineticBootstrapMismatch:
             message = (f"no converged ambipolar root at s = {np.round(s[failed], 3)} "
                        f"(Newton started at E_r = {np.round(start[failed], 3)} kV/m): change er_initial, "
                        f"er_max_step or er_iterations (failed search {self._failures} of this term)")
-            warnings.warn(message, RuntimeWarning, stacklevel=3)  # a caller may catch what is raised
-            raise RuntimeError(message)
+            try:  # warn first: a caller may catch what is raised
+                warnings.warn(message, RuntimeWarning, stacklevel=3)
+            finally:  # under -W error the warning raises too, and must not replace this
+                raise RuntimeError(message)
         return e, d_r, d_b
 
     def electric_field(self) -> np.ndarray:

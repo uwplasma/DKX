@@ -14,7 +14,7 @@ import jax
 import numpy as np
 import pytest
 
-from dkx.bootstrap import KineticBootstrapMismatch
+from dkx.bootstrap import KineticBootstrapMismatch, batched_with_reverse_jvp
 from dkx.drift_kinetic import kinetic_operator_from_namelist
 from dkx.inputs import SfincsInput
 from dkx.namelist import parse_sfincs_input_text
@@ -170,8 +170,29 @@ def test_a_failed_host_search_raises_and_keeps_the_last_converged_roots() -> Non
             with pytest.raises(RuntimeError, match="no converged ambipolar root"):
                 term.roots(None, rt)
     assert [str(w.message).split("search ")[-1] for w in caught] == ["2 of this term)", "3 of this term)"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # -W error
+        with pytest.raises(RuntimeError, match="no converged ambipolar root"):
+            term.roots(None, rt)
     term._roots[0] = (lambda *_: (ROOTS, np.ones(4), np.ones(4), np.ones(4, bool)), None)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         term.roots(None, rt)
     assert not caught
+
+
+def test_a_failed_surface_among_converged_ones_is_not_finite() -> None:
+    ok = jax.numpy.array([True, False, True])
+    term = KineticBootstrapMismatch(Profiles(), [0.25, 0.5, 0.75], mismatch=False, ambipolar=True)
+    s = term.rows(13)[1]
+    chain = batched_with_reverse_jvp(lambda k, spectrum, psi: 1e6 * (k + 1.0) * spectrum["iota"] * psi,
+                                     np.arange(3.0))  # fmt: skip
+    term._roots[0] = (lambda *_: (jax.numpy.zeros(3), jax.numpy.ones(3), jax.numpy.ones(3), ok), None)
+    term._chains[0] = chain
+    term._stage = lambda state, rt: (0, s, {"iota": state * jax.numpy.ones(3)}, 1.0)
+    rt = SimpleNamespace(setup=SimpleNamespace(s_full=np.linspace(0, 1, 13)))
+    row = jax.jit(lambda st: term.residuals_state(st, rt))
+    value, slope = jax.jvp(row, (jax.numpy.asarray(2.0),), (jax.numpy.asarray(1.0),))
+    np.testing.assert_array_equal(value, [2.0, np.nan, 6.0])
+    np.testing.assert_array_equal(slope, [1.0, np.nan, 3.0])
+    assert np.isnan(jax.grad(lambda st: jax.numpy.sum(row(st) ** 2))(jax.numpy.asarray(2.0)))
