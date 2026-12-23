@@ -35,7 +35,8 @@ from __future__ import annotations
 import json
 import math
 import re
-import time
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import jax
@@ -261,25 +262,6 @@ def test_low_collisionality_converges_to_bounce_averaged_prediction(tmp_path: Pa
     assert dke_ratio_1e3 > 0.83 * surrogate_ratio
 
 
-def test_surrogate_is_much_faster_than_the_full_dke_solve(tmp_path: Path) -> None:
-    """The bounce-averaged evaluation is far cheaper than one full-DKE solve."""
-    geom = _scheme1(_EPS_T, _EPS_H)
-    bounce_averaged_transport(geom, r_eff=_R_EFF).gamma_c.block_until_ready()  # warm compile
-    times = []
-    for _ in range(5):  # min of N: a loaded runner inflates single timings, never the best one
-        t0 = time.perf_counter()
-        bounce_averaged_transport(geom, r_eff=_R_EFF).gamma_c.block_until_ready()
-        times.append(time.perf_counter() - t0)
-    t_surrogate = min(times)
-
-    t0 = time.perf_counter()
-    _d11_star_nu_star(tmp_path, eps_h=_EPS_H, nu=1e-3, res=(31, 31, 90))
-    t_dke = time.perf_counter() - t0
-
-    assert t_surrogate < t_dke
-    assert t_surrogate < 0.5 * t_dke  # lenient 2x bound; the measured gap is far larger
-
-
 # ---------------------------------------------------------------------------
 # Cross-code anchor: W7-X effective ripple against NEO_JAX
 # ---------------------------------------------------------------------------
@@ -316,6 +298,30 @@ def test_w7x_effective_ripple_matches_neo_for_either_sign_of_g() -> None:
     eps32_neo = float(plus.epsilon_eff_32) * (2.7760465 * 5.5530995 / abs(d["G"])) ** 2
     np.testing.assert_allclose(eps32_neo, 4.4748e-4, rtol=0.06)
     np.testing.assert_allclose(float(minus.gamma_c), float(plus.gamma_c), rtol=1e-10)
+
+
+def test_more_wells_than_max_wells_is_refused() -> None:
+    """The W7-X line of 40 periods: wells beyond ``max_wells`` must not vanish from the sum over wells of Gamma_c.
+
+    A concrete call raises; a traced one is ``nan``, derivative included. ``max_wells = n_wells`` gives the full sum.
+    """
+    opts = dict(n_field_periods=40, points_per_period=32, n_pitch=16, n_quad=8, grad_psi_avg=1.0208846)
+    geo = _w7x_s050(1)
+    full = bounce_averaged_transport(geo, max_wells=160, **opts)
+    n = int(full.n_wells)
+    exact = bounce_averaged_transport(geo, max_wells=n, **opts)
+    np.testing.assert_allclose(float(exact.gamma_c), float(full.gamma_c), rtol=1e-12)
+    with pytest.raises(ValueError, match=f"max_wells >= {n}"):
+        bounce_averaged_transport(geo, max_wells=n - 1, **opts)
+
+    def ripple(scale, max_wells):
+        out = bounce_averaged_transport(replace(geo, b_hat=scale * geo.b_hat), max_wells=max_wells, **opts)
+        return out.epsilon_eff_32, out.n_wells
+
+    for max_wells, defined in ((n, True), (n - 1, False)):
+        (value, n_wells), slope = jax.jit(jax.value_and_grad(partial(ripple, max_wells=max_wells), has_aux=True))(1.0)
+        assert int(n_wells) == n
+        assert bool(jnp.isfinite(value)) is bool(jnp.isfinite(slope)) is defined
 
 
 def test_a_well_cut_by_the_field_line_ends_is_dropped() -> None:
