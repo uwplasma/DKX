@@ -163,3 +163,15 @@ def test_a_failed_host_search_raises_and_keeps_the_last_converged_roots() -> Non
     with pytest.raises(RuntimeError, match="failed on 1 surfaces: no E_r"):
         term.electric_field()
     np.testing.assert_allclose(term._er, np.where([True, False, True, True], ROOTS, term.er_initial))
+    # An optimizer may swallow what is raised: each failed search warns once, under the default filter too.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("default")
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match="no converged ambipolar root"):
+                term.roots(None, rt)
+    assert [str(w.message).split("search ")[-1] for w in caught] == ["2 of this term)", "3 of this term)"]
+    term._roots[0] = (lambda *_: (ROOTS, np.ones(4), np.ones(4), np.ones(4, bool)), None)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        term.roots(None, rt)
+    assert not caught

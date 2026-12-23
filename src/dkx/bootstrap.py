@@ -28,6 +28,7 @@ Two terms, one per derivative lane of ``vmex.optimize``:
 from __future__ import annotations
 
 import tempfile
+import warnings
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Sequence
@@ -553,6 +554,7 @@ class KineticBootstrapMismatch:
         self.er_initial = float(er_initial)
         self._er = np.full(self.surfaces.size, self.er_initial)  # warm start of the root, per row
         self._converged = np.ones(self.surfaces.size, bool)  # per row, last host root search
+        self._failures = 0  # host root searches that failed
         self._traced_search = False  # a root search ran inside a trace after the last host search
         self.minor_radius = float(minor_radius)
         self.mboz, self.nboz = int(mboz), int(nboz)
@@ -836,10 +838,12 @@ class KineticBootstrapMismatch:
         if not self._converged.all():
             failed = ~self._converged
             s = self.rows(len(rt.setup.s_full))[1]
-            raise RuntimeError(
-                f"no converged ambipolar root at s = {np.round(s[failed], 3)} "
-                f"(Newton started at E_r = {np.round(start[failed], 3)} kV/m): change er_initial, "
-                "er_max_step or er_iterations")
+            self._failures += 1  # in the text, so the default warning filter shows every failed search
+            message = (f"no converged ambipolar root at s = {np.round(s[failed], 3)} "
+                       f"(Newton started at E_r = {np.round(start[failed], 3)} kV/m): change er_initial, "
+                       f"er_max_step or er_iterations (failed search {self._failures} of this term)")
+            warnings.warn(message, RuntimeWarning, stacklevel=3)  # a caller may catch what is raised
+            raise RuntimeError(message)
         return e, d_r, d_b
 
     def electric_field(self) -> np.ndarray:
@@ -928,8 +932,6 @@ class KineticBootstrapMismatch:
         prescribed-``E_r`` solve on the default grid (CPU).  No warning does not mean converged: ``Nx``,
         ``NL`` and the ambipolar root are not checked, and all three grids can be too coarse.
         """
-        import warnings  # noqa: PLC0415
-
         if not 0.0 <= limit < np.inf:
             raise ValueError(f"limit must be finite and not negative, got {limit}")
         _, s, (grid, *_) = self._setup(len(rt.setup.s_full), int(rt.resolution.nfp))
