@@ -128,7 +128,8 @@ def _grid_check(monkeypatch, currents, converged=(True,) * 4):
         solved.append((term.resolution, [term._er_at(x) for x in s]))
         return s, 1e6 * np.array(currents[len(solved) - 1]), None
 
-    monkeypatch.setattr(KineticBootstrapMismatch, "_kinetic", kinetic)
+    if monkeypatch is not None:
+        monkeypatch.setattr(KineticBootstrapMismatch, "_kinetic", kinetic)
     term = KineticBootstrapMismatch(Profiles(), [0.2, 0.4, 0.6, 0.8], ambipolar=True)
     rt = SimpleNamespace(setup=SimpleNamespace(s_full=np.linspace(0, 1, 31)), resolution=SimpleNamespace(nfp=2))
     term._stager = (rt, lambda state: ({"iota": np.ones(4)}, 1.0), {"key": 0})
@@ -152,3 +153,13 @@ def test_the_grid_check_refuses_failed_roots_failed_solves_and_bad_limits(monkey
     for limit in (-0.1, np.nan, np.inf):
         with pytest.raises(ValueError, match="limit"):
             term.check_grid(None, rt, limit=limit)
+
+
+def test_a_failed_host_search_raises_and_keeps_the_last_converged_roots() -> None:
+    term, rt, _ = _grid_check(None, [], converged=(True, False, True, True))
+    with pytest.raises(RuntimeError, match=r"no converged ambipolar root at s = \[0.383\] \(Newton started at"):
+        term.roots(None, rt)
+    assert term.unconverged == 1
+    with pytest.raises(RuntimeError, match="failed on 1 surfaces: no E_r"):
+        term.electric_field()
+    np.testing.assert_allclose(term._er, np.where([True, False, True, True], ROOTS, term.er_initial))

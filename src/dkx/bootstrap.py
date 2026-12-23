@@ -490,16 +490,19 @@ class KineticBootstrapMismatch:
     of the radial current on every surface (``er_initial`` first guess,
     ``er_tol``, ``er_max_step`` and ``er_iterations`` Newton controls, ``spectral_angles``
     for Fourier angles).  The search moves at most ``er_iterations * er_max_step``
-    (32 kV/m by default) from its start; a root farther away is reported unconverged.
+    (32 kV/m by default) from its start; a search for a root farther away fails.
     The roots are found by a separate compiled program run
     from the host, warm-started at the previous roots, so a call is not
     reproducible bit for bit across histories when several roots exist;
-    :meth:`electric_field` returns them and ``unconverged`` counts failures.
+    :meth:`electric_field` returns them.  A search that does not converge on every surface
+    raises; ``unconverged`` then counts the failed surfaces, :meth:`electric_field` raises
+    too, and the warm start keeps each surface's last converged root.
     The default grid is ``DEFAULT_AMBIPOLAR_RESOLUTION``.  Called as
     ``residuals_state(state, rt)`` on a traced ``state`` the roots are found inside the traced
     program from ``er_initial`` (no warm start); that search cannot write back to the object,
     so ``current_profiles(..., with_roots=True)`` returns its roots and convergence flags, and
-    :meth:`electric_field` and ``unconverged`` raise until the next host search.  On a concrete
+    :meth:`electric_field` and ``unconverged`` raise until the next host search.  That search
+    cannot raise either: the rows of a surface where it fails are not finite.  On a concrete
     ``state`` the host search of :meth:`roots` runs first;
     :meth:`roots` / ``roots=`` or :meth:`cached_residuals` keep the warm start.
     """
@@ -671,6 +674,8 @@ class KineticBootstrapMismatch:
                     found = (roots[0], ok & jnp.isfinite(roots[0]))
                 spectra = dict(spectra, root=tuple(jax.lax.stop_gradient(jnp.asarray(r)) for r in roots))
             kinetic = self._chains[key](spectra, psi_a)
+            if found is not None:  # a search inside the program cannot raise: no value from a failed one
+                kinetic = kinetic * jnp.where(found[1], 1.0, jnp.nan)
         if self.ambipolar and found is None:
             found = (roots[0], jnp.isfinite(jnp.asarray(roots[0])))
         return s_rows, kinetic, found
@@ -775,7 +780,8 @@ class KineticBootstrapMismatch:
 
         Run it before the traced program and pass the result as ``roots`` to
         :meth:`residuals_state` (or :meth:`current_profiles`, :meth:`total`): that program
-        then runs no root search, and keeps the warm start.
+        then runs no root search, and keeps the warm start.  Raises unless the search converges
+        on every surface.
         """
         import jax  # noqa: PLC0415
 
@@ -791,7 +797,7 @@ class KineticBootstrapMismatch:
             self._stager = (rt, jax.jit(stage), box)
         spectra, psi = self._stager[1](state)
         find, stacked = self._roots[self._stager[2]["key"]]
-        return self._find_roots(find, stacked, spectra, psi)
+        return self._find_roots(find, stacked, spectra, psi, rt)
 
     def cached_residuals(self, rt: Any) -> Any:
         """``f(state)``: the residual vector, with the roots found on the host (warm-started) before the traced program.
@@ -817,15 +823,23 @@ class KineticBootstrapMismatch:
 
         return residuals
 
-    def _find_roots(self, roots: Any, stacked: Any, spectra: dict, psi: Any) -> tuple:
+    def _find_roots(self, roots: Any, stacked: Any, spectra: dict, psi: Any, rt: Any) -> tuple:
         """Host side of the root finder: warm start in, ``(E_r, dJ_r/dE, d<j.B>/dE)`` out."""
         n = np.asarray(spectra["iota"]).shape[0]
         if self._er.size != n:
             self._er = np.full(n, self.er_initial)
-        e, d_r, d_b, converged = (np.asarray(v) for v in roots(stacked, spectra, psi, self._er.copy()))
-        self._converged = converged & np.isfinite(e)
+        start = self._er.copy()
+        e, d_r, d_b, converged = (np.asarray(v) for v in roots(stacked, spectra, psi, start.copy()))
+        self._converged = converged & np.isfinite(e) & np.isfinite(d_r) & np.isfinite(d_b)
         self._er = np.where(self._converged, e, self._er)
         self._traced_search = False
+        if not self._converged.all():
+            failed = ~self._converged
+            s = self.rows(len(rt.setup.s_full))[1]
+            raise RuntimeError(
+                f"no converged ambipolar root at s = {np.round(s[failed], 3)} "
+                f"(Newton started at E_r = {np.round(start[failed], 3)} kV/m): change er_initial, "
+                "er_max_step or er_iterations")
         return e, d_r, d_b
 
     def electric_field(self) -> np.ndarray:
@@ -833,19 +847,21 @@ class KineticBootstrapMismatch:
 
         The host search is :meth:`roots`, also run by an eager (unjitted) call.  A search inside
         a traced program cannot write back here, so after one this raises until the next host
-        search: ``current_profiles(..., with_roots=True)`` returns the roots of that call.
+        search: ``current_profiles(..., with_roots=True)`` returns the roots of that call.  It also
+        raises after a failed search, which used no converged ``E_r``.
         """
+        if self.unconverged:
+            raise RuntimeError(f"the last ambipolar root search failed on {self.unconverged} surfaces: no E_r")
+        return self._er.copy()
+
+    @property
+    def unconverged(self) -> int:
+        """Rows whose last host root search did not converge; raises after a search inside a traced program."""
         if self._traced_search:
             raise RuntimeError(
                 "the last ambipolar root search ran inside a traced program and is not recorded on the "
                 "object: read E_r and the convergence flags from current_profiles(..., with_roots=True), "
                 "or run roots(state, rt) on the host")
-        return self._er.copy()
-
-    @property
-    def unconverged(self) -> int:
-        """Rows whose last host root search did not converge; raises as :meth:`electric_field` does."""
-        self.electric_field()
         return int(np.sum(~self._converged))
 
     def _newton(self, evaluate: Any, operator: Any, er0: Any) -> tuple:
@@ -920,9 +936,6 @@ class KineticBootstrapMismatch:
         er, current = self.er_kV_per_m, []
         if self.ambipolar:
             root = self.roots(state, rt)[0]
-            if not self._converged.all():
-                raise RuntimeError(f"no converged ambipolar root at s = {np.round(s[~self._converged], 3)}: "
-                                   "the grid check needs E_r")
             er = lambda x: float(np.interp(x, s, root))  # noqa: E731
         for more in (0, 4, 8):
             size = (grid.n_theta + more, grid.n_zeta + more, max(grid.n_xi, 64) if more else grid.n_xi)
