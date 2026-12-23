@@ -1982,13 +1982,41 @@ def test_refined_admission_rejects_a_correction_blind_to_the_error(case, a, exac
     assert error > 1e-6 and not admitted
 
 
-def test_refined_admission_gives_no_credit_above_rounding() -> None:
-    """The first correction shrinks 2e6-fold, the later ones 2.5-fold: accepting the second
-    for its contraction (5e-10, bound 1e-10) would return an error of 3e-10."""
-    a = jnp.diag(jnp.array([1.0, 1e-3]))
-    admitted, error = _synthetic_admission(a, [1.0, 1.0], [1.0 - 1e-3, 1.0 - 3e-9],
-                                           lambda r: r * jnp.array([[1 - 5e-7], [600.0]]))
-    assert admitted and error <= 1e-10
+def test_refined_admission_rejects_a_direction_hidden_below_the_visible_defect() -> None:
+    """The second correction is 5e-10 and leaves only rounding, but the error is 1e-6."""
+    admitted, error = _synthetic_admission(
+        jnp.diag(jnp.array([1.0, 1e-6, 1e-12])), [1.0, 1e-7, 1e-6], [1.0, 0.0, 0.0],
+        lambda r: jnp.stack([r[0], 0.995e6 * r[1], jnp.zeros_like(r[2])]), rtol=1e-2)
+    assert error > 1e-7 and not admitted
+
+
+@pytest.mark.parametrize("diagonal,b,tol,hidden", [
+    # The second correction leaves 0.074 of its defect; x is 2% off (condition 3e12).
+    ([1.0, 0.5738029020826885, 0.32924977043851533, 0.18892447378767907, 0.10840541133381505, 3.9034851521941114e-13],
+     [0.7355830924283736, 0.37438645170626306, 0.6319814837613953, -1.404269098090749, 0.3310401549961956,
+      7.159507285058778e-14], 1e-10, 2e-2),
+    # The third leaves 0.28 of a defect that is only rounding; x is 7e-7 off (condition 6e10).
+    ([1.0, 0.6118200426268416, 0.37432376455991034, 0.22901878158928418, 0.14011828071430318, 1.8460158595086183e-11],
+     [-1.502503456040897, -2.964528837841651, -0.5434955079326346, 2.4204150122474024, 0.4348842714636474,
+      1.4709274080687976e-16], 1e-12, 6e-7),
+])
+def test_krylov_correction_short_of_its_tolerance_is_not_accepted(diagonal, b, tol, hidden) -> None:
+    """Accepting either correction would return an error far above tol: the defect hides it."""
+    from dkx.solve_common import _refined_admission
+    from dkx.solve_krylov import _DEFECT_RESTARTS, _DEFECT_RTOL, gcrot
+
+    a, b = jnp.diag(jnp.array(diagonal)).at[0, -1].set(0.25), jnp.array(b)
+    exact = jnp.linalg.solve(a, b)
+    def krylov(r, rtol, cycles):
+        return gcrot(lambda v: a @ v, r, m=2, k=1, rtol=rtol, atol=0.0, max_restarts=cycles).x
+    def correct(r):
+        dx = krylov(r, _DEFECT_RTOL, _DEFECT_RESTARTS)
+        return dx, jnp.linalg.norm(a @ dx - r) <= _DEFECT_RTOL * jnp.linalg.norm(r)
+    start = krylov(b, tol, 200)
+    assert jnp.linalg.norm(a @ start - b) <= tol * jnp.linalg.norm(b)
+    assert jnp.linalg.norm(start - exact) > hidden * jnp.linalg.norm(exact)
+    _, admitted, _, _ = _refined_admission(start, lambda v: a @ v, b, (tol, 0.0, 1.0), correct)
+    assert not admitted
 
 
 def test_refined_admission_is_normwise() -> None:

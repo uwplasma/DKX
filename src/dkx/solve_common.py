@@ -491,45 +491,38 @@ def _refined_admission(x, apply, b, lim, correct):
     last correction converged and is below that bound, its norms are finite,
     and ``||A|| ||x|| <= ||b|| / (32 eps)``: beyond that cap, a lower bound on
     the condition number, the rounding of ``A x`` alone exceeds ``||b||``.
-    A correction up to ten times the bound also passes if it and its defect both
-    shrank tenfold and what is left is rounding (``4 eps ||A|| ||x||``): the
-    returned ``x`` includes it, and a further one would only solve noise.
     Traced throughout, so it serves ``jit`` and ``vmap``. Returns
     ``(x, ok, (||r||, ||b||, ||x||), ||dx|| / ||x||)`` per column.
     """
     tol, _, factor = lim
     bound = factor * jnp.maximum(tol, _ADJOINT_FLOOR_SLACK * _EPS64)
 
-    column = b.shape[:1] + (1,) * (b.ndim - 1)
-    a_norm = _operator_norm_estimate(lambda u: apply(u.reshape(column)).reshape(-1), b.shape[0])
-
-    def estimate(x, last):
+    def estimate(x):
         r = b - apply(x)
         dx, converged = correct(r)
         # A correction that does not at least halve the defect solved nothing,
         # and its norm would estimate nothing (a zero one would pass for exact).
-        rn, left = jnp.linalg.norm(r, axis=0), jnp.linalg.norm(apply(dx) - r, axis=0)
+        solved = jnp.linalg.norm(apply(dx) - r, axis=0) <= 0.5 * jnp.linalg.norm(r, axis=0)
         xn, dn = jnp.linalg.norm(x, axis=0), jnp.linalg.norm(dx, axis=0)
         err = jnp.where(xn > 0, dn / jnp.where(xn > 0, xn, 1.0), jnp.where(dn == 0, 0.0, jnp.inf))
-        spent = (err <= 0.1 * last) & (left <= 0.1 * rn) & (left <= 4 * _EPS64 * a_norm * xn)
-        small = err <= bound * jnp.where(spent, 10.0, 1.0)
-        return dx, err, converged & (left <= 0.5 * rn) & small & jnp.isfinite(err)
+        return dx, err, converged & solved & jnp.isfinite(err)
 
     def sweep(state):
-        k, x, dx, err, _ = state
-        return (k + 1, x + dx, *estimate(x + dx, err))
+        k, x, dx, _, _ = state
+        return (k + 1, x + dx, *estimate(x + dx))
 
     def unfinished(state):
-        k, _, _, _, admitted = state
-        return (k < 1) | ((k < _ADMISSION_SWEEPS - 1) & jnp.any(~admitted))
+        k, _, _, err, converged = state
+        return (k < 1) | ((k < _ADMISSION_SWEEPS - 1) & jnp.any(~converged | (err > bound)))
 
-    # No credit for the first correction: nothing precedes it.
-    _, x, dx, err, admitted = jax.lax.while_loop(unfinished, sweep, (0, x, *estimate(x, 0.0)))
+    _, x, dx, err, converged = jax.lax.while_loop(unfinished, sweep, (0, x, *estimate(x)))
     x = x + dx
     _, norms = _admit(x, apply(x) - b, b, lim)
     finite = jnp.isfinite(norms[0]) & jnp.isfinite(norms[1]) & jnp.isfinite(norms[2])
+    column = b.shape[:1] + (1,) * (b.ndim - 1)
+    a_norm = _operator_norm_estimate(lambda u: apply(u.reshape(column)).reshape(-1), b.shape[0])
     conditioned = a_norm * norms[2] <= norms[1] / (_ADJOINT_FLOOR_SLACK * _EPS64)
-    return x, finite & admitted & conditioned, norms, err
+    return x, finite & converged & (err <= bound) & conditioned, norms, err
 
 def _residual_guard(
     label: str,
