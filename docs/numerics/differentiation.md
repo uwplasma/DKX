@@ -137,8 +137,8 @@ exact to 1e-15.
 DKX therefore admits each forward and transposed solve by an estimate of its
 forward error. After the solve, a defect correction $A\,\delta x = b - Ax$ is
 computed with the route's own factors or preconditioner (a GCROT solve to
-`1e-2` on the Krylov route, a substitution on the structured ones) and added
-to $x$. At least two and at most four corrections run, the later ones while a
+`1e-2` in at most 16 restart cycles on the Krylov route, a substitution on
+the structured ones) and added to $x$. At least two and at most four corrections run, the later ones while a
 correction is above $\tau\|x\|$ with $\tau = \max(\mathrm{tol}, 32\,\epsilon)$
 times `adjoint_residual_factor`. A column is admitted if and only if
 
@@ -158,28 +158,32 @@ and the check and returns the unrefined solves; `record_adjoint=True` also
 records the residuals and the last relative correction in
 `SolveResult.adjoint` through a host callback.
 
-What this guarantees. If the correction operator $M$ leaves a relative
+This is an estimate, not a bound. If the correction operator $M$ leaves a relative
 defect $\rho$ ($\|A M r - r\| \le \rho \|r\|$) with $\rho\,\kappa(A) < 1$, the
 error left after the last correction is at most
-$\rho\kappa/(1-\rho\kappa)\,\|\delta x\|$, so condition 2 bounds the
-normwise forward error by about $\tau\|x\|$. Condition 3 rejects states whose
+$\rho\kappa/(1-\rho\kappa)\,\|\delta x\|$. Nothing checks $\rho\kappa < 1$, and at
+$\rho = 10^{-2}$ it holds only for $\kappa < 100$. Beyond that the test relies on
+the error showing in the defect. Condition 3 rejects states whose
 rounding in $Ax$ alone exceeds $\|b\|$: $\|A\|\|x\|/\|b\|$ is a lower bound on
 $\kappa$, and beyond $1/(32\epsilon)$ float64 carries no information about
 the solution. On the two numerically singular test decks at tol 1e-6, the
 structured routes reject every forward and transposed solve by the
 correction test (estimates 5e-5 to 9). On the Krylov route the correction
-test rejects the forward solves and one adjoint; the other adjoint has an
-estimate of 6e-10, inside the bound, because its arbitrary null component
-makes every correction small next to $\|y\|$, and only condition 3 rejects
-it ($\|A\|\|y\|/\|g\| = 1.6\times10^{27}$). The two probes give 0.10 to 0.15
+test rejects the forward solves; both adjoints have estimates near 1e-9,
+inside the bound, because their arbitrary null component makes every
+correction small next to $\|y\|$, and only condition 3 rejects them
+($\|A\|\|y\|/\|g\|$ above $10^{24}$). The two probes give 0.10 to 0.15
 of $\|A\|_2$ on the two singular decks (schemes 5 and 11) and 0.53 on scheme 12. Condition 1 on the second correction
-catches a correction that cannot see a direction of the error: the first
-correction leaves the defect concentrated in that direction, and the second
-cannot halve it.
+catches a correction that cannot see a direction of the error once that
+direction dominates the defect: the first correction leaves it there, and the
+second cannot halve it.
 
-What it assumes and what stays undetectable. Nothing checks
-$\rho\kappa < 1$; the built-in preconditioners and factorizations meet it in
-practice. A user `precond=` that is rank-deficient along a direction is
+What it can miss. For a non-normal operator near the cap of condition 3 an
+error along a weak direction can sit below the rest of the defect, even when
+GCROT solves each correction to `1e-2`: on a 6 by 6 example with
+$\kappa = 3\times10^{12}$ some right-hand sides are admitted at tol 1e-10 with
+an error of 0.2 %. An admitted solve at such a condition number should be
+checked with `method="direct"`. A user `precond=` that is rank-deficient along a direction is
 caught once the error along it shows in the defect; below that it is not (on
 the condition-$6\times10^{10}$ deck, a correction blind to the smallest
 singular vector admits an error of 1e-9 along it at tol 1e-10 and rejects

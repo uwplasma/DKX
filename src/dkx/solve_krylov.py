@@ -86,8 +86,11 @@ _COUPLED_PRECOND_KEEP = 2
 
 # Relative residual of the defect solves that refine and admit a
 # differentiable GCROT solve (``_refined_admission``), and their restart cap.
+# A defect holds what the solve removed last, the slow directions: 4 cycles missed
+# 1e-2 where the solve itself took 11 to 25. Do not loosen 1e-2 instead: a defect
+# left at 0.07 of its size hid an error of 2% (condition 3e12).
 _DEFECT_RTOL = 1e-2
-_DEFECT_RESTARTS = 4
+_DEFECT_RESTARTS = 16
 
 _TIER2_PRECONDITIONERS = ("coarse", "coarse_triangle", "coupled", "sparse", "sparse_triangle", "none")
 
