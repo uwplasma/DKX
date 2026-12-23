@@ -393,7 +393,7 @@ DEFAULT_TRACED_RESOLUTION: dict[str, int] = {"Ntheta": 11, "Nzeta": 11, "Nxi": 4
 #: (beta = 1.5%), ``<j.B>`` on quasi-axisymmetric, quasi-helical and tokamak fields is within
 #: 2.3% of finer grids at s = 0.6, 8% at s = 0.3 and 16% at s = 0.19; ``Nx = 7`` brings all
 #: three within 4%.  For fields with a small bootstrap current, such as quasi-isodynamic ones,
-#: pass a finer ``resolution`` and check that ``<j.B>`` no longer changes.
+#: pass a finer ``resolution`` until :meth:`KineticBootstrapMismatch.check_grid` no longer warns.
 DEFAULT_AMBIPOLAR_RESOLUTION: dict[str, int] = {"Ntheta": 9, "Nzeta": 9, "Nxi": 32, "NL": 4, "Nx": 5}
 
 def batched_with_reverse_jvp(function: Any, stacked: Any) -> Any:
@@ -900,6 +900,51 @@ class KineticBootstrapMismatch:
 
         s_rows, kinetic, found = self._kinetic(state, rt, roots)
         return (s_rows, vmec_j_dot_B(state, rt, surfaces=s_rows), kinetic) + (found if with_roots else ())
+
+    def check_grid(self, state: Any, rt: Any, *, limit: float = 0.1) -> tuple[np.ndarray, np.ndarray]:
+        """Solve on this grid and two finer ones and warn where ``<j.B>`` changes by more than ``limit``.
+
+        Both angles get 4 and then 8 more points and ``Nxi`` at least 64.  All three solves prescribe the
+        same ``E_r``; with ``ambipolar=True`` it is the root on this grid, without the first-order root
+        correction that :meth:`current_profiles` adds.  Returns ``s`` and ``<j.B>`` in A T/m^2, one row per
+        grid, coarsest first; each change is relative to the finer value.  An unconverged root or a
+        non-finite current raises.  Host only, for a final design: about 100 times the cost of one
+        prescribed-``E_r`` solve on the default grid (CPU).  No warning does not mean converged: ``Nx``,
+        ``NL`` and the ambipolar root are not checked, and all three grids can be too coarse.
+        """
+        import warnings  # noqa: PLC0415
+
+        if not 0.0 <= limit < np.inf:
+            raise ValueError(f"limit must be finite and not negative, got {limit}")
+        _, s, (grid, *_) = self._setup(len(rt.setup.s_full), int(rt.resolution.nfp))
+        er, current = self.er_kV_per_m, []
+        if self.ambipolar:
+            root = self.roots(state, rt)[0]
+            if not self._converged.all():
+                raise RuntimeError(f"no converged ambipolar root at s = {np.round(s[~self._converged], 3)}: "
+                                   "the grid check needs E_r")
+            er = lambda x: float(np.interp(x, s, root))  # noqa: E731
+        for more in (0, 4, 8):
+            size = (grid.n_theta + more, grid.n_zeta + more, max(grid.n_xi, 64) if more else grid.n_xi)
+            term = KineticBootstrapMismatch(
+                self.profiles, self.surfaces, er_kV_per_m=er, spectral_angles=self.spectral_angles,
+                resolution=dict(self.resolution, **dict(zip(("Ntheta", "Nzeta", "Nxi"), size))),
+                collision_operator=self.collision_operator,
+                collision_model="pas+momentum_correction" if self.momentum_correction else None,
+                minor_radius=self.minor_radius, mboz=self.mboz, nboz=self.nboz, tol=self.tol)  # fmt: skip
+            current.append(np.asarray(term._kinetic(state, rt)[1]))
+            if not np.isfinite(current[-1]).all():
+                raise RuntimeError(f"the kinetic solve on the {size} grid failed at s = "
+                                   f"{np.round(s[~np.isfinite(current[-1])], 3)}: <j.B> is not finite")
+        j = np.array(current)
+        settled = np.abs(np.diff(j, axis=0)) <= limit * np.abs(j[1:])
+        rows = "; ".join(f"s = {x:.3f}: " + ", ".join(f"{v / 1e6:.3g}" for v in column)
+                         for x, column, ok in zip(s, j.T, settled.all(axis=0)) if not ok)
+        if rows:
+            warnings.warn(f"this grid does not resolve the bootstrap current: <j.B> [MA T/m^2] changes by more than "
+                          f"{limit:.0%} on finer grids ({rows}); refine Ntheta, Nzeta and Nxi until it stops "
+                          "changing", stacklevel=2)
+        return s, j
 
     def residuals_state(self, state: Any, rt: Any, roots: Any = None) -> Any:
         """Traceable residual vector; ``sum(r**2) = total``.  ``roots``: see :meth:`roots`."""
