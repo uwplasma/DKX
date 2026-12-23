@@ -153,7 +153,7 @@ A defect of at most $4\epsilon\|A\|\|x\|$ is rounding, and a further correction
 would not improve $x$; GCROT can hardly solve for it, because noise is full
 of the directions the preconditioner treats worst. If a correction leaves only
 that, condition 2 allows $10\,\tau$, provided the correction is at most a tenth
-of the previous one and left at most a tenth of its defect: the returned $x$
+of the one before it and left at most a tenth of its defect: the returned $x$
 includes the correction. A direction the correction cannot see is still
 refused, because its defect is not halved.
 
