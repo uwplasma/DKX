@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import math
+import warnings
 
 # The JAX backend is imported below; dkx/runtime.py explains why this is here.
 from .runtime import configure as _configure_runtime
@@ -239,6 +240,79 @@ def _scale_factors(*, m: np.ndarray, n_over_nfp: np.ndarray, helicity_n: int, he
         scaled = ((n != 0) & (n * int(helicity_l) != m * int(helicity_n))) | (n == 0)
     return np.where(scaled, float(ripple_scale), 1.0)
 
+def _vmec_mode_selection_masks(
+    *,
+    w: VmecWout,
+    interp: VmecRadialInterpolation,
+    min_bmn_to_load: float,
+    ripple_scale: float,
+    helicity_n: int,
+    helicity_l: int,
+    amplitude_table: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Compute ``(scale_all, b_rel, amplitude_keep, nyquist_keep)`` for VMEC Nyquist modes."""
+    (j0, j1) = interp.index_half
+    (wh0, wh1) = interp.weight_half
+    b00 = float(w.bmnc[0, j0] * wh0 + w.bmnc[0, j1] * wh1)
+    if b00 == 0.0:
+        raise ValueError("VMEC bmnc(0,0) is zero; cannot apply min_Bmn_to_load filter.")
+    xm = np.asarray(w.xm_nyq, dtype=np.float64)
+    xn = np.asarray(w.xn_nyq, dtype=np.float64)
+    n_over_nfp = np.round(xn / float(w.nfp)).astype(np.int64)
+    scale_all = _scale_factors(
+        m=np.round(xm).astype(np.int64),
+        n_over_nfp=n_over_nfp,
+        helicity_n=int(helicity_n),
+        helicity_l=int(helicity_l),
+        ripple_scale=float(ripple_scale),
+    )
+    table = w.bmnc if amplitude_table is None else amplitude_table
+    b_mode = table[:, j0] * wh0 + table[:, j1] * wh1
+    b_rel = np.abs((b_mode * scale_all) / b00)
+    amplitude_keep = b_rel >= float(min_bmn_to_load)
+    nyquist_keep = (np.abs(xm) < float(w.mpol)) & (np.abs(xn / float(w.nfp)) <= float(w.ntor))
+    return scale_all, b_rel, amplitude_keep, nyquist_keep
+
+
+def vmec_nyquist_drop_diagnostics(
+    *,
+    w: VmecWout,
+    interp: VmecRadialInterpolation,
+    min_bmn_to_load: float = 0.0,
+    ripple_scale: float = 1.0,
+    helicity_n: int = 0,
+    helicity_l: int = 0,
+    amplitude_table: np.ndarray | None = None,
+) -> tuple[int, float]:
+    """Return ``(n_dropped_harmonics, max_dropped_b_rel)`` for ``VMEC_Nyquist_option=1``.
+
+    Counts harmonics that pass ``min_Bmn_to_load`` but would be truncated by
+    ``VMEC_Nyquist_option=1`` (``|m| >= mpol`` or ``|n/nfp| > ntor``), together
+    with the largest dropped ``|B_mn * scale| / |B_00|``.
+    """
+    _, b_rel, amplitude_keep, nyquist_keep = _vmec_mode_selection_masks(
+        w=w,
+        interp=interp,
+        min_bmn_to_load=min_bmn_to_load,
+        ripple_scale=ripple_scale,
+        helicity_n=helicity_n,
+        helicity_l=helicity_l,
+        amplitude_table=amplitude_table,
+    )
+    dropped = amplitude_keep & (~nyquist_keep)
+    n_dropped = int(np.count_nonzero(dropped))
+    max_dropped_b_rel = float(np.max(b_rel[dropped])) if n_dropped > 0 else 0.0
+    return n_dropped, max_dropped_b_rel
+
+
+def _vmec_amplitude_table_label(w: VmecWout, amplitude_table: np.ndarray | None) -> str:
+    if amplitude_table is None or amplitude_table is w.bmnc:
+        return "bmnc (cosine)"
+    if getattr(w, "bmns", None) is not None and amplitude_table is w.bmns:
+        return "bmns (sine)"
+    return "amplitude_table"
+
+
 def _vmec_included_modes(
     *,
     w: VmecWout,
@@ -262,32 +336,36 @@ def _vmec_included_modes(
     ``bmns`` for the stellarator-asymmetric modes.  The ``(0,0)`` reference
     ``b00`` is always taken from ``bmnc`` (v3's ``geometry.F90``).
     """
-    (j0, j1) = interp.index_half
-    (wh0, wh1) = interp.weight_half
-    b00 = float(w.bmnc[0, j0] * wh0 + w.bmnc[0, j1] * wh1)
-    if b00 == 0.0:
-        raise ValueError("VMEC bmnc(0,0) is zero; cannot apply min_Bmn_to_load filter.")
-    xm = np.asarray(w.xm_nyq, dtype=np.float64)
-    xn = np.asarray(w.xn_nyq, dtype=np.float64)
-    n_over_nfp = np.round(xn / float(w.nfp)).astype(np.int64)
-    scale_all = _scale_factors(
-        m=np.round(xm).astype(np.int64),
-        n_over_nfp=n_over_nfp,
-        helicity_n=int(helicity_n),
-        helicity_l=int(helicity_l),
-        ripple_scale=float(ripple_scale),
+    scale_all, b_rel, amplitude_keep, nyquist_keep = _vmec_mode_selection_masks(
+        w=w,
+        interp=interp,
+        min_bmn_to_load=min_bmn_to_load,
+        ripple_scale=ripple_scale,
+        helicity_n=helicity_n,
+        helicity_l=helicity_l,
+        amplitude_table=amplitude_table,
     )
-    table = w.bmnc if amplitude_table is None else amplitude_table
-    b_mode = table[:, j0] * wh0 + table[:, j1] * wh1
-    include = np.abs((b_mode * scale_all) / b00) >= float(min_bmn_to_load)
 
     option = int(vmec_nyquist_option)
     if option == 0:
         option = 1  # early-prototype compatibility: treat 0 as the v3 default
     if option not in {1, 2}:
         raise ValueError("VMEC_Nyquist_option must be 1 (skip Nyquist) or 2 (include Nyquist).")
+    include = amplitude_keep
     if option == 1:
-        include = include & (np.abs(xm) < float(w.mpol)) & (np.abs(xn / float(w.nfp)) <= float(w.ntor))
+        dropped = amplitude_keep & (~nyquist_keep)
+        n_dropped = int(np.count_nonzero(dropped))
+        if n_dropped > 0:
+            max_dropped_b_rel = float(np.max(b_rel[dropped]))
+            table_label = _vmec_amplitude_table_label(w, amplitude_table)
+            warnings.warn(
+                f"VMEC_Nyquist_option=1 dropped {n_dropped} Nyquist harmonic(s) from {table_label} "
+                f"(max |B_mn|/|B_00| = {max_dropped_b_rel:.3e}); "
+                "set VMEC_Nyquist_option=2 to retain Nyquist harmonics passing min_Bmn_to_load.",
+                UserWarning,
+                stacklevel=3,
+            )
+        include = amplitude_keep & nyquist_keep
     idx = np.nonzero(include)[0].astype(np.int32)
     if idx.size == 0:
         raise ValueError("No VMEC modes were included (min_Bmn_to_load too large?).")

@@ -834,6 +834,46 @@ def _bilinear(
         + v11 * fx * fy
     )
 
+def nu_prime_clamp_fraction(
+    db: MonoenergeticDatabase, nu_prime: jnp.ndarray
+) -> jnp.ndarray:
+    """Fraction of ``nuPrime`` query nodes outside the database grid (AD/jit-safe)."""
+    nu_grid = jnp.asarray(db.nu_prime, dtype=jnp.float64)
+    q = jnp.asarray(nu_prime, dtype=jnp.float64)
+    clamped = (q < jnp.min(nu_grid)) | (q > jnp.max(nu_grid))
+    return jnp.mean(clamped.astype(jnp.float64))
+
+
+def warn_if_nu_prime_clamped(
+    db: MonoenergeticDatabase,
+    nu_prime: jnp.ndarray,
+    *,
+    threshold: float = 0.01,
+) -> float:
+    """Explicit host-side diagnostic boundary for ``nuPrime`` clamping.
+
+    Converts ``nu_prime`` and ``db.nu_prime`` to host arrays and emits a
+    :class:`UserWarning` if the clamped fraction exceeds ``threshold``.
+    Keep this outside hot device/JIT lookup loops to avoid host synchronization.
+    """
+    q = np.asarray(nu_prime, dtype=np.float64)
+    nu_grid = np.asarray(db.nu_prime, dtype=np.float64)
+    if q.size == 0 or nu_grid.size == 0:
+        return 0.0
+    lo = float(np.min(nu_grid))
+    hi = float(np.max(nu_grid))
+    frac = float(np.mean((q < lo) | (q > hi)))
+    if frac > float(threshold):
+        warnings.warn(
+            f"nuPrime lookup clamped {100.0 * frac:.1f}% of quadrature nodes "
+            f"(query range [{float(np.min(q)):.3e}, {float(np.max(q)):.3e}] vs "
+            f"database [{lo:.3e}, {hi:.3e}]).",
+            UserWarning,
+            stacklevel=2,
+        )
+    return frac
+
+
 def _dstar_lookup(
     db: MonoenergeticDatabase, nu_prime: jnp.ndarray, e_star: jnp.ndarray
 ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
