@@ -157,6 +157,26 @@ def test_auto_field_shape_reads_the_dominant_helicity() -> None:
     assert qh.eps > 0.05
 
 
+@pytest.mark.parametrize("option", [1, 2])
+def test_auto_resolution_reads_the_spectrum_the_solve_reads(monkeypatch, option) -> None:
+    from dkx.magnetic_geometry import FluxSurfaceGeometry
+
+    seen, original = [], FluxSurfaceGeometry.from_vmec
+    monkeypatch.setattr(FluxSurfaceGeometry, "from_vmec",
+                        lambda *a, **k: seen.append(k["vmec_nyquist_option"]) or original(*a, **k))
+    _auto_case(1e20, 1.0, 1.0, {**QH, "vmec_nyquist_option": option})
+    assert seen and set(seen) == {option}
+
+
+@pytest.mark.parametrize("value", [1, 2])
+@pytest.mark.parametrize("format_", ["analytic", "boozer"])
+def test_the_nyquist_key_is_refused_outside_vmec(format_, value) -> None:
+    raw = _mapping()
+    raw["geometry"].update(format=format_, vmec_nyquist_option=value)
+    with pytest.raises(CaseValidationError, match="geometry.vmec_nyquist_option"):
+        Case.from_mapping(raw)
+
+
 def test_auto_keeps_given_keys_and_fills_the_rest() -> None:
     r = _auto_case(1e20, 1.0, 1.0, W7X, resolution={"pitch": 99}).resolution
     assert r.pitch == 99

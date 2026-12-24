@@ -756,6 +756,9 @@ def _parse_run(data: Mapping[str, Any]) -> RunConfig:
 def _parse_geometry(data: Mapping[str, Any]) -> GeometryConfig:
     path = "geometry"
     _reject_unknown(data, path, {"format", "file", "surfaces", "vmec_nyquist_option"})
+    if "vmec_nyquist_option" in data and data.get("format") != "vmec":
+        _fail(f"{path}.vmec_nyquist_option", data["vmec_nyquist_option"], "no such key unless format = \"vmec\"",
+              "Remove it; only a VMEC wout has Nyquist tables to choose from.")
     return GeometryConfig(
         format=_string(data, "format", path, required=True),
         file=Path(_string(data, "file", path, required=True)),
@@ -896,7 +899,8 @@ def auto_resolution(
     """
     from dkx.auto_grid import choose_grid, field_shapes  # noqa: PLC0415
 
-    shapes = field_shapes(geometry.format, geometry.file, geometry.surfaces, base_directory or Path.cwd())
+    shapes = field_shapes(geometry.format, geometry.file, geometry.surfaces, base_directory or Path.cwd(),
+                          geometry.vmec_nyquist_option)
     return choose_grid(species, shapes)
 
 

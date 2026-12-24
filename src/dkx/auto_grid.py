@@ -134,7 +134,8 @@ def _read(format_: str, path: str, stamp: float) -> Any:
     return read_vmec_wout(path)
 
 
-def field_shapes(format_: str, file: Path, surfaces: Sequence[float], base_dir: Path) -> tuple[FieldShape, ...] | None:
+def field_shapes(format_: str, file: Path, surfaces: Sequence[float], base_dir: Path,
+                 vmec_nyquist_option: int = 2) -> tuple[FieldShape, ...] | None:
     """Shape of ``|B|`` on each surface, or ``None`` when the geometry cannot be read."""
     from dkx.execution import ANALYTIC_OVERRIDES
     from dkx.magnetic_geometry import FluxSurfaceGeometry  # noqa: PLC0415
@@ -165,7 +166,7 @@ def field_shapes(format_: str, file: Path, surfaces: Sequence[float], base_dir: 
             else:
                 geometry = FluxSurfaceGeometry.from_vmec(
                     source, theta=grids.theta, zeta=grids.zeta, psi_n_wish=psi,
-                    vmec_radial_option=0, vmec_nyquist_option=2,
+                    vmec_radial_option=0, vmec_nyquist_option=vmec_nyquist_option,
                 )
             shapes.append(_shape_from_surface(geometry, nfp))
         return tuple(shapes)
