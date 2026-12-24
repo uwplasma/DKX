@@ -812,6 +812,8 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.CI_RUNS_ON || '"ubuntu-22.04"') || 'ubuntu-22.04' }}
     timeout-minutes: 5
     needs:
+      # A failed shard only skips coverage-report, so the gate needs both.
+      - coverage
       - coverage-report
       - pr-fast
       - python-floor
