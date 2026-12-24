@@ -523,8 +523,8 @@ class KineticBootstrapMismatch:
         er_iterations: int = 16,
         spectral_angles: bool = False,
         minor_radius: float = 1.0,
-        mboz: int = 6,
-        nboz: int = 6,
+        mboz: int = 10,
+        nboz: int = 10,
         tol: float = 1.0e-10,
     ) -> None:
         self.profiles = profiles
@@ -904,8 +904,9 @@ class KineticBootstrapMismatch:
     def check_grid(self, state: Any, rt: Any, *, limit: float = 0.1) -> tuple[np.ndarray, np.ndarray]:
         """Solve on this grid and two finer ones and warn where ``<j.B>`` changes by more than ``limit``.
 
-        Both angles get 4 and then 8 more points and ``Nxi`` at least 64.  All three solves prescribe the
-        same ``E_r``; with ``ambipolar=True`` it is the root on this grid, without the first-order root
+        Both angles, ``mboz`` and ``nboz`` get 4 and then 8 more and ``Nxi`` at least 64.  The angle grid
+        drops the ``|B|`` harmonics it cannot hold, so a finer grid alone leaves the Boozer truncation in
+        place.  All three solves prescribe the same ``E_r``; with ``ambipolar=True`` it is the root on this grid, without the first-order root
         correction that :meth:`current_profiles` adds.  Returns ``s`` and ``<j.B>`` in A T/m^2, one row per
         grid, coarsest first; each change is relative to the finer value.  An unconverged root or a
         non-finite current raises.  Host only, for a final design: about 100 times the cost of one
@@ -931,7 +932,7 @@ class KineticBootstrapMismatch:
                 resolution=dict(self.resolution, **dict(zip(("Ntheta", "Nzeta", "Nxi"), size))),
                 collision_operator=self.collision_operator,
                 collision_model="pas+momentum_correction" if self.momentum_correction else None,
-                minor_radius=self.minor_radius, mboz=self.mboz, nboz=self.nboz, tol=self.tol)  # fmt: skip
+                minor_radius=self.minor_radius, mboz=self.mboz + more, nboz=self.nboz + more, tol=self.tol)  # fmt: skip
             current.append(np.asarray(term._kinetic(state, rt)[1]))
             if not np.isfinite(current[-1]).all():
                 raise RuntimeError(f"the kinetic solve on the {size} grid failed at s = "
@@ -942,7 +943,7 @@ class KineticBootstrapMismatch:
                          for x, column, ok in zip(s, j.T, settled.all(axis=0)) if not ok)
         if rows:
             warnings.warn(f"this grid does not resolve the bootstrap current: <j.B> [MA T/m^2] changes by more than "
-                          f"{limit:.0%} on finer grids ({rows}); refine Ntheta, Nzeta and Nxi until it stops "
+                          f"{limit:.0%} on finer grids ({rows}); refine Ntheta, Nzeta, Nxi, mboz and nboz until it stops "
                           "changing", stacklevel=2)
         return s, j
 
