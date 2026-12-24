@@ -56,7 +56,8 @@ dependencies = [
   # multi-device batch uses.
   # 0.35.3 excludes 0.35.2, whose right-side Schur coupling made the dense and
   # reusable structured routes disagree beyond rounding on ill-conditioned decks.
-  "solvax>=0.40.0",
+  # Importing 0.44.1 or later works around three CPU hangs of jax before 0.12.
+  "solvax>=0.44.1",
   # tomllib is in the standard library from Python 3.11; dkx.config reads
   # case files with its backport on 3.10.
   "tomli; python_version < '3.11'",
