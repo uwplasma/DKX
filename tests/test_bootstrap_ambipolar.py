@@ -7,6 +7,9 @@ solve; the row against VMEX's implicit Jacobian is in ``test_vmex_kinetic_gradie
 
 from __future__ import annotations
 
+import warnings
+from types import SimpleNamespace
+
 import jax
 import numpy as np
 import pytest
@@ -83,3 +86,69 @@ def test_the_ambipolar_row_has_its_own_default_grid() -> None:
     assert KineticBootstrapMismatch(Profiles(), ambipolar=True).resolution["Nx"] == 7
     assert KineticBootstrapMismatch(Profiles()).resolution["Nx"] == 4
     assert KineticBootstrapMismatch(Profiles(), ambipolar=True, resolution={"Nx": 3}).resolution == {"Nx": 3}
+
+
+# <j.B> [MA T/m^2] at s = 0.183, 0.383, 0.583, 0.783 on 9 x 9 x 32, 13 x 13 x 64 and 17 x 17 x 64 (second case:
+# 17 x 21 x 64), PAS, Nx = 6.  Against the finest grid of each series, rows marked 1 are off by 12 % or more,
+# the others by 6 % or less.
+@pytest.mark.parametrize("currents, unresolved", [
+    ([[0.7074, 0.1855, -0.1142, -0.0792], [0.0116, -0.1263, -0.2001, -0.0885],
+      [0.0028, -0.1049, -0.1056, -0.0598]], [1, 1, 1, 1]),  # quasi-isodynamic, one E_r
+    ([[0.7067, 0.1629, -0.1500, -0.0840], [0.0061, -0.1282, -0.1817, -0.0781],
+      [-0.0491, -0.0853, -0.0954, -0.0520]], [1, 1, 1, 1]),  # E_r per surface: s = 0.783 needs the third grid
+    ([[14.4138, -1.5902, -6.0367, -5.8846], [14.3530, -1.5739, -6.0846, -6.1542],
+      [14.3533, -1.5744, -6.0834, -6.2871]], [0, 0, 0, 0]),  # quasi-axisymmetric
+    ([[-0.3459, -0.4172, -0.5131, -0.5006], [-0.3365, -0.3582, -0.4607, -0.4772],
+      [-0.3376, -0.3575, -0.4557, -0.4730]], [0, 1, 1, 0]),  # quasi-helical
+])  # fmt: skip
+def test_the_grid_check_names_the_unresolved_surfaces_and_no_other(monkeypatch, currents, unresolved) -> None:
+    term, rt, solved = _grid_check(monkeypatch, currents)
+    s = term.rows(31)[1]
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        np.testing.assert_allclose(term.check_grid(None, rt)[1], 1e6 * np.array(currents))
+    text = "".join(str(w.message) for w in caught if "does not resolve" in str(w.message))
+    assert [f"s = {x:.3f}" in text for x in s] == [bool(u) for u in unresolved], text
+    sizes = dict(Ntheta=9, Nzeta=9, Nxi=32), dict(Ntheta=13, Nzeta=13, Nxi=64), dict(Ntheta=17, Nzeta=17, Nxi=64)
+    assert [grid for grid, _ in solved] == [dict(term.resolution, **size) for size in sizes]
+    for _, er in solved:  # every grid, also this one, is solved at the roots of this grid
+        np.testing.assert_allclose(er, ROOTS)
+
+
+ROOTS = np.array([-9.8, -14.1, -18.0, -20.8])
+
+
+def _grid_check(monkeypatch, currents, converged=(True,) * 4):
+    """A row whose real host root search gets ``ROOTS`` and whose prescribed-``E_r`` solves return ``currents``."""
+    solved = []
+
+    def kinetic(term, state, rt, roots=None):
+        assert not term.ambipolar and roots is None  # no root correction: a plain solve at the prescribed E_r
+        s = term.rows(31)[1]
+        solved.append((term.resolution, [term._er_at(x) for x in s]))
+        return s, 1e6 * np.array(currents[len(solved) - 1]), None
+
+    monkeypatch.setattr(KineticBootstrapMismatch, "_kinetic", kinetic)
+    term = KineticBootstrapMismatch(Profiles(), [0.2, 0.4, 0.6, 0.8], ambipolar=True)
+    rt = SimpleNamespace(setup=SimpleNamespace(s_full=np.linspace(0, 1, 31)), resolution=SimpleNamespace(nfp=2))
+    term._stager = (rt, lambda state: ({"iota": np.ones(4)}, 1.0), {"key": 0})
+    term._roots[0] = (lambda *_: (ROOTS, np.ones(4), np.ones(4), np.array(converged)), None)
+    return term, rt, solved
+
+
+def test_the_grid_check_refuses_failed_roots_failed_solves_and_bad_limits(monkeypatch) -> None:
+    term, rt, solved = _grid_check(monkeypatch, [[1.0] * 4] * 3, converged=(True, False, True, True))
+    with pytest.raises(RuntimeError, match=r"no converged ambipolar root at s = \[0.383\]"):
+        term.check_grid(None, rt)  # the root is finite, but the search did not converge
+    assert not solved
+    for bad in (np.nan, np.inf):
+        for k in range(3):
+            currents = np.ones((3, 4))
+            currents[k, 1] = bad
+            term, rt, solved = _grid_check(monkeypatch, currents)
+            with pytest.raises(RuntimeError, match=r"solve on the .* grid failed at s = \[0.383\]"):
+                term.check_grid(None, rt)
+            assert len(solved) == k + 1  # nothing is solved after a failure
+    for limit in (-0.1, np.nan, np.inf):
+        with pytest.raises(ValueError, match="limit"):
+            term.check_grid(None, rt, limit=limit)

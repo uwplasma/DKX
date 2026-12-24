@@ -7,7 +7,7 @@ pip install dkx
 ```
 
 The install pulls in everything a run needs: `jax>=0.6.2`, `numpy>=2.1`, `scipy`,
-`h5py`, `netCDF4`, `matplotlib`, `rich` and `solvax>=0.40.0`
+`h5py`, `netCDF4`, `matplotlib`, `rich` and `solvax>=0.44.1`
 (`pyproject.toml`). No optional extra is required to solve a case, write a
 NetCDF or HDF5 file, or plot one.
 

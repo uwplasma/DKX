@@ -34,12 +34,14 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Callable
 
 # The JAX backend is imported below; dkx/runtime.py explains why this is here.
 from .runtime import configure as _configure_runtime
 
 _configure_runtime()
 
+import jax  # noqa: E402
 import jax.numpy as jnp  # noqa: E402
 import numpy as np  # noqa: E402
 
@@ -263,6 +265,26 @@ def _harmonics_bhat_jax(
     dzeta_basis = jnp.where(parity3, dzeta_factor * sin_a, -dzeta_factor * cos_a)
     db_hat_dzeta = jnp.sum(amp3 * dzeta_basis, axis=0)
     return b_hat, db_hat_dtheta, db_hat_dzeta
+
+def require_zeta_resolution(
+    geometry: FluxSurfaceGeometry, field: Callable[[jnp.ndarray], FluxSurfaceGeometry], zeta: jnp.ndarray
+) -> None:
+    """Refuse one toroidal point for a field that varies in ``zeta``.
+
+    ``B`` would keep the variation while the ``zeta`` derivatives of ``f`` vanish:
+    neither the axisymmetric problem nor the three-dimensional one.  ``geometry = field(zeta)``
+    is compared with the field one radian further, where no harmonic ``cos(n zeta)`` returns to its value
+    at zero.  File spectra are not truncated at one point, so they are refused as well.
+    """
+    if zeta.shape[0] != 1:
+        return
+    here, there = geometry.b_hat, field(zeta + 1.0).b_hat
+    if not isinstance(here, jax.core.Tracer) and float(jnp.max(jnp.abs(there - here))) > 1e-10 * float(jnp.max(here)):
+        raise ValueError(
+            "Nzeta = 1 needs an axisymmetric field, and |B| varies in zeta on this surface: raise Nzeta "
+            "(resolution.zeta), or remove the toroidal variation (geometryScheme 1: epsilon_h = 0; "
+            "noise in a namelist run's equilibrium file: min_Bmn_to_load)."
+        )
 
 def _grid_mode_mask(
     *,

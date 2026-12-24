@@ -367,6 +367,8 @@ def configure(*, jax_x64: bool | None = None) -> None:
             # reached 782 MB over 64k entries on a development machine -- and the
             # remedy is to delete the directory, which loses nothing but compile
             # time.  Paying 60% on every run to avoid it is the worse trade.
+        # Before the first trace: solvax works around CPU hangs of jax before 0.12.
+        import solvax  # noqa: F401, PLC0415
     except ImportError:
         # A caller can legitimately configure the environment on a machine with
         # no JAX -- packaging checks and documentation builds do. The env-var

@@ -26,8 +26,10 @@ inp = dkx.load_sfincs_input("input.namelist")       # typed, validated SfincsInp
 
 The typed parser is `dkx.inputs.SfincsInput` (`dkx.load_sfincs_input`). Group
 and key names match case-insensitively. Each typed field takes its Python type
-from its default. Two behaviours matter:
+from its default. Three behaviours matter:
 
+- **A group name stands alone on its line.** `&general RHSMode = 3 /` is refused;
+  put each assignment and the closing `/` on the lines after `&general`.
 - **Species arrays** accept indexed assignment (`Zs(2) = 6.0`) and are folded
   into vectors; the number of species is the number of `Zs` entries.
 - **Unknown keys are kept, not typed.** A key that is not a typed field of a

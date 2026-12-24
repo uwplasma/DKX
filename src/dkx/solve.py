@@ -102,6 +102,7 @@ from dkx.structured_direct import (  # noqa: E402,F401  (re-exported: dkx.solve 
     CoupledSolver,
     _coupled_route_fits,
     _is_traced,
+    _parity_reducible,
     _resolve_subsystem_batch,
     _rhs_confined_to_lowest_blocks,
     _tier1_budget_bytes,
@@ -132,6 +133,7 @@ from dkx.solve_common import (  # noqa: E402,F401  (re-exported: dkx.solve API)
 from dkx.solve_structured import (  # noqa: E402,F401  (re-exported: dkx.solve API)
     Tier1Solver,
     _generated_full_factor_bytes,
+    _parity_sectors,
     _solve_generated_full,
     _solve_tier1,
     _solve_tier1_truncated,
@@ -205,13 +207,30 @@ def _auto_route_structural(
     if not ok:
         return "block_tridiagonal" if _coupled_route_fits(op, budget_gb) else "gmres"
     budget_bytes, _ = _tier1_budget_bytes(budget_gb)
-    if _uniform_nxi_for_x(op) and tier1_peak_memory_bytes(op) <= budget_bytes:
-        return "block_tridiagonal"
     keep = _keep_lowest(op, keep_lowest)
     sup_ok, _sup_reason = _truncation_supported(op, keep)
+    if _uniform_nxi_for_x(op) and tier1_peak_memory_bytes(op) <= budget_bytes:
+        return "block_tridiagonal"
     if sup_ok and int(op.rhs_mode) in (1, 2, 3):
         return "block_tridiagonal_truncated"
     return "gmres"
+
+def _moments_take_truncated(op: KineticOperator, keep: int, moments_only: bool, supported: bool) -> bool:
+    """Whether a caller that reads only the written moments takes the truncated
+    route although the full bands fit.
+
+    The lowest ``keep`` Legendre blocks carry every RHSMode 1/2/3 drive and
+    every written moment (:func:`dkx.structured_direct._keep_lowest`), and the
+    truncated elimination returns exactly those blocks. With ``keep == Nxi`` it
+    would recover the whole state at a higher cost than the full bands, and with
+    fewer blocks than the default it would drop part of a moment (``L = 3`` of
+    the RHSMode 1 momentum flux). It is taken only where its chains are half
+    size (:func:`_parity_reducible`): with full-size chains it saves memory but not time (19 x 31 x 48 x 5 with
+    ``E_r``: 29 to 34 s against 18 to 20 s for the full bands).
+    """
+    return (moments_only and supported and _keep_lowest(op, None) <= keep < op.n_xi
+            and int(op.rhs_mode) in (1, 2, 3) and _parity_reducible(op))
+
 
 def auto_solve_peak_memory_bytes(
     op: KineticOperator,
@@ -250,6 +269,7 @@ def _auto_route(
     keep_lowest: int | None,
     subsystem_batch: int | str = "auto",
     emit: Callable[[str], None] | None = _print_flushed,
+    moments_only: bool = False,
 ) -> str:
     """Pick the route for ``method="auto"`` and print a Fortran-style one-liner.
 
@@ -277,7 +297,18 @@ def _auto_route(
     budget_bytes, budget_gb_val = _tier1_budget_bytes(budget_gb)
     peak_gb = peak / 2.0**30
     uniform = _uniform_nxi_for_x(op)
-    if uniform and peak <= budget_bytes:
+    keep = _keep_lowest(op, keep_lowest)
+    sup_ok, sup_reason = _truncation_supported(op, keep)
+
+    def rhs_valid() -> bool:
+        # Under trace the RHS support is unreadable; trust the structural RHSMode
+        # 1/2/3 guarantee (drives on l <= 2, moments on l <= 3).
+        rhs_ok = _rhs_confined_to_lowest_blocks(op, rhs2d, keep)
+        return rhs_ok if rhs_ok is not None else (int(op.rhs_mode) in (1, 2, 3))
+
+    moments = (_moments_take_truncated(op, keep, moments_only, sup_ok) and rhs_valid()
+               and _parity_sectors(op, rhs2d) == (-1,))
+    if uniform and peak <= budget_bytes and not moments:
         if emit is not None:
             emit(
                 f"[dkx.solve] structured direct route: full factorization; "
@@ -286,15 +317,11 @@ def _auto_route(
             )
         return "block_tridiagonal"
 
-    keep = _keep_lowest(op, keep_lowest)
-    sup_ok, sup_reason = _truncation_supported(op, keep)
-    rhs_ok = _rhs_confined_to_lowest_blocks(op, rhs2d, keep)
-    # Under trace the RHS support is unreadable; trust the structural RHSMode
-    # 1/2/3 guarantee (drives on l <= 2, moments on l <= 3).
-    rhs_valid = rhs_ok if rhs_ok is not None else (int(op.rhs_mode) in (1, 2, 3))
-    if sup_ok and rhs_valid:
+    if sup_ok and rhs_valid():
         because = (
-            "non-uniform Nxi_for_x (per-subsystem n_blocks = Nxi_for_x[ix]; "
+            "the caller reads only the moments"
+            if moments
+            else "non-uniform Nxi_for_x (per-subsystem n_blocks = Nxi_for_x[ix]; "
             "the full bands do not support the ramp)"
             if not uniform
             else f"peak estimate {peak_gb:.2f} GB > budget {budget_gb_val:.1f} GB "
@@ -423,6 +450,7 @@ def solve(
     precond: tuple[Callable, Callable] | None = None,
     factors: Any = None,
     transpose: bool = False,
+    outputs: str = "state",
 ) -> SolveResult:
     """Solve ``K x = rhs`` with the selected solver policy.
 
@@ -654,6 +682,19 @@ def solve(
             this route cannot, because it never iterates.  Reuse across
             operators is a host decision --- nothing here refreshes on its own,
             and no default changes.
+        outputs: what the caller reads from the result. ``"state"`` (default)
+            is the whole solution vector and leaves every route as it was.
+            ``"moments"`` declares that only the written moments are read
+            (fluxes, flows, the bootstrap current, the transport matrix), all
+            of which live on the lowest Legendre blocks: ``method="auto"``
+            then takes the truncated structured direct route also when the
+            full bands fit, wherever that route is valid and eliminates
+            half-size chains (a stellarator-symmetric deck without ``E_r``, on
+            concrete inputs), and the returned vector is zero above the
+            retained blocks. It never changes an explicitly requested
+            ``method``, a solve with stored ``factors``, one with
+            ``tier1_keep_lowest = Nxi``, or a traced, transposed or
+            differentiable solve.
         transpose: solve ``A^T x = rhs`` instead of ``A x = rhs``, on the two
             direct routes, from the same factors.  This is the adjoint of
             §5.2: with ``factors`` from the primal, a gradient's linear algebra
@@ -703,6 +744,8 @@ def solve(
         raise ValueError(
             f"unknown method {method!r}; use 'auto' (default), 'direct', or 'iterative'"
         )
+    if outputs not in ("state", "moments"):
+        raise ValueError(f"outputs must be 'state' or 'moments'; got {outputs!r}")
     if not np.isfinite(tol) or tol < 0.0:
         raise ValueError(f"tol must be finite and nonnegative; got {tol!r}")
     if not np.isfinite(atol) or atol < 0.0:
@@ -772,6 +815,8 @@ def solve(
             tier1_keep_lowest,
             subsystem_batch,
             emit,
+            # The truncated elimination has no transposed or recorded adjoint solve.
+            moments_only=outputs == "moments" and not (transpose or differentiable),
         )
     if method != "auto":
         route_reason = f"requested method {method!r}"
@@ -782,7 +827,12 @@ def solve(
             tier1_available(op)[1] or "no structured direct route fits the memory budget"
         ) + "; recycled Krylov (gcrot)"
     elif chosen == "block_tridiagonal_truncated":
-        route_reason = "auto: truncated block-Thomas direct solve (full bands do not fit or Nxi_for_x is ramped)"
+        # Only the moments rule picks this route when the full bands were available.
+        bands_fit = (_uniform_nxi_for_x(op)
+                     and tier1_peak_memory_bytes(op) <= _tier1_budget_bytes(tier1_memory_budget_gb)[0])
+        route_reason = "auto: truncated block-Thomas direct solve (" + (
+            "only the moments are read" if outputs == "moments" and bands_fit
+            else "full bands do not fit or Nxi_for_x is ramped") + ")"
     else:
         route_reason = f"auto: {chosen} direct solve (operator is block-tridiagonal in Legendre index and fits the memory budget)"
     if factors is not None and not isinstance(
@@ -814,12 +864,15 @@ def solve(
                 recycle = jax.device_put(recycle, target_device)
 
     if chosen in ("block_tridiagonal", "block_tridiagonal_truncated"):
-        if chosen == "block_tridiagonal":
-            result = _solve_tier1(
+        def solve_full():
+            return _solve_tier1(
                 op, rhs2d, tol=tol, atol=atol, differentiable=differentiable,
                 check_adjoint=check_adjoint, adjoint_residual_factor=adjoint_residual_factor,
                 record_adjoint=record_adjoint, factors=factors, transpose=transpose, emit=emit,
             )
+
+        if chosen == "block_tridiagonal":
+            result = solve_full()
         else:
             keep = _keep_lowest(op, tier1_keep_lowest)
             if differentiable and keep == op.n_xi:
@@ -876,6 +929,17 @@ def solve(
                         res, rhs2d, tol, atol, op, x, emit, correction=correction,
                     )
                     result = replace(result, x=x, residual_norms=res, converged=converged)
+                if (method == "auto" and not differentiable and not result.converged
+                        and _uniform_nxi_for_x(op)
+                        and tier1_peak_memory_bytes(op) <= _tier1_budget_bytes(tier1_memory_budget_gb)[0]):
+                    # The moments rule chose truncation although the full bands
+                    # fit. They round less at low collisionality.
+                    chosen = "block_tridiagonal"
+                    route_reason = ("auto: full block-Thomas direct solve (the truncated "
+                                    "solve for the moments missed the tolerance)")
+                    if emit is not None:
+                        emit(f"[dkx.solve] {route_reason}")
+                    result = solve_full()
         if method == "auto" and not result.converged and not differentiable:
             # Structured elimination has no pivoting across blocks: on
             # near-singular systems (e.g. a nu_n=0 collisionless deck, whose

@@ -71,6 +71,26 @@ decision. The full factorization is charged 2.5 times its band storage
 `tier1_memory_budget_gb`, default 8 GB (`DKX_TIER1_MEMORY_BUDGET_GB`); the default
 matches the validated HSX head-to-head (`tools/benchmarks/tier1_hsx_head_to_head.py`).
 
+A caller that reads only the written moments can say so with
+`solve(..., outputs="moments")`. `auto` then takes the truncated elimination
+also when the full bands fit, wherever it is valid and its chains are half
+size (a stellarator-symmetric deck without $E_r$, on concrete inputs; see
+below). On a `19 x 31` surface with $N_\xi = 48$ and five speeds that takes
+about a third of the time or less and a quarter of the memory; decks well
+below `13 x 21 x 48` gain no time. For $\nu_n \ge 8.5\times10^{-5}$ the moments
+agree with the full-band route to $10^{-6}$ relative: $10^{-12}$ at moderate
+collisionality and $7\times10^{-8}$ at the lower end, where the full bands are
+the closer of the two to the sparse direct referee. With
+full-size chains the truncated sweep saves memory but not time, so those
+decks keep the full bands. At lower collisionality
+rounding can leave the truncated solve just above `tol`; `auto` then solves
+with the full bands before it tries an iterative route. The returned state is zero above the retained
+blocks, so the default stays `outputs="state"`, and an explicit `method`,
+stored `factors`, `keep_lowest = Nxi` or below its default, or a traced,
+transposed or differentiable solve is never rerouted.
+The monoenergetic database, which reads the transport matrix only, asks for
+moments.
+
 Each decision prints one line, for example
 `[dkx.solve] memory-bounded structured direct route: truncated block-Thomas (keep_lowest=4); ...`,
 so a log shows which route ran and why. An explicit `method` that cannot handle

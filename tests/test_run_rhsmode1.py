@@ -370,4 +370,5 @@ def test_run_profile_write_path_builds_operator_once(
     )
 
     assert run.output_path is not None and run.output_path.exists()
-    assert counts == {"build": 1, "grids": 1, "geometry": 1, "extras": 1, "moments": 1}
+    # Nzeta = 1: the field is evaluated at a second toroidal angle to refuse one that varies there.
+    assert counts == {"build": 1, "grids": 1, "geometry": 2, "extras": 1, "moments": 1}
