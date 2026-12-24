@@ -61,6 +61,7 @@ import math
 import os
 import subprocess
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Callable
 
 # The JAX backend is imported below; dkx/runtime.py explains why this is here.
@@ -193,6 +194,23 @@ def _host_memory_bytes() -> float | None:
     except (ValueError, OSError, AttributeError):
         return None
 
+def _cgroup_available_bytes(own: str = "/proc/self/cgroup", root: str = "/sys/fs/cgroup") -> float:
+    """Memory left under the tightest cgroup v2 limit of this process (containers, Slurm, systemd), or infinity."""
+    left = math.inf
+    try:
+        path = next(line[3:].strip("/") for line in Path(own).read_text().splitlines() if line.startswith("0::"))
+    except (OSError, StopIteration):
+        return left
+    for group in (Path(root, path), *Path(root, path).parents):
+        try:  # page cache on the inactive list is given back before the limit kills
+            limit = float((group / "memory.max").read_text().replace("max", "inf"))
+            stat = dict(line.split() for line in (group / "memory.stat").read_text().splitlines())
+            used = float((group / "memory.current").read_text()) - float(stat["inactive_file"])
+        except (OSError, ValueError, KeyError):
+            continue
+        left = min(left, max(limit - used, 0.0))
+    return left
+
 def _available_memory_bytes() -> float | None:
     """Memory the OS can hand out *now*, or ``None`` where it cannot be read.
 
@@ -209,7 +227,7 @@ def _available_memory_bytes() -> float | None:
         with open("/proc/meminfo", encoding="ascii") as handle:
             for line in handle:
                 if line.startswith("MemAvailable:"):
-                    return float(line.split()[1]) * 1024.0
+                    return min(float(line.split()[1]) * 1024.0, _cgroup_available_bytes())
     except (OSError, ValueError, IndexError):
         pass
     try:  # macOS: free + inactive + speculative are all reclaimable
@@ -277,14 +295,19 @@ def coarse_preconditioner_factor_bytes(op: KineticOperator) -> float:
     return blocks * (m * m * 8.0 + m * 4.0)  # LU + int32 pivots
 
 def _coarse_generated_peak_bytes(op: KineticOperator) -> float:
-    """Bound on the dense-factor bytes the *generated* coarse route holds per subsystem.
+    """Memory of one application of the *generated* coarse route, its arguments included.
 
-    One Schur checkpoint per ``cs = ceil(sqrt(Nxi))`` rows plus one segment's
-    recomputed factors: ``Nxi / cs + 3 cs`` blocks against the bands' ``3 Nxi``.
+    Arguments: four dense ``(TZ, TZ)`` arrays for each of the ``S X`` subsystems (streaming and
+    three drift parts), the ExB block and the state.  Working memory, for one subsystem at a time:
+    one Schur checkpoint per ``cs = ceil(sqrt(Nxi))`` rows and one segment's recomputed factors,
+    ``Nxi / cs + 3 cs`` blocks against the bands' ``3 Nxi``, and 18 blocks to generate and
+    eliminate a row.  The 18 is not derived: XLA on CPU takes 15 to 17.  GPU is not measured, so
+    this number is printed and no route is chosen on it.
     """
-    _n_s, _n_x, n_xi, n_t, n_z = op.f_shape
+    n_s, n_x, n_xi, n_t, n_z = op.f_shape
     cs = math.isqrt(n_xi - 1) + 1 if n_xi > 1 else 1
-    return (-(-n_xi // cs) + 3 * cs) * (n_t * n_z) ** 2 * 8.0
+    blocks = 4 * n_s * n_x + 1 + -(-n_xi // cs) + 3 * cs + 18
+    return (blocks * (n_t * n_z) ** 2 + op.f_size) * 8.0
 
 def _coarse_bands_fit(
     op: KineticOperator, itemsize: int = 8, *, indexed_in_loop: bool = False,
@@ -387,8 +410,8 @@ def _coarse_generated_fallback_message(
         f"{_coarse_route_preamble(op, gpu_krylov_memory)}"
         f"Schur LU estimate {coarse_preconditioner_factor_bytes(op) / 2**30:.1f} GiB "
         f"at float64 also fails admission. Using solvax "
-        f"block_thomas_checkpointed_fn, estimated dense-factor storage "
-        f"{_coarse_generated_peak_bytes(op) / 2**30:.2f} GiB per (species, x) subsystem. "
+        f"block_thomas_checkpointed_fn, estimated memory "
+        f"{_coarse_generated_peak_bytes(op) / 2**30:.2f} GiB. "
         f"Each Krylov application repeats the elimination instead of reusing factors."
         f"{_coarse_memory_scope()}"
     )
@@ -1386,16 +1409,18 @@ def _apply_reusable_coarse_factors(facs, gen, v, *, transpose, n_xi, lengths, ba
 def _apply_generated_coarse(gen, v, *, transpose, n_xi, batch, n_tz, drop_l_coupling):
     """The checkpointed route: each application eliminates the generated rows again.
 
-    Serial over the 5-10 subsystems on purpose: vmap would broadcast the generator,
-    which computes all (S, X) blocks internally, to (S, X, TZ, TZ) per lane -- exactly
-    the storage this route avoids.
+    ``lax.map`` over the stacked subsystems, as in :func:`_coarse_row_stats`: one trace, and
+    one subsystem's blocks and checkpoints live at a time.
     """
     coef, subs, floor, gamma = gen
-    g = v.reshape(batch, n_xi, n_tz)
-    return jnp.stack([
-        block_thomas_checkpointed_fn(f, n_xi, g[b], transpose=transpose)
-        for b, f in enumerate(_coarse_pinned_block_fns(coef, n_xi, subs, floor, gamma, drop_l_coupling))
-    ]).reshape(v.shape)
+
+    def eliminate(chain):
+        sub, floor_b, gamma_b, rhs = chain
+        block_fn = _coarse_subsystem_block_fn(
+            coef, n_xi, sub, drop_l_coupling=drop_l_coupling, floor=floor_b, gamma=gamma_b)
+        return block_thomas_checkpointed_fn(block_fn, n_xi, rhs, transpose=transpose)
+
+    return jax.lax.map(eliminate, (subs, floor, gamma, v.reshape(batch, n_xi, n_tz))).reshape(v.shape)
 
 
 def build_coarse_preconditioner(
@@ -1599,7 +1624,6 @@ def build_coarse_preconditioner(
         # pinned chain from generated rows and materialize no band; they differ in
         # what survives the elimination, which is what decides whether the result
         # can be applied tens of times per solve or has to be rebuilt each time.
-        gen_data = (list(zip(*subs)), floor, gamma)
         reusable = _coarse_factors_fit(op, **memory)
         logging.getLogger(__name__).info(
             _coarse_reusable_fallback_message(op, gpu_krylov_memory) if reusable
@@ -1616,7 +1640,7 @@ def build_coarse_preconditioner(
             # The generators are rebuilt inside the factorization and the apply from
             # their arrays, so the factors keep none: their ``block_fn`` would close
             # over the stream and ExB blocks the route avoided storing.
-            gen = (coef, *gen_data)
+            gen = (coef, list(zip(*subs)), floor, gamma)
             factors, lengths = _factor_coarse_active_chains(
                 gen, rows=_coarse_row_layout(op), n_xi=n_xi, drop_l_coupling=bool(drop_l_coupling)
             )
@@ -1636,7 +1660,7 @@ def build_coarse_preconditioner(
 
         else:
 
-            gen = (coef, *gen_data)
+            gen = (coef, subs, floor, gamma)
             static = _interned((("n_xi", n_xi), ("batch", batch), ("n_tz", n_tz),
                                 ("drop_l_coupling", bool(drop_l_coupling))))  # fmt: skip
 

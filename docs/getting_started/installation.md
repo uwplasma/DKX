@@ -6,8 +6,8 @@ DKX is a Python package built on JAX. It needs Python 3.10 or later.
 pip install dkx
 ```
 
-The install pulls in everything a run needs: `jax>=0.6.2` (not 0.10.* or 0.11.0), `numpy>=2.1`, `scipy`,
-`h5py`, `netCDF4`, `matplotlib`, `rich` and `solvax>=0.40.0`
+The install pulls in everything a run needs: `jax>=0.6.2`, `numpy>=2.1`, `scipy`,
+`h5py`, `netCDF4`, `matplotlib`, `rich` and `solvax>=0.44.1`
 (`pyproject.toml`). No optional extra is required to solve a case, write a
 NetCDF or HDF5 file, or plot one.
 
@@ -58,11 +58,10 @@ only with SOLVAX 0.25.0 or later and PyMUMPS installed; see
 
 ## GPU
 
-Install the CUDA build of JAX that matches the driver, and exclude the releases
-that DKX does not accept, for example
+Install the CUDA build of JAX that matches the driver, for example
 
 ```console
-pip install -U dkx "jax[cuda12]!=0.10.*,!=0.11.0.*"
+pip install -U "jax[cuda12]"
 ```
 
 No DKX change is needed; the same solves run on the accelerator. A single

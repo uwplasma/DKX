@@ -82,7 +82,9 @@ agree with the full-band route to $10^{-6}$ relative: $10^{-12}$ at moderate
 collisionality and $7\times10^{-8}$ at the lower end, where the full bands are
 the closer of the two to the sparse direct referee. With
 full-size chains the truncated sweep saves memory but not time, so those
-decks keep the full bands. The returned state is zero above the retained
+decks keep the full bands. At lower collisionality
+rounding can leave the truncated solve just above `tol`; `auto` then solves
+with the full bands before it tries an iterative route. The returned state is zero above the retained
 blocks, so the default stays `outputs="state"`, and an explicit `method`,
 stored `factors`, `keep_lowest = Nxi` or below its default, or a traced,
 transposed or differentiable solve is never rerouted.

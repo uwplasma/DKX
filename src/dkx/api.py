@@ -536,7 +536,12 @@ def bounce_averaged_transport(
 
     Returns:
         A :class:`dkx.bounce_averaged.BounceAveragedTransport`
-        (``.epsilon_eff``, ``.epsilon_eff_32``, ``.gamma_c``, ...).
+        (``.epsilon_eff``, ``.epsilon_eff_32``, ``.gamma_c``, ``.n_wells``, ...).
+        With more than ``max_wells`` trapping wells on a field line, ``.gamma_c`` and
+        the ripples are ``nan`` under ``jit``, ``grad`` or ``vmap``.
+
+    Raises:
+        ValueError: a concrete call finds more than ``max_wells`` trapping wells.
     """
     from .bounce_averaged import bounce_averaged_transport as _bounce_averaged_transport  # noqa: PLC0415
 

@@ -56,7 +56,7 @@ tangential drifts, Phi1 and transport matrices: `dkx input.namelist` writes `sfi
 
 ```bash
 pip install dkx                    # CPU
-pip install -U dkx "jax[cuda12]!=0.10.*,!=0.11.0.*"  # NVIDIA GPUs
+pip install -U "jax[cuda12]"       # add for NVIDIA GPUs
 dkx doctor                         # checks the environment
 ```
 

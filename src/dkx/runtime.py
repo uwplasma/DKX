@@ -70,7 +70,7 @@ def _check_numpy() -> None:
             f"dkx needs numpy>=2.1 (jax's own requirement); found {numpy.__version__}. "
             "numpy 1.x crashes inside ml_dtypes at 'import jax'. Fix the "
             "environment with:\n"
-            "    pip install -U 'numpy>=2.1' 'jax!=0.10.*,!=0.11.0.*'\n"
+            "    pip install -U 'numpy>=2.1' jax\n"
             "or, better, install into a clean environment rather than the "
             "Anaconda base one:\n"
             "    conda create -n dkx python=3.12 -y && conda activate dkx\n"
@@ -367,6 +367,8 @@ def configure(*, jax_x64: bool | None = None) -> None:
             # reached 782 MB over 64k entries on a development machine -- and the
             # remedy is to delete the directory, which loses nothing but compile
             # time.  Paying 60% on every run to avoid it is the worse trade.
+        # Before the first trace: solvax works around CPU hangs of jax before 0.12.
+        import solvax  # noqa: F401, PLC0415
     except ImportError:
         # A caller can legitimately configure the environment on a machine with
         # no JAX -- packaging checks and documentation builds do. The env-var

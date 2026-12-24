@@ -50,6 +50,7 @@ from dkx.coarse_precond import (
     _coarse_generated_peak_bytes,
     _coarse_reusable_fallback_message,
     _available_memory_bytes,
+    _cgroup_available_bytes,
     _host_memory_bytes,
     build_coarse_preconditioner,
     coarse_preconditioner_band_bytes,
@@ -120,13 +121,27 @@ def test_generating_the_rows_stores_an_order_of_magnitude_less():
     """The reason the fallback exists at all, stated as the two sizes.
 
     The bands hold ``3 Nxi`` dense blocks per subsystem; the checkpointed
-    elimination holds ``Nxi/cs + 3 cs`` with ``cs ~ sqrt(Nxi)``, which is what
-    turns 53.3 GB into something a 24 GB machine can run.
+    elimination holds ``Nxi/cs + 3 cs`` with ``cs ~ sqrt(Nxi)`` for one subsystem
+    at a time, which is what turns 53.3 GB into something a 24 GB machine can run.
     """
     op = _load_op("pas_1species_PAS_noEr_tiny_scheme1")
     tall = replace(op, n_xi=400, n_xi_for_x=jnp.full(op.n_x, 400))
-    per_subsystem = coarse_preconditioner_band_bytes(tall) / (tall.n_species * tall.n_x)
-    assert _coarse_generated_peak_bytes(tall) < 0.1 * per_subsystem
+    assert _coarse_generated_peak_bytes(tall) < 0.1 * coarse_preconditioner_band_bytes(tall)
+
+
+def test_the_one_shot_route_holds_one_subsystem_at_a_time(monkeypatch):
+    """The printed estimate covers XLA's arguments and buffers of one application, by at most 30%."""
+    monkeypatch.setattr(coarse_precond, "_coarse_memory_budget", lambda: 1.0)
+    calls = {}
+    monkeypatch.setattr(coarse_precond, "_apply_generated_coarse", lambda gen, v, **kw: calls.update(args=(gen, v), kw=kw) or v)
+    op = _small_op()
+    solve_coarse, _ = build_coarse_preconditioner(op)
+    solve_coarse(op.rhs().reshape(-1))
+    monkeypatch.undo()
+    program = coarse_precond._apply_generated_coarse.lower(*calls["args"], **calls["kw"]).compile()
+    memory = program.memory_analysis()
+    held = memory.temp_size_in_bytes + memory.argument_size_in_bytes
+    assert held <= _coarse_generated_peak_bytes(op) <= 1.3 * held
 
 
 def test_keeping_only_the_schur_lu_is_a_third_of_the_bands():
@@ -689,3 +704,19 @@ def test_coarse_gpu_guards_charge_the_krylov_workspace():
     factor_peak = 2 * factors + workspace
     assert _coarse_factors_fit(op, gpu_krylov_memory=(factor_peak, workspace))
     assert not _coarse_factors_fit(op, gpu_krylov_memory=(factor_peak - 1, workspace))
+
+
+def test_available_memory_stops_at_the_tightest_cgroup_limit(tmp_path) -> None:
+    """A job of 8 GiB inside a slice of 6 GiB: every ancestor's ``memory.max`` binds, and inactive page cache is free."""
+    gib = 2**30
+    own = tmp_path / "self"
+    own.write_text("0::/slice/job\n")
+    for group, limit, current, cache in (("slice/job", 8 * gib, 2 * gib, gib), ("slice", 6 * gib, 3 * gib, 0)):
+        (tmp_path / group).mkdir(parents=True, exist_ok=True)
+        (tmp_path / group / "memory.max").write_text(f"{limit}\n")
+        (tmp_path / group / "memory.current").write_text(f"{current}\n")
+        (tmp_path / group / "memory.stat").write_text(f"anon 0\ninactive_file {cache}\n")
+    assert _cgroup_available_bytes(str(own), str(tmp_path)) == 3 * gib
+    (tmp_path / "slice" / "memory.max").write_text("max\n")
+    assert _cgroup_available_bytes(str(own), str(tmp_path)) == 7 * gib
+    assert _cgroup_available_bytes(str(tmp_path / "absent"), str(tmp_path)) == float("inf")

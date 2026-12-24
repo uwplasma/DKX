@@ -31,8 +31,8 @@ dkx doctor
 
 `dkx doctor` reports the install, the machine and its devices, runs a small
 solve with its gradient on each device, and exits non-zero if a blocking
-check fails. For an NVIDIA GPU use
-`pip install -U dkx "jax[cuda12]!=0.10.*,!=0.11.0.*"`. From a clone: `pip install -e .`
+check fails. For an NVIDIA GPU add
+`pip install -U "jax[cuda12]"`. From a clone: `pip install -e .`
 ({doc}`../getting_started/installation`).
 
 ## What a case is

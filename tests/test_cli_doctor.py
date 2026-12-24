@@ -96,20 +96,6 @@ def test_doctor_warns_about_the_known_traps(report) -> None:
         assert phrase in text, phrase
 
 
-def test_doctor_and_every_install_command_exclude_the_jax_releases_that_can_hang(report) -> None:
-    fake = copy.deepcopy(report)
-    for version, warned in (("0.9.2", False), ("0.10.0", True), ("0.10.2", True), ("0.11.0", True), ("0.11.1", False)):
-        fake["packages"]["jax"] = version
-        assert ("can hang on the CPU" in "\n".join(doctor._warnings(fake))) is warned, version
-    requirement = re.search(r'"jax(>=[^"]*)"', (REPO / "pyproject.toml").read_text(encoding="utf-8"))[1]
-    excluded = [part for part in requirement.split(",") if part.startswith("!=")]
-    files = [REPO / "README.md", *(REPO / "docs").rglob("*.md"), *(REPO / "src" / "dkx").rglob("*.py")]
-    commands = [line for f in files for line in re.findall(r"pip install.*\bjax\b.*", f.read_text(encoding="utf-8"))]
-    assert excluded and len(commands) >= 5
-    for line in commands:
-        assert all(part in line for part in excluded), line
-
-
 def test_a_gpu_hidden_on_purpose_gets_no_reinstall_advice(monkeypatch, report) -> None:
     """``CUDA_VISIBLE_DEVICES=`` or ``JAX_PLATFORMS=cpu`` on a GPU node is a choice, not a CPU-only jaxlib."""
     fake = copy.deepcopy(report)
@@ -358,9 +344,9 @@ def test_doctor_names_each_way_an_install_can_be_broken(monkeypatch) -> None:
     assert rows["jax"] == ("fail", "missing") and rows["h5py"] == ("warn", "not installed")
     assert rows["float64"][0] == "fail" and rows["devices"][0] == "fail"
     monkeypatch.setattr(metadata, "version", lambda name: "0.39.0" if name == "solvax" else "1")
-    assert ("fail", "solvax", "0.39.0 is below the 0.40.0 floor") in doctor.checks()
-    monkeypatch.setattr(metadata, "version", lambda name: "0.40.0" if name == "solvax" else "1")
-    assert ("ok", "solvax", "0.40.0") in doctor.checks()
+    assert ("fail", "solvax", "0.39.0 is below the 0.44.1 floor") in doctor.checks()
+    monkeypatch.setattr(metadata, "version", lambda name: "0.44.1" if name == "solvax" else "1")
+    assert ("ok", "solvax", "0.44.1") in doctor.checks()
     monkeypatch.setattr(metadata, "version", lambda name: (_ for _ in ()).throw(metadata.PackageNotFoundError(name)))
     assert ("fail", "solvax", "missing; every canonical solve needs it") in doctor.checks()
 

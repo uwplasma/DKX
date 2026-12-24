@@ -843,8 +843,7 @@ def _dstar_lookup(
     collisionality, so they are interpolated log-log in ``nuPrime``;
     ``d31_star``/``d13_star`` change sign and are interpolated linearly in
     ``log(nuPrime)``.  The ``EStar`` axis is linear.  Queries are clamped to
-    the grid (the tests exercise in-range lookups; extrapolation is
-    deliberately flat).
+    the grid; :func:`energy_convolution` refuses an ``EStar`` range that matters.
     """
     log_nu = jnp.log(jnp.asarray(db.nu_prime, dtype=jnp.float64))
     er_grid = jnp.asarray(db.e_star, dtype=jnp.float64)
@@ -861,6 +860,11 @@ def _dstar_lookup(
     d13 = _bilinear(log_nu, er_grid, jnp.asarray(db.d13_star, dtype=jnp.float64), q_nu, q_er)
     d31 = _bilinear(log_nu, er_grid, jnp.asarray(db.d31_star, dtype=jnp.float64), q_nu, q_er)
     return d11, d13, d31, d33
+
+#: Largest share of an energy integral that may use a clamped ``EStar``. It bounds the error only where the
+#: clamped coefficient is the larger one, as for D11 above the table; below a table that starts at EStar > 0 it does not.
+_E_STAR_OUTSIDE_SHARE = 0.01
+
 
 def energy_convolution(
     db: MonoenergeticDatabase,
@@ -973,9 +977,25 @@ def energy_convolution(
         d31 = jnp.where(iota_signed < 0.0, -1.0, 1.0) * d31s * d31_b
         d33 = d33s * d33_ps
 
+        # E* ~ 1/x, so the slowest nodes always leave the table; refuse only where they count.
+        grid = jnp.asarray(db.e_star, dtype=jnp.float64)
+        slack = 1e-12 * jnp.max(jnp.abs(grid))
+        outside = (e_star_x < jnp.min(grid) - slack) | (e_star_x > jnp.max(grid) + slack)
+        size = jnp.abs(quad * jnp.stack([d11, d13, d31, d33]))  # absolute values: D13 and D31 change sign
+        total = jnp.sum(size, axis=1)
+        share = jnp.max(jnp.sum(size * outside, axis=1) / jnp.where(total > 0.0, total, 1.0))
+        if not isinstance(share, jax.core.Tracer) and float(share) > _E_STAR_OUTSIDE_SHARE:
+            raise ValueError(
+                f"species {s}: {100 * float(share):.0f}% of an energy integral lies at EStar outside the table "
+                f"[{float(jnp.min(grid)):.3g}, {float(jnp.max(grid)):.3g}] (EStar = {float(e_star_x[0] * x_q[0]):.3g}/x "
+                "here). Build the database with an e_star_grid that covers it, sign included; on a "
+                "stellarator-symmetric field D* is even in E_r and abs(dphi_hat_dpsi_hat) gives the same result."
+            )
+        in_table = jnp.where(share > _E_STAR_OUTSIDE_SHARE, jnp.nan, 1.0)
+
         h2 = x_q * x_q
         def integral(kernel: jnp.ndarray, weight: jnp.ndarray) -> jnp.ndarray:
-            return jnp.sum(quad * kernel * weight)
+            return in_table * jnp.sum(quad * kernel * weight)
 
         one = jnp.ones_like(x_q)
         l_s = jnp.stack(

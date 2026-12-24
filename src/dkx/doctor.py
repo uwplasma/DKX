@@ -30,7 +30,7 @@ from importlib import metadata
 
 _PYTHON_FLOOR = (3, 10)
 #: pyproject's floor; older versions fail deep inside a solve, not at import.
-_SOLVAX_FLOOR = (0, 40, 0)
+_SOLVAX_FLOOR = (0, 44, 1)
 _PACKAGES = (("jax", True), ("jaxlib", True), ("numpy", True), ("scipy", True), ("equinox", True),
              ("rich", True), ("h5py", False), ("netCDF4", False), ("matplotlib", False),
              ("booz_xform_jax", False))
@@ -386,7 +386,7 @@ def _warnings(report: dict) -> list[str]:
                        f"{report['packages'].get('jaxlib', '?')} and the driver.")
         else:
             out.append(f"{gpu}: this is a CPU-only jaxlib with no CUDA plugin; install the CUDA build "
-                       "(pip install -U dkx \"jax[cuda12]!=0.10.*,!=0.11.0.*\") in this environment.")
+                       "(pip install -U \"jax[cuda12]\") in this environment.")
     gpus = sum(1 for d in report["devices"] if d["id"].split(":")[0] in ("cuda", "gpu", "rocm"))
     on_node = slurm.get("SLURM_GPUS_ON_NODE", "")
     if on_node.isdigit() and gpus and int(on_node) > gpus:
@@ -422,10 +422,6 @@ def _warnings(report: dict) -> list[str]:
         if (0, 5, 0) <= _version_tuple(jax_version) < (0, 8, 2):
             out.append(f"jax {jax_version} constant-folds a gather of a jit-captured array to wrong values "
                        "on the CPU (jax-ml/jax#33479, fixed in 0.8.2); upgrade jax where possible.")
-        if (0, 10, 0) <= _version_tuple(jax_version) < (0, 11, 1):
-            out.append(f"jax {jax_version} can hang on the CPU in batched linear solves; install another "
-                       "release (pip install -U \"jax!=0.10.*,!=0.11.0.*\", on an NVIDIA GPU "
-                       "\"jax[cuda12]!=0.10.*,!=0.11.0.*\").")
     except ValueError:
         pass
     if gpus and env.get("XLA_PYTHON_CLIENT_PREALLOCATE", "true").lower() not in ("false", "0"):

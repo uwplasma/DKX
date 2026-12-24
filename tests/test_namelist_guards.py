@@ -37,6 +37,7 @@ _BASE_DECK = """
 /
 &geometryParameters
   geometryScheme = 1
+  epsilon_h = 0
 {geometryParameters}/
 &speciesParameters
   Zs = 1
@@ -464,3 +465,39 @@ def test_value_forms_dkx_does_not_read_raise_with_key_and_line(lines: str) -> No
             read(text)
     with pytest.raises(ValueError, match=rf"^Line {line}: "):
         _operator(text)
+
+
+@pytest.mark.parametrize("parse", [parse_raw_deck, parse_sfincs_input_text])
+def test_an_equals_sign_inside_quotes_is_part_of_the_value(parse) -> None:
+    general = parse("&general\n  outputFilename = 'nu=1,Er=2.h5'  RHSMode = 3\n/\n").group("general")
+    values = {key.lower(): value for key, value in general.items()}
+    assert values == {"outputfilename": "nu=1,Er=2.h5", "rhsmode": 3}
+
+
+@pytest.mark.parametrize("parse", [parse_raw_deck, parse_sfincs_input_text])
+@pytest.mark.parametrize("text", ["&general RHSMode = 3\n/\n", "&general RHSMode = 3 /\n"])
+def test_values_on_the_group_line_are_refused(parse, text: str) -> None:
+    with pytest.raises(ValueError, match=r"^Line 2: '&general RHSMode = 3"):
+        parse("\n" + text)
+
+
+def test_one_toroidal_point_needs_an_axisymmetric_field() -> None:
+    """With one ``zeta`` point the ``zeta`` derivatives of f vanish, so a helical |B| term is refused."""
+    from dkx.drift_kinetic import kinetic_operator_from_namelist
+    from dkx.magnetic_geometry import FluxSurfaceGeometry, require_zeta_resolution
+
+    with pytest.raises(ValueError, match="Nzeta = 1 needs an axisymmetric field"):
+        kinetic_operator_from_namelist(parse_raw_deck(deck(geometryParameters="epsilon_h = 0.05")))
+    with pytest.raises(ValueError, match="Nzeta = 1 needs an axisymmetric field"):  # d|B|/dzeta = 0 at zeta = 0 for m = 0
+        kinetic_operator_from_namelist(parse_raw_deck(deck(geometryParameters="epsilon_h = 0.05\n  helicity_l = 0")))
+    zeta = np.zeros(1)  # a Boozer spectrum with the ripple (m, n) = (0, 1), and without it
+    def boozer(ripple):
+        return lambda z: FluxSurfaceGeometry.from_fourier(
+            theta=np.arange(9) * 2 * np.pi / 9, zeta=z, bmnc=np.array([1.0, -0.1, ripple]), m=np.array([0, 1, 0]),
+            n=np.array([0, 0, 1]), n_periods=5, iota=0.4, g_hat=1.0, i_hat=0.0)
+    with pytest.raises(ValueError, match="Nzeta = 1 needs an axisymmetric field"):
+        require_zeta_resolution(boozer(0.05)(zeta), boozer(0.05), zeta)
+    require_zeta_resolution(boozer(0.0)(zeta), boozer(0.0), zeta)
+    kinetic_operator_from_namelist(parse_raw_deck(deck(geometryParameters="epsilon_h = 0")))
+    kinetic_operator_from_namelist(
+        parse_raw_deck(deck(geometryParameters="epsilon_h = 0.05", resolutionParameters="Nzeta = 5")))
