@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import functools
 import math
+import warnings
 
 # The JAX backend is imported below; dkx/runtime.py explains why this is here.
 from .runtime import configure as _configure_runtime
@@ -239,6 +241,12 @@ def _scale_factors(*, m: np.ndarray, n_over_nfp: np.ndarray, helicity_n: int, he
         scaled = ((n != 0) & (n * int(helicity_l) != m * int(helicity_n))) | (n == 0)
     return np.where(scaled, float(ripple_scale), 1.0)
 
+
+@functools.cache
+def _warn_once(message: str) -> None:
+    warnings.warn(message, stacklevel=3)
+
+
 def _vmec_included_modes(
     *,
     w: VmecWout,
@@ -287,7 +295,13 @@ def _vmec_included_modes(
     if option not in {1, 2}:
         raise ValueError("VMEC_Nyquist_option must be 1 (skip Nyquist) or 2 (include Nyquist).")
     if option == 1:
-        include = include & (np.abs(xm) < float(w.mpol)) & (np.abs(xn / float(w.nfp)) <= float(w.ntor))
+        inside = (np.abs(xm) < float(w.mpol)) & (np.abs(xn / float(w.nfp)) <= float(w.ntor))
+        include = include & inside
+        table = np.abs(w.bmnc) if w.bmns is None else np.hypot(w.bmnc, w.bmns)
+        largest = np.max(table[~inside, 1:] / np.abs(w.bmnc[0, 1:]), initial=0.0)  # half mesh, any surface
+        if largest > 0.0:
+            _warn_once(f"VMEC_Nyquist_option = 1 cuts {int(np.sum(~inside))} of {inside.size} |B| harmonics of the "
+                       f"wout, the largest {largest:.1e} of B00; option 2 keeps them.")
     idx = np.nonzero(include)[0].astype(np.int32)
     if idx.size == 0:
         raise ValueError("No VMEC modes were included (min_Bmn_to_load too large?).")

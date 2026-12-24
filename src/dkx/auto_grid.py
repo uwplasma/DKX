@@ -164,7 +164,8 @@ def field_shapes(format_: str, file: Path, surfaces: Sequence[float], base_dir: 
                 )
             else:
                 geometry = FluxSurfaceGeometry.from_vmec(
-                    source, theta=grids.theta, zeta=grids.zeta, psi_n_wish=psi, vmec_radial_option=0
+                    source, theta=grids.theta, zeta=grids.zeta, psi_n_wish=psi,
+                    vmec_radial_option=0, vmec_nyquist_option=2,
                 )
             shapes.append(_shape_from_surface(geometry, nfp))
         return tuple(shapes)

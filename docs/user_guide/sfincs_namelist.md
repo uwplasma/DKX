@@ -291,6 +291,7 @@ into a native case ({doc}`inputs`). The translation is real, not a rename:
 - `Ntheta`, `Nzeta`, `Nxi`, `Nx`, `Nxi_for_x_option` and `solverTolerance`
   carry over to `[resolution]` and `solver.relative_tolerance`.
 - A VMEC or Boozer path is written relative to the destination case file.
+- `VMEC_Nyquist_option` carries over to `geometry.vmec_nyquist_option`, so the case solves on the deck's spectrum.
 
 Conversion refuses rather than approximating. Each refusal names the namelist
 key. The deck must use:
@@ -301,7 +302,7 @@ key. The deck must use:
 | `geometryScheme` | explicit; 1–4, 5, 11 or 12 (13 carries an inline spectrum a case cannot hold) |
 | scheme 1–4 parameters (`epsilon_*`, `iota`, `GHat`, `helicity_*`, `psiAHat`, ...) | their defaults; a case names the analytic model only by token |
 | `VMECRadialOption` | 0 (interpolate to the surface) |
-| `VMEC_Nyquist_option`, `min_Bmn_to_load`, `rippleScale` | defaults |
+| `min_Bmn_to_load`, `rippleScale` | defaults |
 | `Delta`, `alpha` | the reference-set values |
 | `Krook`, `EParallelHat`, `EParallelHatSpec` | zero |
 | `includePhi1` | `.false.` |
