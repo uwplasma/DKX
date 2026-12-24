@@ -17,9 +17,6 @@ from jax import config as jax_config
 import pytest
 
 jax_config.update("jax_enable_x64", True)
-# VMEX's host solve runs JAX inside a callback and can deadlock with asynchronous dispatch.
-# JAX reads this setting once, at its first operation, so it belongs here and not in a test.
-jax_config.update("jax_cpu_enable_async_dispatch", False)
 
 
 def _ensure_reference_goldens() -> None:

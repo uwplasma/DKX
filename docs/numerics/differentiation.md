@@ -392,13 +392,6 @@ through the Boozer transform and an exact structured drift-kinetic solve on
 each surface. `examples/advanced/QA_optimization_bootstrap_dkx.py` runs it.
 The workflow is in {doc}`../tutorials/08_phi1_bootstrap_gradients`.
 
-On the CPU, use VMEX 0.17 or later and import `vmex.core` before the first JAX
-operation. Otherwise an equilibrium solve outside `jax.jit` can hang, because it
-runs JAX inside a host callback. This includes the solves of a `VmecProblem`
-with a `KineticBootstrapMismatch` term, also with VMEX 0.18.2. Calling
-`jax.config.update("jax_cpu_enable_async_dispatch", False)` before the first
-operation has the same effect as the early import.
-
 `examples/advanced/ambipolar_bootstrap_dkx.py` uses a demonstration grid. Its
 check shows that the Jacobian matches the discrete equations, not that the
 derivative is converged. At fixed surfaces it changes by +31 % ($s = 0.29$) and
