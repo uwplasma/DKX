@@ -596,10 +596,11 @@ def test_legacy_schema_key_is_ignored_when_one() -> None:
 
 
 def test_recorded_example_case_ids_survive_the_implicit_version() -> None:
+    # the two VMEC cases changed ID when they began to read the full Nyquist tables
     recorded = {
         "tutorials/02_cli_case.toml": "2ca9e2e8db568238b5230334709e5141b9ca13149f63d0caeae86632f3a86343",
-        "tutorials/04_vmec_geometry.toml": "579b31bb76b2482f925d5dc9e14ce7a861525acceef8ae106908278a63f18811",
-        "tutorials/08_ambipolar_er_w7x.toml": "508e9513e8e4e0859deac7fe3743a47eff6949c1201d49085ec55940b240f5f2",
+        "tutorials/04_vmec_geometry.toml": "676a01967dd46cf38a0bcb3106d96218fed90c47f2f19c0f7b6365652cb1bfe9",
+        "tutorials/08_ambipolar_er_w7x.toml": "af6b6d84c59ac023a82ff6e2386a1d414c5eca5d71df0928d088ec7308982296",
         "tutorials/13_convergence.toml": "2dd31e8e33222b4e7ed126ed9721986b0b099fdf2c2ab52d5f600cab0958ec2e",
     }
     for name, case_id in recorded.items():

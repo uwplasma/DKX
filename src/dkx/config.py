@@ -280,7 +280,8 @@ class Case:
         data = asdict(self)
         data.pop("source_path", None)
         data.pop("_case_id", None)
-        if data["geometry"]["vmec_nyquist_option"] == 2:
+        # A VMEC case always records which spectrum it reads; other formats have no choice to record.
+        if data["geometry"]["format"] != "vmec":
             data["geometry"].pop("vmec_nyquist_option")
         # Option 1 has always been the case execution default.  Omitting it
         # from canonical content preserves existing schema-v1 case IDs while

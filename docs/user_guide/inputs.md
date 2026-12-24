@@ -120,7 +120,7 @@ and `[scan]` are optional.
 | `format` | string | required | `analytic`, `vmec`, `boozer` | source of the magnetic field |
 | `file` | string | required | non-empty | for `analytic`, a built-in model name; otherwise a path to a VMEC `wout_*.nc` or a Boozer `.bc` file, resolved relative to the case file's directory |
 | `surfaces` | array of numbers | required | each in $[0, 1]$, unique | normalized toroidal flux $\psi_N$ of each flux surface |
-| `vmec_nyquist_option` | integer | `2` | `1`, `2` (VMEC only) | `2` reads the full Nyquist tables of the `wout`; `1`, the SFINCS default, keeps only $m <$ `mpol`, $\lvert n\rvert \le$ `ntor` and warns. `2` is omitted from the canonical case |
+| `vmec_nyquist_option` | integer | `2` | `1`, `2` (VMEC only) | `2` reads the full Nyquist tables of the `wout`; `1`, the SFINCS default, keeps only $m <$ `mpol`, $\lvert n\rvert \le$ `ntor` and warns. Every VMEC case records it in the canonical case |
 
 The built-in analytic models are `tokamak`, `lhd_standard`, `lhd_inward` and
 `w7x_standard` (hyphens and case are ignored). They are the SFINCS
