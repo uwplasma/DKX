@@ -182,7 +182,7 @@ class KineticBootstrapCurrent:
         if not np.isfinite(self.reference_current) or self.reference_current <= 0.0:
             raise ValueError("reference_current must be finite and positive.")
         self._cache: tuple[Any, np.ndarray] | None = None
-        self._grid_checked = False
+        self._grid_warned = False
 
     # -- plasma and deck ------------------------------------------------------
 
@@ -290,16 +290,18 @@ class KineticBootstrapCurrent:
         return values
 
     def _warn_if_coarse(self, equilibrium: Path) -> None:
-        """Say once if the grid is below the one the automatic-resolution rule asks for on these surfaces."""
-        if self._grid_checked:
+        """Warn, once, at the first equilibrium on which the grid is below what the automatic-resolution rule asks for.
+
+        Until then every new equilibrium is read again, about 20 ms for three surfaces.
+        """
+        if self._grid_warned:
             return
-        self._grid_checked = True
         import warnings  # noqa: PLC0415
 
         from dkx.auto_grid import choose_grid, field_shapes  # noqa: PLC0415
         from dkx.config import SpeciesConfig  # noqa: PLC0415
 
-        shapes = field_shapes("vmec", equilibrium, [float(s) for s in self.surfaces], equilibrium.parent)
+        shapes = field_shapes("vmec", equilibrium.resolve(), [float(s) for s in self.surfaces], Path.cwd())
         if shapes is None:  # unreadable: the solve reports that itself
             return
         ne, te, ti = ([_polynomial(c, float(s))[0] for s in self.surfaces] for c in
@@ -314,6 +316,7 @@ class KineticBootstrapCurrent:
                 f"KineticBootstrapCurrent solves on {used} (n_theta, n_zeta, n_xi, n_x), below the {grid.sizes} the "
                 f"automatic-resolution rule asks for on these surfaces{wanted}; <j.B> may not be converged. "
                 "Refine `resolution` and compare.", UserWarning, stacklevel=3)
+            self._grid_warned = True  # only now: an unreadable file or a warning raised as an error leaves it to do
 
     @staticmethod
     def _wout_path(eq: Any, work: Path) -> Path:
