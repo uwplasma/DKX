@@ -193,11 +193,12 @@ def test_the_coarse_guards_count_the_krylov_programs_copy_of_the_factors(monkeyp
     op = _load_op("quick_2species_FPCollisions_noEr")
     b = op.rhs().reshape(-1)
 
-    def temp(precond) -> float:
-        def run(pc, op, b):
-            return solvax.krylov._gcrot_impl(op.apply, b, precond=pc, m=30, k=10, rtol=1e-8, max_restarts=3).x
+    def temp(precond, factors=()) -> float:
+        def run(factors, op, b):
+            pc = precond and (lambda v: jax.core.eval_jaxpr(precond, factors, v)[0])
+            return solvax.gcrot(op.apply, b, precond=pc, m=30, k=10, rtol=1e-8, max_restarts=3).x
 
-        return jax.jit(run).lower(precond, op, b).compile().memory_analysis().temp_size_in_bytes
+        return jax.jit(run).lower(factors, op, b).compile().memory_analysis().temp_size_in_bytes
 
     unpreconditioned = temp(None)
     fits, factors_fit = cp._coarse_bands_fit, cp._coarse_factors_fit
@@ -208,9 +209,10 @@ def test_the_coarse_guards_count_the_krylov_programs_copy_of_the_factors(monkeyp
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
             precond, _ = build_coarse_preconditioner(op, retain_speed_triangle=route == "triangle")
-        packed = solvax._reuse._pack(precond)
-        stored = sum(leaf.nbytes for leaf in packed.leaves if leaf.ndim >= 3)
-        assert temp(packed) - unpreconditioned <= (charged + 0.1) * stored, route
+        traced = jax.make_jaxpr(precond)(b)  # the factors become arguments of the program
+        stored = sum(leaf.nbytes for leaf in traced.consts if leaf.ndim >= 3)
+        assert stored > 0
+        assert temp(traced.jaxpr, traced.consts) - unpreconditioned <= (charged + 0.1) * stored, route
 
     # One copy fits this budget; retaining a second copy during the solve does not.
     factors = cp.coarse_preconditioner_factor_bytes(op)
