@@ -63,7 +63,7 @@ TARGET_BETA = 0.015
 # |dJ_r/dE_r| (slope of the radial current at the root) accepted as a real root; a
 # nearly omnigenous field has J_r flat in E_r and no reliable root:
 KINETIC_SURFACES = (0.3, 0.6)
-KINETIC_RESOLUTION = None  # the coarse default grid: usage only, compare finer grids
+KINETIC_RESOLUTION = None
 ER_INITIAL = -2.0
 ER_TOLERANCE = 0.05
 MIN_ROOT_SLOPE = 1e-7
