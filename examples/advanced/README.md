@@ -45,6 +45,8 @@ modes 1 then 2, ten evaluations each) one run took 30 minutes: objective
 1.2e-3 -> 1.2e-4 on the `ns = 101` re-solve. The optimized equilibrium carries
 the pitch-angle-scattering current, 1.5-1.6 times Redl's at `s = 0.25-0.75`:
 the operator's known excess, not a physical difference.
+The re-solve refines the equilibrium only: `f_boot` is still on the coarse kinetic
+grid, and its convergence was not checked here.
 
 ![Bootstrap current before and after](../../docs/_static/figures/readme/QA_optimization_bootstrap_dkx.png)
 
