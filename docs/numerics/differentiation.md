@@ -392,6 +392,13 @@ through the Boozer transform and an exact structured drift-kinetic solve on
 each surface. `examples/advanced/QA_optimization_bootstrap_dkx.py` runs it.
 The workflow is in {doc}`../tutorials/08_phi1_bootstrap_gradients`.
 
+`examples/advanced/ambipolar_bootstrap_dkx.py` uses a demonstration grid. Its
+check shows that the Jacobian matches the discrete equations, not that the
+derivative is converged. At fixed surfaces it changes by +31 % ($s = 0.29$) and
++8 % ($s = 0.63$) from the grid of its test (`MPOL = 5`, `NS = 13`) to
+`MPOL = 7`, `NS = 37`. It is not converged at $s = 0.63$, and convergence is
+not established at $s = 0.29$.
+
 With `ambipolar=True`, called as `term.residuals_state(state, rt)` the roots are found
 inside the traced program, starting from `er_initial`. Finding them on the host first,
 warm-started, and passing them in keeps the warm start: `roots = term.roots(state, rt)`, then
