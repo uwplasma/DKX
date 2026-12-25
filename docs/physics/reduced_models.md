@@ -25,6 +25,11 @@ normalization (Beidler et al., Nucl. Fusion 51, 076001, 2011): $D_{11}$ against 
 equivalent-tokamak plateau value, $D_{31}$ and $D_{13}$ against the banana-regime bootstrap
 value, and $D^*_{33} \to 1$ in the collisional limit. `energy_convolution` integrates the
 database over a Maxwellian to give the thermal transport matrix per species.
+The lookup clamps a finite $\nu'$ outside the grid to its edge without a message, and NaN gives NaN. To check your
+own nodes, call `dkx.monoenergetic.warn_if_nu_prime_outside(db, nu_prime)` before the compiled part: it returns
+the fraction outside the grid, including NaN, and warns above 1 %. Then extend `nu_prime_grid` for finite nodes, and repair
+nodes that are not finite.
+`nu_prime_outside_fraction` is the same without the warning, for use inside `jax.jit`.
 Unless the deck sets `thetaDerivativeScheme`/`zetaDerivativeScheme`, the
 database uses spectral (Fourier) angular derivatives, the discretization MONKES
 uses; it converges like MONKES (HSX to 3% at $19\times41\times64$ instead of
