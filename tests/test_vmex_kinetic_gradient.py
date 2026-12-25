@@ -17,8 +17,11 @@ is involved:
 
 from __future__ import annotations
 
+import gc
 import json
+import weakref
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import jax
@@ -27,6 +30,7 @@ import numpy as np
 import pytest
 
 import dkx
+from dkx import bootstrap
 from dkx.run import profile_moments_from_operator
 from dkx.solve import solve
 from dkx.units import PARALLEL_CURRENT
@@ -101,7 +105,7 @@ def test_boozer_spectrum_to_bootstrap_gradient_matches_central_differences() -> 
 
     # The objective's batched form: its forward derivative is the reverse
     # Jacobian applied to the tangent, so jacfwd and jacrev agree to round-off.
-    rows = batched_with_reverse_jvp(lambda _, p, scale: scale * current(p), jnp.zeros(1))
+    rows = partial(batched_with_reverse_jvp(lambda _, p, scale: scale * current(p)), jnp.zeros(1))
     forward = np.asarray(jax.jacfwd(rows, argnums=(0, 1))(p0[None], 2.0)[0])
     np.testing.assert_allclose(forward[0, 0], 2.0 * gradient, rtol=1e-10)
     np.testing.assert_allclose(rows(p0[None], 2.0), [2.0 * float(value(p0))], rtol=1e-12)
@@ -264,3 +268,42 @@ def test_ambipolar_traced_row_holds_no_callback() -> None:
                                          resolution=dict(Ntheta=n, Nzeta=n, Nxi=n_xi, NL=4, Nx=3))  # fmt: skip
         np.testing.assert_allclose(j, plain.current_profiles(state, rt)[2], rtol=1e-9)
     assert _relative(float(currents[0][0]), 1e6 * float(row(state, roots)[0])) > 0.1
+
+
+@pytest.mark.slow
+def test_objects_share_the_row_programs_and_are_freed() -> None:
+    """A second object on another surface, with other profiles, compiles nothing and leaves nothing behind."""
+    vj = pytest.importorskip("vmex")
+    pytest.importorskip("booz_xform_jax.jax_api", reason="needs booz_xform_jax >= 0.4")
+    from vmex import optimize as opt
+    from vmex.core.bootstrap import KineticProfiles
+
+    inp = vj.VmecInput.from_file(SEED).change_resolution(mpol=3, ntor=2, ntheta=10, nzeta=8)
+    inp = replace(inp, ns_array=np.array([13]), ftol_array=np.array([1e-10]), niter_array=np.array([5000]))
+    equilibrium = opt.solve_equilibrium(inp)
+    state, rt = equilibrium.state, equilibrium.runtime
+    freed = []
+
+    def solved(s, t0, er_tol=0.05):
+        profiles = KineticProfiles(N0 * np.array([1, 0, 0, 0, 0, -1.0]), t0 * np.array([1, -1.0]),
+                                   t0 * np.array([1, -1.0]))  # fmt: skip
+        term = KineticBootstrapMismatch(profiles, [s], mismatch=False, ambipolar=True, er_tol=er_tol,
+                                        resolution=dict(Ntheta=5, Nzeta=5, Nxi=8, NL=4, Nx=3))  # fmt: skip
+        freed.append(weakref.ref(term))
+        roots = term.roots(state, rt)
+        gradient = jax.grad(lambda st: term.residuals_state(st, rt, roots)[0])(state)
+        return [np.asarray(v) for v in (roots[0], term.residuals_state(state, rt, roots), *jax.tree_util.tree_leaves(gradient))]
+
+    def compiled():
+        return [f._cache_size() for f in (bootstrap._row_tables, bootstrap._row_roots, bootstrap._row_currents)]
+
+    first, programs = solved(0.375, T0), compiled()
+    other = solved(0.625, 0.8 * T0)
+    assert compiled() == programs
+    assert not np.allclose(first[1], other[1])
+    solved(0.375, T0, er_tol=1e-3)  # an option of the search: only that program compiles again
+    assert [b - a for a, b in zip(programs, compiled())] == [0, 1, 0]
+    for a, b in zip(first, solved(0.375, T0)):  # nothing left over from the other objects
+        np.testing.assert_array_equal(a, b)
+    gc.collect()
+    assert not any(ref() for ref in freed)

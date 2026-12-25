@@ -14,6 +14,7 @@ import jax
 import numpy as np
 import pytest
 
+from dkx import bootstrap
 from dkx.bootstrap import KineticBootstrapMismatch
 from dkx.drift_kinetic import kinetic_operator_from_namelist
 from dkx.inputs import SfincsInput
@@ -46,7 +47,7 @@ def _newton(operator, curve, er0, **options):
         e = op.dphi_hat_dpsi_hat_kinetic / unit
         return curve(e), 2.0 * e
 
-    return [np.asarray(v) for v in jax.jit(lambda e0: term._newton(evaluate, operator, e0))(er0)]
+    return [np.asarray(v) for v in jax.jit(lambda e0: bootstrap._newton(term._search(), evaluate, operator, e0))(er0)]
 
 
 def test_newton_stays_on_the_branch_it_starts_on_and_returns_the_slopes(operator) -> None:
@@ -131,8 +132,8 @@ def _grid_check(monkeypatch, currents, converged=(True,) * 4):
     monkeypatch.setattr(KineticBootstrapMismatch, "_kinetic", kinetic)
     term = KineticBootstrapMismatch(Profiles(), [0.2, 0.4, 0.6, 0.8], ambipolar=True)
     rt = SimpleNamespace(setup=SimpleNamespace(s_full=np.linspace(0, 1, 31)), resolution=SimpleNamespace(nfp=2))
-    term._stager = (rt, lambda state: ({"iota": np.ones(4)}, 1.0), {"key": 0})
-    term._roots[0] = (lambda *_: (ROOTS, np.ones(4), np.ones(4), np.array(converged)), None)
+    term._stage = lambda state, rt: (None, None, {"iota": np.ones(4)}, 1.0)
+    monkeypatch.setattr(bootstrap, "_row_roots", lambda *_: (ROOTS, np.ones(4), np.ones(4), np.array(converged)))
     return term, rt, solved
 
 
