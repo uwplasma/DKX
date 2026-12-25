@@ -10,8 +10,8 @@ Their kinetic grids are coarse and show usage only. Agreement of a current betwe
 two grids does not establish agreement of its gradient: compare the gradient itself
 before an optimization relies on it. The equilibrium has to be refined too: on one
 surface of one quasi-isodynamic equilibrium, at `mboz = nboz = 10`, the bootstrap
-current was +1.21 kA T/m^2 with `ns = 31`, `ftol = 1e-10` and -12.54 with `ns = 91`,
-`ftol = 1e-16`, both at `mpol = ntor = 9`
+current at each calculation's own ambipolar root was +1.21 kA T/m^2 with `ns = 31`,
+`ftol = 1e-10` and -12.54 with `ns = 91`, `ftol = 1e-16`, both at `mpol = ntor = 9`
 ([table](../../docs/physics/reduced_models.md)).
 
 | Script | What it does | Runtime |
