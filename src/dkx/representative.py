@@ -169,6 +169,7 @@ _MONOENERGETIC_TEMPLATE = """&general
   inputRadialCoordinate = 3
   rN_wish = 0.5
   VMECRadialOption = 1
+  VMEC_Nyquist_option = 2
   min_Bmn_to_load = 0
 /
 &speciesParameters
@@ -202,6 +203,7 @@ _PROFILE_TEMPLATE = """&general
   geometryScheme = 5
   equilibriumFile = "{equilibrium}"
   VMECRadialOption = 0
+  VMEC_Nyquist_option = 2
   inputRadialCoordinate = 3
   rN_wish = 0.5
 /
