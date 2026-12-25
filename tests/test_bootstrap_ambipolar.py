@@ -82,8 +82,8 @@ def test_the_host_report_refuses_after_a_traced_search() -> None:
 
 
 def test_the_ambipolar_row_has_its_own_default_grid() -> None:
-    """Nx = 4 is 30% off at E_r != 0 (measured on the QI seed); the default keeps Nx = 5."""
-    assert KineticBootstrapMismatch(Profiles(), ambipolar=True).resolution["Nx"] == 5
+    """Nx = 4 is 30% off at E_r != 0 (measured on the QI seed); the default uses Nx = 7."""
+    assert KineticBootstrapMismatch(Profiles(), ambipolar=True).resolution["Nx"] == 7
     assert KineticBootstrapMismatch(Profiles()).resolution["Nx"] == 4
     assert KineticBootstrapMismatch(Profiles(), ambipolar=True, resolution={"Nx": 3}).resolution == {"Nx": 3}
 
