@@ -677,6 +677,17 @@ def _solve_tier1(
     converged = _converged_flag(
         res, rhs2d_value, tol, atol, op, x2d, emit, correction=correction_check,
     )
+    if compiled and correction_check is not None and not converged and op.rhs_mode == 3 and not _is_traced(x2d, op.d_hat):
+        # At low collisionality one correction leaves a monoenergetic solve above
+        # the gate. Try one more from the original residual before Krylov, and
+        # keep it only if the same admission passes.
+        first, x2d = x2d, x2d + correction()
+        again = _residual_norms_compiled(op, x2d, rhs2d_value, transpose=transpose)
+        converged = _converged_flag(
+            again, rhs2d_value, tol, atol, op, x2d, emit, correction=correction,
+        )
+        x2d, res = (x2d, again) if converged else (first, res)
+        _say(emit, f"[dkx.solve] second correction {'accepted' if converged else 'refused'}: residuals {np.asarray(again)}")
     if reused and not converged:
         # The stored elimination belongs to a neighbouring operator and the
         # refinement above did not make up the difference. The staleness test is
