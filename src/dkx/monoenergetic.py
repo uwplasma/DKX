@@ -146,7 +146,9 @@ __all__ = [
     "monoenergetic_database",
     "monoenergetic_database_from_operator",
     "monoenergetic_dstar_from_transport_matrix",
+    "nu_prime_outside_fraction",
     "save_database",
+    "warn_if_nu_prime_outside",
 ]
 
 DATABASE_SCHEMA = "dkx.monoenergetic_database.v1"
@@ -833,6 +835,40 @@ def _bilinear(
         + v10 * fx * (1.0 - fy)
         + v11 * fx * fy
     )
+
+
+def nu_prime_outside_fraction(db: MonoenergeticDatabase, nu_prime: jnp.ndarray) -> jnp.ndarray:
+    """Fraction of ``nuPrime`` nodes outside the database grid, including NaN; 0 for no nodes (AD/jit-safe).
+
+    The lookup clamps a finite node outside the grid to its edge, while NaN gives NaN.
+    """
+    nu_grid = jnp.asarray(db.nu_prime, dtype=jnp.float64)
+    if nu_grid.size == 0:
+        raise ValueError("the monoenergetic database has no nuPrime values")
+    q = jnp.asarray(nu_prime, dtype=jnp.float64)
+    inside = (q >= jnp.min(nu_grid)) & (q <= jnp.max(nu_grid))  # False for NaN
+    return jnp.sum(~inside) / max(q.size, 1)
+
+
+def warn_if_nu_prime_outside(db: MonoenergeticDatabase, nu_prime: jnp.ndarray, *, threshold: float = 0.01) -> float:
+    """:func:`nu_prime_outside_fraction` on the host, with a warning when it exceeds ``threshold``.
+
+    Call it outside compiled code: it waits for the values.  No lookup calls it.
+    """
+    frac = float(nu_prime_outside_fraction(db, nu_prime))
+    if frac > float(threshold):
+        q, grid = np.asarray(nu_prime, dtype=np.float64), np.asarray(db.nu_prime, dtype=np.float64)
+        finite = q[np.isfinite(q)]
+        span = f"finite nodes span [{finite.min():.3e}, {finite.max():.3e}]" if finite.size else "no finite node"
+        warnings.warn(
+            f"{100.0 * frac:.1f}% of the nuPrime nodes are outside the database grid, including "
+            f"{int(np.isnan(q).sum())} NaN ({span}, grid [{grid.min():.3e}, {grid.max():.3e}]); "
+            "extend nu_prime_grid for finite nodes, and repair nodes that are not finite.",
+            UserWarning,
+            stacklevel=2,
+        )
+    return frac
+
 
 def _dstar_lookup(
     db: MonoenergeticDatabase, nu_prime: jnp.ndarray, e_star: jnp.ndarray
