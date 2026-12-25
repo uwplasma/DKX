@@ -390,11 +390,12 @@ class KineticBootstrapCurrent:
 #: angular grid is not converged here: refine ``Ntheta``/``Nzeta`` next.
 DEFAULT_TRACED_RESOLUTION: dict[str, int] = {"Ntheta": 11, "Nzeta": 11, "Nxi": 48, "NL": 4, "Nx": 4}
 #: Grid of the ambipolar row (spectral angles).  At a prescribed ``E_r`` of -5 and -1 kV/m
-#: (beta = 1.5%), ``<j.B>`` on quasi-axisymmetric, quasi-helical and tokamak fields is within
-#: 2.3% of finer grids at s = 0.6, 8% at s = 0.3 and 16% at s = 0.19; ``Nx = 7`` brings all
-#: three within 4%.  For fields with a small bootstrap current, such as quasi-isodynamic ones,
-#: pass a finer ``resolution`` until :meth:`KineticBootstrapMismatch.check_grid` no longer warns.
-DEFAULT_AMBIPOLAR_RESOLUTION: dict[str, int] = {"Ntheta": 9, "Nzeta": 9, "Nxi": 32, "NL": 4, "Nx": 5}
+#: (beta = 1.5%), ``<j.B>`` with ``Nx = 5`` on quasi-axisymmetric, quasi-helical and tokamak
+#: fields is within 2.3% of finer grids at s = 0.6, 8% at s = 0.3 and 16% at s = 0.19; the
+#: default ``Nx = 7`` brings all three within 4%.  For fields with a small bootstrap current,
+#: such as quasi-isodynamic ones, pass a finer ``resolution`` until
+#: :meth:`KineticBootstrapMismatch.check_grid` no longer warns.
+DEFAULT_AMBIPOLAR_RESOLUTION: dict[str, int] = {"Ntheta": 9, "Nzeta": 9, "Nxi": 32, "NL": 4, "Nx": 7}
 
 def batched_with_reverse_jvp(function: Any, stacked: Any) -> Any:
     """``jit(vmap(function))(stacked, a, b)`` over axis 0 of ``stacked`` and ``a``, ``b`` shared.
