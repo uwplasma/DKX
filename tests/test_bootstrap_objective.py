@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
+import warnings
 
 import numpy as np
 import pytest
 
-from dkx.bootstrap import KineticBootstrapCurrent, _polynomial
+from dkx.bootstrap import DEFAULT_RESOLUTION, KineticBootstrapCurrent, _polynomial
 from dkx.units import PARALLEL_CURRENT
 
 
@@ -43,6 +45,25 @@ def test_plasma_at_uses_sfincs_normalization_and_the_rhat_chain_rule():
     # Both profiles decrease outward, so both gradients are negative.
     assert all(plasma[k] < 0.0 for k in ("dn_drhat", "dte_drhat", "dti_drhat"))
     assert plasma["dte_drhat"] == pytest.approx(-12.0 * 2.0 * np.sqrt(0.4) / a_hat)
+
+
+@pytest.mark.parametrize("prefix", ["", "~/"])  # relative and home paths, as the solve would read them
+def test_a_grid_below_the_resolution_rule_is_named_once(monkeypatch, prefix):
+    """The term solves on a fixed grid, so it has to say when the rule asks for more."""
+    monkeypatch.chdir(Path(__file__).parent)
+    monkeypatch.setenv("HOME", str(Path(__file__).parent))
+    wout = "ref/wout_up_down_asymmetric_tokamak.nc"
+    fine = dict(n_theta=101, n_zeta=101, n_xi=4001, n_x=20)
+    for resolution, expected in ((None, 1), (fine, 0)):
+        term = KineticBootstrapCurrent(_Profiles(), surfaces=[0.4], resolution=resolution or DEFAULT_RESOLUTION)
+        monkeypatch.setattr(term, "_one_surface", lambda *_args: 0.0)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            term.current_profile("ref/missing.nc")  # unreadable: must not use up the one warning
+            term.current_profile(prefix + wout)
+            named = sum("resolution rule" in str(w.message) for w in caught)
+            term.current_profile("./" + wout)  # a second equilibrium: no second warning
+        assert named == sum("resolution rule" in str(w.message) for w in caught) == expected
 
 
 def test_namelist_is_a_valid_sfincs_deck(tmp_path):
