@@ -214,6 +214,20 @@ small remainder: on one at $15 \times 45 \times 40$, going from `mboz = nboz = 6
 10 changed $|\langle j \cdot B \rangle|$ by 13% at $s = 0.18$ and 4% at $s = 0.78$, and
 16 agrees with 10 to 0.5%. The default is 10.
 
+A finer Boozer cutoff does not repair a coarse equilibrium. The table is for one surface, $s = 0.183$, of one
+quasi-isodynamic equilibrium, $\langle j \cdot B \rangle$ in kA T/m$^2$ at the ambipolar root:
+
+| VMEX equilibrium | `mboz = nboz = 6` | `mboz = nboz = 10` |
+|---|---|---|
+| `mpol = ntor = 5`, `ns = 31`, `ftol = 1e-10` | $-3.47$ | $-3.68$ |
+| `mpol = ntor = 9`, `ns = 31`, `ftol = 1e-10` | not run | $+1.21$ |
+| `mpol = ntor = 9`, `ns = 91`, `ftol = 1e-16` | $-10.99$ | $-12.54$ |
+
+Increasing the Fourier and angular resolution while retaining `ns = 31` and `ftol = 1e-10` gave a sign opposite
+to VMEX and the finer DKX calculation here. Refine the equilibrium including radial resolution and force
+tolerance, then check the current against further equilibrium and Boozer refinement separately. The effects of
+`ns` and `ftol` were not separated, and the finest equilibrium of the table is not shown to be converged.
+
 The transform keeps $m <$ `mboz` and $|n| \le$ `nboz` ($n$ per field period), and the
 angle grid then drops what it cannot hold ($m > \lfloor N_\theta / 2 \rfloor$,
 $|n| > \lfloor N_\zeta / 2 \rfloor$; nothing is dropped when $N_\zeta = 1$). A harmonic
