@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import functools
 import math
 import warnings
 
@@ -286,7 +287,7 @@ def vmec_nyquist_drop_diagnostics(
 ) -> tuple[int, float]:
     """Return ``(n_dropped_harmonics, max_dropped_b_rel)`` for ``VMEC_Nyquist_option=1``.
 
-    Counts harmonics that pass ``min_Bmn_to_load`` but would be truncated by
+    Counts nonzero harmonics that pass ``min_Bmn_to_load`` but are cut by
     ``VMEC_Nyquist_option=1`` (``|m| >= mpol`` or ``|n/nfp| > ntor``), together
     with the largest dropped ``|B_mn * scale| / |B_00|``.
     """
@@ -299,18 +300,15 @@ def vmec_nyquist_drop_diagnostics(
         helicity_l=helicity_l,
         amplitude_table=amplitude_table,
     )
-    dropped = amplitude_keep & (~nyquist_keep)
+    dropped = amplitude_keep & ~nyquist_keep & (b_rel > 0.0)
     n_dropped = int(np.count_nonzero(dropped))
     max_dropped_b_rel = float(np.max(b_rel[dropped])) if n_dropped > 0 else 0.0
     return n_dropped, max_dropped_b_rel
 
 
-def _vmec_amplitude_table_label(w: VmecWout, amplitude_table: np.ndarray | None) -> str:
-    if amplitude_table is None or amplitude_table is w.bmnc:
-        return "bmnc (cosine)"
-    if getattr(w, "bmns", None) is not None and amplitude_table is w.bmns:
-        return "bmns (sine)"
-    return "amplitude_table"
+@functools.cache
+def _warn_once(message: str) -> None:
+    warnings.warn(message, stacklevel=3)
 
 
 def _vmec_included_modes(
@@ -336,7 +334,7 @@ def _vmec_included_modes(
     ``bmns`` for the stellarator-asymmetric modes.  The ``(0,0)`` reference
     ``b00`` is always taken from ``bmnc`` (v3's ``geometry.F90``).
     """
-    scale_all, b_rel, amplitude_keep, nyquist_keep = _vmec_mode_selection_masks(
+    scale_all, _, include, inside = _vmec_mode_selection_masks(
         w=w,
         interp=interp,
         min_bmn_to_load=min_bmn_to_load,
@@ -351,21 +349,13 @@ def _vmec_included_modes(
         option = 1  # early-prototype compatibility: treat 0 as the v3 default
     if option not in {1, 2}:
         raise ValueError("VMEC_Nyquist_option must be 1 (skip Nyquist) or 2 (include Nyquist).")
-    include = amplitude_keep
     if option == 1:
-        dropped = amplitude_keep & (~nyquist_keep)
-        n_dropped = int(np.count_nonzero(dropped))
-        if n_dropped > 0:
-            max_dropped_b_rel = float(np.max(b_rel[dropped]))
-            table_label = _vmec_amplitude_table_label(w, amplitude_table)
-            warnings.warn(
-                f"VMEC_Nyquist_option=1 dropped {n_dropped} Nyquist harmonic(s) from {table_label} "
-                f"(max |B_mn|/|B_00| = {max_dropped_b_rel:.3e}); "
-                "set VMEC_Nyquist_option=2 to retain Nyquist harmonics passing min_Bmn_to_load.",
-                UserWarning,
-                stacklevel=3,
-            )
-        include = amplitude_keep & nyquist_keep
+        include = include & inside
+        table = np.abs(w.bmnc) if w.bmns is None else np.hypot(w.bmnc, w.bmns)
+        largest = np.max(table[~inside, 1:] / np.abs(w.bmnc[0, 1:]), initial=0.0)  # half mesh, any surface
+        if largest > 0.0:
+            _warn_once(f"VMEC_Nyquist_option = 1 cuts {int(np.sum(~inside))} of {inside.size} |B| harmonics of the "
+                       f"wout, the largest {largest:.1e} of B00; option 2 keeps them.")
     idx = np.nonzero(include)[0].astype(np.int32)
     if idx.size == 0:
         raise ValueError("No VMEC modes were included (min_Bmn_to_load too large?).")

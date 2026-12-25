@@ -21,6 +21,7 @@ from dkx.monoenergetic import (
     nu_prime_clamp_fraction,
     warn_if_nu_prime_clamped,
 )
+from dkx.vmec_wout import _warn_once
 
 
 def _synthetic_vmec_wout(
@@ -62,6 +63,11 @@ def _synthetic_vmec_wout(
     return w, interp
 
 
+def _included(w, interp, option=1, table=None):
+    return _vmec_included_modes(w=w, interp=interp, vmec_nyquist_option=option, min_bmn_to_load=0.0, ripple_scale=1.0,
+                                helicity_n=0, helicity_l=0, amplitude_table=table)  # fmt: skip
+
+
 def _synthetic_monoenergetic_db() -> MonoenergeticDatabase:
     nu_grid = jnp.array([1e-3, 1e-2, 1e-1, 1.0], dtype=jnp.float64)
     er_grid = jnp.array([0.0, 1e-2], dtype=jnp.float64)
@@ -93,38 +99,24 @@ def test_vmec_nyquist_drop_diagnostics_and_cosine_warning() -> None:
     assert n_dropped == 2
     assert max_b_rel == pytest.approx(0.05)
 
-    with pytest.warns(
-        UserWarning,
-        match=r"dropped 2 Nyquist harmonic\(s\) from bmnc \(cosine\).*5\.000e-02.*passing min_Bmn_to_load",
-    ):
-        idx1, _ = _vmec_included_modes(
-            w=w,
-            interp=interp,
-            vmec_nyquist_option=1,
-            min_bmn_to_load=0.0,
-            ripple_scale=1.0,
-            helicity_n=0,
-            helicity_l=0,
-        )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _warn_once.cache_clear()
+        for _ in range(2):
+            idx1, _ = _included(w, interp)
+    assert len(caught) == 1 and "cuts 2 of 4 |B| harmonics" in str(caught[0].message)
     assert list(idx1) == [0, 1]
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        idx2, _ = _vmec_included_modes(
-            w=w,
-            interp=interp,
-            vmec_nyquist_option=2,
-            min_bmn_to_load=0.0,
-            ripple_scale=1.0,
-            helicity_n=0,
-            helicity_l=0,
-        )
+        _warn_once.cache_clear()
+        idx2, _ = _included(w, interp, option=2)
     assert len(caught) == 0
     assert list(idx2) == [0, 1, 2, 3]
 
 
 def test_vmec_nyquist_drop_sine_only_mode() -> None:
-    """Asymmetric (lasym=True) sine-only Nyquist mode is diagnosed and labeled bmns (sine)."""
+    """Asymmetric (lasym=True) sine-only Nyquist mode is counted, and warned about once."""
     bmnc = np.array(
         [
             [1.0, 1.0],
@@ -145,46 +137,18 @@ def test_vmec_nyquist_drop_sine_only_mode() -> None:
     )
     w, interp = _synthetic_vmec_wout(lasym=True, bmnc=bmnc, bmns=bmns)
 
-    # Cosine table has no dropped modes passing min_bmn_to_load=1e-6.
-    n_cos, max_cos = vmec_nyquist_drop_diagnostics(w=w, interp=interp, min_bmn_to_load=1e-6)
-    assert n_cos == 0
-    assert max_cos == 0.0
-    with warnings.catch_warnings(record=True) as caught_cos:
+    # The zero cosine harmonics are not counted, the sine one is.
+    assert vmec_nyquist_drop_diagnostics(w=w, interp=interp) == (0, 0.0)
+    n_sin, max_sin = vmec_nyquist_drop_diagnostics(w=w, interp=interp, amplitude_table=w.bmns)
+    assert n_sin == 1 and max_sin == pytest.approx(0.03)
+
+    # The loader selects from both tables; the one warning still fires, once.
+    with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        idx_cos, _ = _vmec_included_modes(
-            w=w,
-            interp=interp,
-            vmec_nyquist_option=1,
-            min_bmn_to_load=1e-6,
-            ripple_scale=1.0,
-            helicity_n=0,
-            helicity_l=0,
-        )
-    assert len(caught_cos) == 0
-    assert list(idx_cos) == [0, 1]
-
-    # Sine table has 1 dropped Nyquist mode with relative amplitude 0.03.
-    n_sin, max_sin = vmec_nyquist_drop_diagnostics(
-        w=w, interp=interp, min_bmn_to_load=1e-6, amplitude_table=w.bmns
-    )
-    assert n_sin == 1
-    assert max_sin == pytest.approx(0.03)
-
-    with pytest.warns(
-        UserWarning,
-        match=r"dropped 1 Nyquist harmonic\(s\) from bmns \(sine\).*3\.000e-02.*passing min_Bmn_to_load",
-    ):
-        idx_sin, _ = _vmec_included_modes(
-            w=w,
-            interp=interp,
-            vmec_nyquist_option=1,
-            min_bmn_to_load=1e-6,
-            ripple_scale=1.0,
-            helicity_n=0,
-            helicity_l=0,
-            amplitude_table=w.bmns,
-        )
-    assert list(idx_sin) == [1]
+        _warn_once.cache_clear()
+        for table in (None, w.bmns):
+            assert list(_included(w, interp, table=table)[0]) == [0, 1]
+    assert len(caught) == 1 and "the largest 3.0e-02 of B00" in str(caught[0].message)
 
 
 def test_nu_prime_clamp_diagnostics_and_ad_jit_safety() -> None:
@@ -213,6 +177,12 @@ def test_nu_prime_clamp_diagnostics_and_ad_jit_safety() -> None:
         warnings.simplefilter("always")
         _dstar_lookup(db, out_of_range, jnp.zeros_like(out_of_range))
     assert len(caught_lookup) == 0
+
+    # A NaN node is not in range.
+    with_nan = jnp.array([jnp.nan, 1e-2], dtype=jnp.float64)
+    assert float(nu_prime_clamp_fraction(db, with_nan)) == pytest.approx(0.5)
+    with pytest.warns(UserWarning, match=r"clamped 50\.0% of quadrature nodes \(1 NaN\) \(query range \[1\.000e-02"):
+        assert warn_if_nu_prime_clamped(db, with_nan) == pytest.approx(0.5)
 
     # Traced jit + grad path: no host-concretization error, finite values & grads.
     @jax.jit

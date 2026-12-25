@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
+import warnings
 
 import numpy as np
 import pytest
@@ -807,8 +808,9 @@ def test_native_normalization_matches_the_accepted_kernel_path(
     )
 
 
+@pytest.mark.parametrize("nyquist", [1, 2])
 def test_native_vmec_reuses_file_and_grids_and_matches_scheme5(
-    monkeypatch,
+    monkeypatch, nyquist,
 ) -> None:
     """A profile reads VMEC and constructs its shape-stable grids exactly once."""
 
@@ -816,6 +818,8 @@ def test_native_vmec_reuses_file_and_grids_and_matches_scheme5(
     import dkx.phase_space as phase_space
 
     case = _vmec_case()
+    case = replace(case, geometry=replace(case.geometry, vmec_nyquist_option=nyquist))
+    dkx.vmec_wout._warn_once.cache_clear()
     original_read = magnetic_geometry.read_vmec_wout
     original_make_grids = phase_space.make_grids
     original_to_namelist = dkx.inputs.SfincsInput.to_namelist
@@ -837,8 +841,12 @@ def test_native_vmec_reuses_file_and_grids_and_matches_scheme5(
     monkeypatch.setattr(phase_space, "make_grids", counted_make_grids)
     monkeypatch.setattr("dkx.inputs.SfincsInput.to_namelist", forbidden)
     monkeypatch.setattr("dkx.run.parse_sfincs_input_text", forbidden)
-    native = dkx.run(case)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        native = dkx.run(case)
 
+    # the SFINCS cut warns once for the whole run, the full tables never
+    assert sum("VMEC_Nyquist_option = 1 cuts" in str(w.message) for w in caught) == (nyquist == 1)
     assert calls == {"read": 1, "grids": 1}
     assert (
         native.metadata["geometry_sha256"]
@@ -863,7 +871,7 @@ def test_native_vmec_reuses_file_and_grids_and_matches_scheme5(
         inputRadialCoordinate=3,
         rN_wish=float(r_n[-1]),
         VMECRadialOption=0,
-        VMEC_Nyquist_option=1,
+        VMEC_Nyquist_option=nyquist,
         Zs=[1.0],
         mHats=[mass_hat],
         nHats=[n_hat[-1]],
