@@ -402,8 +402,8 @@ DEFAULT_TRACED_RESOLUTION: dict[str, int] = {"Ntheta": 11, "Nzeta": 11, "Nxi": 4
 #: :meth:`KineticBootstrapMismatch.check_grid` no longer warns.
 DEFAULT_AMBIPOLAR_RESOLUTION: dict[str, int] = {"Ntheta": 9, "Nzeta": 9, "Nxi": 32, "NL": 4, "Nx": 7}
 
-def batched_with_reverse_jvp(function: Any) -> Any:
-    """``rows(stacked, a, b)``: ``function`` over axis 0 of ``stacked`` and ``a``, with ``b`` shared.
+def batched_with_reverse_jvp(function: Any, stacked: Any) -> Any:
+    """``jit(vmap(function))(stacked, a, b)`` over axis 0 of ``stacked`` and ``a``, ``b`` shared.
 
     ``function`` returns one scalar per row, so its exact Jacobian is one
     reverse pass per row.  The forward derivative applies that Jacobian to
@@ -411,8 +411,12 @@ def batched_with_reverse_jvp(function: Any) -> Any:
     that batches many tangents (VMEX's block Jacobian, one per boundary dof)
     then pays one adjoint solve per row, not one tangent solve per dof, and
     compiles the reverse pass once instead of a batched forward one.
-    ``stacked`` is a constant: a tangent on it is ignored.
     """
+    return jax.jit(partial(_reverse_jvp_rows(function), stacked))
+
+
+def _reverse_jvp_rows(function: Any) -> Any:
+    """``rows(stacked, a, b)`` of :func:`batched_with_reverse_jvp`; a tangent on ``stacked`` is ignored."""
     batched = jax.vmap(function, (0, 0, None))
     gradients = jax.vmap(jax.value_and_grad(function, (1, 2)), (0, 0, None))
 
@@ -559,7 +563,7 @@ def _row_current(options: _RowOptions, inputs: tuple, spectrum: dict, psi: Any) 
 def _row_currents(options: _RowOptions, stacked: tuple, spectra: dict, psi: Any) -> Any:
     """``<j.B>`` per row.  The surfaces share their shapes, so they are one batch axis of one
     compiled program rather than an unrolled loop."""
-    return batched_with_reverse_jvp(partial(_row_current, options))(stacked, spectra, psi)
+    return _reverse_jvp_rows(partial(_row_current, options))(stacked, spectra, psi)
 
 
 @partial(jax.jit, static_argnums=(0, 1))
@@ -795,13 +799,13 @@ class KineticBootstrapMismatch:
             rows, s_rows = self.rows(ns)
             with jax.ensure_compile_time_eval():  # host constants, even when first seen under a trace
                 templates = [self._template(float(s), nfp=nfp) for s in s_rows]
-            if self.momentum_correction:
-                from dkx.momentum_correction import friction_drives  # noqa: PLC0415
+                if self.momentum_correction:
+                    from dkx.momentum_correction import friction_drives  # noqa: PLC0415
 
-                # Collisions are local: the friction needs species and speed
-                # grid only, so it is computed once per row on the template.
-                self._friction[ns, nfp] = [friction_drives(t, self._template(float(s), 0, nfp), 3)
-                                      for t, s in zip(templates, s_rows)]  # fmt: skip
+                    # Collisions are local: the friction needs species and speed
+                    # grid only, so it is computed once per row on the template.
+                    self._friction[ns, nfp] = [friction_drives(t, self._template(float(s), 0, nfp), 3)
+                                          for t, s in zip(templates, s_rows)]  # fmt: skip
             self._templates[ns, nfp] = (rows, s_rows, templates)
         return self._templates[ns, nfp]
 

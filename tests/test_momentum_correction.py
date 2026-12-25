@@ -23,6 +23,8 @@ H+C6 ``<j.B>`` corrected / FP - 1, 1..5 Sonine -0.027 -0.028 -0.031 -0.025 -0.02
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -223,6 +225,25 @@ def test_bootstrap_term_collision_model_option() -> None:
     # The corrected solve runs at the fixed er_kV_per_m, so it cannot follow an ambipolar root.
     with pytest.raises(ValueError, match="ambipolar"):
         KineticBootstrapMismatch(profiles, collision_model="pas+momentum_correction", ambipolar=True)
+
+
+def test_friction_first_set_up_under_a_trace_is_concrete_and_reused() -> None:
+    import jax
+
+    from dkx.bootstrap import KineticBootstrapMismatch
+
+    profiles = SimpleNamespace(ne_coeffs=[1e19], Te_coeffs=[1e3, -500.0], Ti_coeffs=[1e3, -500.0])
+    traced, eager = (
+        KineticBootstrapMismatch(profiles, [0.375], collision_model="pas+momentum_correction",
+                                 resolution=dict(Ntheta=5, Nzeta=5, Nxi=8, NL=4, Nx=3)) for _ in range(2)
+    )  # fmt: skip
+    jax.eval_shape(lambda x: (traced._setup(13, 2), x)[1], 0.0)
+    held = traced._setup(13, 2)
+    eager._setup(13, 2)
+    assert traced._setup(13, 2) is held
+    for a, b in zip(jax.tree_util.tree_leaves(traced._friction), jax.tree_util.tree_leaves(eager._friction), strict=True):
+        assert not isinstance(a, jax.core.Tracer)
+        np.testing.assert_array_equal(a, b)
 
 
 def test_e_star_follows_landreman_and_flags_a_strong_field() -> None:

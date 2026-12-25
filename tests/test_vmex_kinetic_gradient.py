@@ -21,7 +21,6 @@ import gc
 import json
 import weakref
 from dataclasses import replace
-from functools import partial
 from pathlib import Path
 
 import jax
@@ -105,7 +104,7 @@ def test_boozer_spectrum_to_bootstrap_gradient_matches_central_differences() -> 
 
     # The objective's batched form: its forward derivative is the reverse
     # Jacobian applied to the tangent, so jacfwd and jacrev agree to round-off.
-    rows = partial(batched_with_reverse_jvp(lambda _, p, scale: scale * current(p)), jnp.zeros(1))
+    rows = batched_with_reverse_jvp(lambda _, p, scale: scale * current(p), jnp.zeros(1))
     forward = np.asarray(jax.jacfwd(rows, argnums=(0, 1))(p0[None], 2.0)[0])
     np.testing.assert_allclose(forward[0, 0], 2.0 * gradient, rtol=1e-10)
     np.testing.assert_allclose(rows(p0[None], 2.0), [2.0 * float(value(p0))], rtol=1e-12)
