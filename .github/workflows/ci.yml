@@ -368,7 +368,7 @@ jobs:
         run: |
           # Keep the two VMEX/Boozer derivative checks in a shorter shard, with its tested JAX versions.
           python -c 'import importlib.metadata as m; print("jax==" + m.version("jax") + "\njaxlib==" + m.version("jaxlib"))' > "${RUNNER_TEMP}/bootstrap-constraints.txt"
-          uv pip install --python "$RUNNER_TEMP/venv/bin/python" -c "${RUNNER_TEMP}/bootstrap-constraints.txt" vmex==0.13.0 booz_xform_jax==0.5.1
+          uv pip install --python "$RUNNER_TEMP/venv/bin/python" -c "${RUNNER_TEMP}/bootstrap-constraints.txt" vmex==0.18.2 booz_xform_jax==0.8.2
           python -c 'import jax, jaxlib, vmex, booz_xform_jax.jax_api; print("JAX", jax.__version__, "JAXLIB", jaxlib.__version__)'
           python -m pytest -q --cov=dkx --cov-append --cov-report= \
             tests/test_vmex_kinetic_gradient.py::test_the_objective_agrees_with_redl_in_sign_and_its_jacobian_with_differences \

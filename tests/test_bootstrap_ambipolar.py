@@ -82,8 +82,8 @@ def test_the_host_report_refuses_after_a_traced_search() -> None:
 
 
 def test_the_ambipolar_row_has_its_own_default_grid() -> None:
-    """Nx = 4 is 30% off at E_r != 0 (measured on the QI seed); the default keeps Nx = 5."""
-    assert KineticBootstrapMismatch(Profiles(), ambipolar=True).resolution["Nx"] == 5
+    """Nx = 4 is 30% off at E_r != 0 (measured on the QI seed); the default uses Nx = 7."""
+    assert KineticBootstrapMismatch(Profiles(), ambipolar=True).resolution["Nx"] == 7
     assert KineticBootstrapMismatch(Profiles()).resolution["Nx"] == 4
     assert KineticBootstrapMismatch(Profiles(), ambipolar=True, resolution={"Nx": 3}).resolution == {"Nx": 3}
 
@@ -109,7 +109,7 @@ def test_the_grid_check_names_the_unresolved_surfaces_and_no_other(monkeypatch, 
         np.testing.assert_allclose(term.check_grid(None, rt)[1], 1e6 * np.array(currents))
     text = "".join(str(w.message) for w in caught if "does not resolve" in str(w.message))
     assert [f"s = {x:.3f}" in text for x in s] == [bool(u) for u in unresolved], text
-    sizes = dict(Ntheta=9, Nzeta=9, Nxi=32), dict(Ntheta=13, Nzeta=13, Nxi=64), dict(Ntheta=17, Nzeta=17, Nxi=64)
+    sizes = [dict(Ntheta=n, Nzeta=n, Nxi=xi, mboz=m, nboz=m) for n, xi, m in ((9, 32, 10), (13, 64, 14), (17, 64, 18))]
     assert [grid for grid, _ in solved] == [dict(term.resolution, **size) for size in sizes]
     for _, er in solved:  # every grid, also this one, is solved at the roots of this grid
         np.testing.assert_allclose(er, ROOTS)
@@ -125,7 +125,7 @@ def _grid_check(monkeypatch, currents, converged=(True,) * 4):
     def kinetic(term, state, rt, roots=None):
         assert not term.ambipolar and roots is None  # no root correction: a plain solve at the prescribed E_r
         s = term.rows(31)[1]
-        solved.append((term.resolution, [term._er_at(x) for x in s]))
+        solved.append((dict(term.resolution, mboz=term.mboz, nboz=term.nboz), [term._er_at(x) for x in s]))
         return s, 1e6 * np.array(currents[len(solved) - 1]), None
 
     monkeypatch.setattr(KineticBootstrapMismatch, "_kinetic", kinetic)

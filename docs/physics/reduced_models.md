@@ -212,9 +212,35 @@ coordinates. At coarse grids each swings by tens of percent between neighbouring
 grids, so a coarse traced current is good to roughly 20%. They agree within 3% from
 about $17 \times 25 \times 40$ ($N_\theta$, $N_\zeta$, $N_\xi$) up: the ratio of the two is
 1.018 and 0.995 at $21 \times 31 \times 48$ for the quasi-helical reactor scale, and 1.03
-and 1.00 for the quasi-axisymmetric one. The Boozer resolution is not the cause:
-`mboz` = 6, 10 and 14 are identical to 1e-10 at $9 \times 9 \times 12$, and 6 to 20
-moves the result by 0.05% at $21 \times 31 \times 48$; the default stays 6.
+and 1.00 for the quasi-axisymmetric one. The Boozer resolution is not the cause of
+that spread: on these two fields 6 to 20 moves the result by 0.05% at
+$21 \times 31 \times 48$. It matters for a quasi-isodynamic field, whose current is a
+small remainder: on one at $15 \times 45 \times 40$, going from `mboz = nboz = 6` to
+10 changed $|\langle j \cdot B \rangle|$ by 13% at $s = 0.18$ and 4% at $s = 0.78$, and
+16 agrees with 10 to 0.5%. The default is 10.
+
+A finer Boozer cutoff does not repair a coarse equilibrium. The table is for one surface, $s = 0.183$, of one
+quasi-isodynamic equilibrium, $\langle j \cdot B \rangle$ in kA T/m$^2$ at the ambipolar root:
+
+| VMEX equilibrium | `mboz = nboz = 6` | `mboz = nboz = 10` |
+|---|---|---|
+| `mpol = ntor = 5`, `ns = 31`, `ftol = 1e-10` | $-3.47$ | $-3.68$ |
+| `mpol = ntor = 9`, `ns = 31`, `ftol = 1e-10` | not run | $+1.21$ |
+| `mpol = ntor = 9`, `ns = 91`, `ftol = 1e-16` | $-10.99$ | $-12.54$ |
+
+Increasing the Fourier and angular resolution while retaining `ns = 31` and `ftol = 1e-10` gave a sign opposite
+to VMEX and the finer DKX calculation here. Refine the equilibrium including radial resolution and force
+tolerance, then check the current against further equilibrium and Boozer refinement separately. The effects of
+`ns` and `ftol` were not separated, and the finest equilibrium of the table is not shown to be converged.
+
+The transform keeps $m <$ `mboz` and $|n| \le$ `nboz` ($n$ per field period), and the
+angle grid then drops what it cannot hold ($m > \lfloor N_\theta / 2 \rfloor$,
+$|n| > \lfloor N_\zeta / 2 \rfloor$; nothing is dropped when $N_\zeta = 1$). A harmonic
+above the reach of 6 therefore enters only with $N_\theta \ge 12$ or $N_\zeta \ge 14$
+(13 or 15 for odd sizes). Smaller grids keep the same harmonics, but their values can
+still change, because the transform's own quadrature grows with `mboz`: on the
+quasi-isodynamic field measured here $\langle j \cdot B \rangle$ agreed to six decimals
+at $9 \times 9$ and $11 \times 11$, other fields can differ.
 
 Measured against full Fokker–Planck on the same grid (`tests/test_momentum_correction.py`
 and the validation in the pull request that introduced it):
@@ -317,7 +343,9 @@ The default grid is $N_\theta = 21$, $N_\zeta = 31$, $N_\xi = 32$, $N_x = 5$
 
 The default grid of `KineticBootstrapMismatch(ambipolar=True)`, 9 x 9 angles and $N_\xi = 32$, can give a
 wrong current. `term.check_grid(state, rt)` solves on this grid and on two finer ones at the same prescribed
-$E_r$, with 4 and with 8 more points in each angle and at least 64 Legendre modes. It warns where one of the
+$E_r$, with 4 and with 8 more points in each angle and as many more `mboz` and `nboz`, and at least 64 Legendre
+modes. This probes the sensitivity to the angle grid and the Boozer orders together and is no proof of
+convergence: from $9 \times 9$ the finest of the three grids still drops $|n| = 9$. It warns where one of the
 two steps changes the current by more than 10 %, and raises if a root or a solve failed. The table replays
 stored solves from the 9 x 9 x 32 grid, pitch-angle scattering, $N_x = 6$:
 
