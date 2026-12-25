@@ -16,11 +16,11 @@ differentiable, but without momentum restoration, so its <j.B> sits above the
 Fokker-Planck value (COLLISION_OPERATOR = 0 is the momentum-conserving choice).  To run DKX alone on
 a finished wout from the command line, start from ../tutorials/04_vmec_geometry.toml.
 
-Needs vmex and booz_xform_jax >= 0.4.  Objective 1.78 -> 0.0061 and DKX
-mismatch f_boot 1.2e-3 -> 1.2e-4.
+Needs vmex and booz_xform_jax >= 0.4.  Objective 1.70 -> 0.0029; DKX
+mismatch f_boot 8.2e-3 -> 8.1e-5 on the ns = 101 re-solve.
 
 Run:              python examples/advanced/QA_optimization_bootstrap_dkx.py
-Runtime:          30 minutes on four laptop CPU threads, 4.6 GB peak.
+Runtime:          14 minutes on four threads of a Xeon W-2295, 4.5 GB peak.
 """
 
 import time

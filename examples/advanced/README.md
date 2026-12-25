@@ -16,7 +16,7 @@ current at each calculation's own ambipolar root was +1.21 kA T/m^2 with `ns = 3
 
 | Script | What it does | Runtime |
 | --- | --- | --- |
-| [`QA_optimization_bootstrap_dkx.py`](QA_optimization_bootstrap_dkx.py) | VMEX's QA bootstrap-current optimization with the Redl row replaced by the drift-kinetic one DKX computes on each trial equilibrium | 30 min, 4.6 GB, four CPU threads |
+| [`QA_optimization_bootstrap_dkx.py`](QA_optimization_bootstrap_dkx.py) | VMEX's QA bootstrap-current optimization with the Redl row replaced by the drift-kinetic one DKX computes on each trial equilibrium | 14 min, 4.5 GB, four CPU threads |
 | [`impurity_screening_optimization.py`](impurity_screening_optimization.py) | shape `\|B\|` with `jax.grad` through a three-species Fokker-Planck solve to push C6+ outward; prints the temperature-screening coefficient. Needs only DKX | 258 s |
 | [`ambipolar_bootstrap_dkx.py`](ambipolar_bootstrap_dkx.py) | the same traced row at the ambipolar `E_r` of a rotating-ellipse equilibrium, with its implicit Jacobian checked against central differences | tens of minutes |
 
@@ -39,14 +39,16 @@ normalized mismatch, so the weights compare. The default collision operator
 is pitch-angle scattering, which has no momentum restoration and overestimates
 `<j.B>`; `collision_operator=0` is Fokker-Planck.
 
-At the committed parameters (three kinetic surfaces, `11 x 11 x 16 x 4`,
-modes 1 then 2, ten evaluations each) one run took 30 minutes: objective
-1.78 -> 0.0061, quasisymmetry 6.7e-2 -> 5.7e-3, and the DKX mismatch `f_boot`
-1.2e-3 -> 1.2e-4 on the `ns = 101` re-solve. The optimized equilibrium carries
+At the committed parameters (three kinetic surfaces, `11 x 11 x 16 x 5`,
+modes 1 then 2, ten evaluations each) one run took 14 minutes: objective
+1.70 -> 0.0029, quasisymmetry 6.7e-2 -> 3.3e-3, and the DKX mismatch `f_boot`
+8.2e-3 -> 8.1e-5 on the `ns = 101` re-solve. The optimized equilibrium carries
 the pitch-angle-scattering current, 1.5-1.6 times Redl's at `s = 0.25-0.75`:
 the operator's known excess, not a physical difference.
 The re-solve refines the equilibrium only: `f_boot` is still on the coarse kinetic
-grid, and its convergence was not checked here.
+grid. On three finer kinetic grids, with that equilibrium fixed, it is 4.3e-5 to
+4.6e-5; each of them missed the requested tolerance on at least one surface, so this
+is a diagnostic and not a converged value.
 
 ![Bootstrap current before and after](../../docs/_static/figures/readme/QA_optimization_bootstrap_dkx.png)
 
