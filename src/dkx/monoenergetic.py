@@ -146,7 +146,9 @@ __all__ = [
     "monoenergetic_database",
     "monoenergetic_database_from_operator",
     "monoenergetic_dstar_from_transport_matrix",
+    "nu_prime_outside_fraction",
     "save_database",
+    "warn_if_nu_prime_outside",
 ]
 
 DATABASE_SCHEMA = "dkx.monoenergetic_database.v1"
@@ -834,40 +836,34 @@ def _bilinear(
         + v11 * fx * fy
     )
 
-def nu_prime_clamp_fraction(
-    db: MonoenergeticDatabase, nu_prime: jnp.ndarray
-) -> jnp.ndarray:
-    """Fraction of ``nuPrime`` query nodes outside the database grid, NaN included (AD/jit-safe)."""
+
+def nu_prime_outside_fraction(db: MonoenergeticDatabase, nu_prime: jnp.ndarray) -> jnp.ndarray:
+    """Fraction of ``nuPrime`` nodes outside the database grid, including NaN; 0 for no nodes (AD/jit-safe).
+
+    The lookup clamps a finite node outside the grid to its edge, while NaN gives NaN.
+    """
     nu_grid = jnp.asarray(db.nu_prime, dtype=jnp.float64)
+    if nu_grid.size == 0:
+        raise ValueError("the monoenergetic database has no nuPrime values")
     q = jnp.asarray(nu_prime, dtype=jnp.float64)
     inside = (q >= jnp.min(nu_grid)) & (q <= jnp.max(nu_grid))  # False for NaN
-    return jnp.mean((~inside).astype(jnp.float64))
+    return jnp.sum(~inside) / max(q.size, 1)
 
 
-def warn_if_nu_prime_clamped(
-    db: MonoenergeticDatabase,
-    nu_prime: jnp.ndarray,
-    *,
-    threshold: float = 0.01,
-) -> float:
-    """Explicit host-side diagnostic boundary for ``nuPrime`` clamping.
+def warn_if_nu_prime_outside(db: MonoenergeticDatabase, nu_prime: jnp.ndarray, *, threshold: float = 0.01) -> float:
+    """:func:`nu_prime_outside_fraction` on the host, with a warning when it exceeds ``threshold``.
 
-    Converts ``nu_prime`` and ``db.nu_prime`` to host arrays and emits a
-    :class:`UserWarning` if the fraction outside the grid, NaN included, exceeds ``threshold``.
-    Keep this outside hot device/JIT lookup loops to avoid host synchronization.
+    Call it outside compiled code: it waits for the values.  No lookup calls it.
     """
-    q = np.asarray(nu_prime, dtype=np.float64)
-    nu_grid = np.asarray(db.nu_prime, dtype=np.float64)
-    if q.size == 0 or nu_grid.size == 0:
-        return 0.0
-    lo = float(np.min(nu_grid))
-    hi = float(np.max(nu_grid))
-    frac = float(np.mean(~((q >= lo) & (q <= hi))))  # NaN is outside
+    frac = float(nu_prime_outside_fraction(db, nu_prime))
     if frac > float(threshold):
+        q, grid = np.asarray(nu_prime, dtype=np.float64), np.asarray(db.nu_prime, dtype=np.float64)
+        finite = q[np.isfinite(q)]
+        span = f"finite nodes span [{finite.min():.3e}, {finite.max():.3e}]" if finite.size else "no finite node"
         warnings.warn(
-            f"nuPrime lookup clamped {100.0 * frac:.1f}% of quadrature nodes ({int(np.sum(np.isnan(q)))} NaN) "
-            f"(query range [{float(np.fmin.reduce(q, axis=None)):.3e}, {float(np.fmax.reduce(q, axis=None)):.3e}] vs "
-            f"database [{lo:.3e}, {hi:.3e}]).",
+            f"{100.0 * frac:.1f}% of the nuPrime nodes are outside the database grid, including "
+            f"{int(np.isnan(q).sum())} NaN ({span}, grid [{grid.min():.3e}, {grid.max():.3e}]); "
+            "extend nu_prime_grid to cover them.",
             UserWarning,
             stacklevel=2,
         )

@@ -287,10 +287,14 @@ def vmec_nyquist_drop_diagnostics(
 ) -> tuple[int, float]:
     """Return ``(n_dropped_harmonics, max_dropped_b_rel)`` for ``VMEC_Nyquist_option=1``.
 
+    By default a harmonic has one amplitude, the root sum of squares of its cosine and sine parts;
+    pass ``amplitude_table=w.bmnc`` or ``w.bmns`` for one table.
     Counts nonzero harmonics that pass ``min_Bmn_to_load`` but are cut by
     ``VMEC_Nyquist_option=1`` (``|m| >= mpol`` or ``|n/nfp| > ntor``), together
     with the largest dropped ``|B_mn * scale| / |B_00|``.
     """
+    if amplitude_table is None and w.bmns is not None:
+        amplitude_table = np.hypot(w.bmnc, w.bmns)
     _, b_rel, amplitude_keep, nyquist_keep = _vmec_mode_selection_masks(
         w=w,
         interp=interp,

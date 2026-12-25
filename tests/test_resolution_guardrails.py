@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import warnings
+from dataclasses import replace
 from types import SimpleNamespace
 
 import jax
@@ -18,8 +19,8 @@ from dkx.magnetic_geometry import (
 from dkx.monoenergetic import (
     MonoenergeticDatabase,
     _dstar_lookup,
-    nu_prime_clamp_fraction,
-    warn_if_nu_prime_clamped,
+    nu_prime_outside_fraction,
+    warn_if_nu_prime_outside,
 )
 from dkx.vmec_wout import _warn_once
 
@@ -138,9 +139,11 @@ def test_vmec_nyquist_drop_sine_only_mode() -> None:
     w, interp = _synthetic_vmec_wout(lasym=True, bmnc=bmnc, bmns=bmns)
 
     # The zero cosine harmonics are not counted, the sine one is.
-    assert vmec_nyquist_drop_diagnostics(w=w, interp=interp) == (0, 0.0)
-    n_sin, max_sin = vmec_nyquist_drop_diagnostics(w=w, interp=interp, amplitude_table=w.bmns)
-    assert n_sin == 1 and max_sin == pytest.approx(0.03)
+    for table, expected in ((None, (1, 0.03)), (w.bmns, (1, 0.03)), (w.bmnc, (0, 0.0))):
+        assert vmec_nyquist_drop_diagnostics(w=w, interp=interp, amplitude_table=table) == pytest.approx(expected)
+    w.bmnc[3] = 0.04  # the same harmonic in both tables counts once
+    assert vmec_nyquist_drop_diagnostics(w=w, interp=interp) == pytest.approx((1, 0.05))
+    w.bmnc[3] = 0.0
 
     # The loader selects from both tables; the one warning still fires, once.
     with warnings.catch_warnings(record=True) as caught:
@@ -154,23 +157,22 @@ def test_vmec_nyquist_drop_sine_only_mode() -> None:
 def test_nu_prime_clamp_diagnostics_and_ad_jit_safety() -> None:
     db = _synthetic_monoenergetic_db()
 
-    # In-range query: zero clamping, no warning from explicit diagnostic boundary.
+    # In-range query: nothing outside, no warning.
     in_range = jnp.array([2e-3, 1e-2, 5e-1], dtype=jnp.float64)
     e_zero = jnp.zeros_like(in_range)
-    assert float(nu_prime_clamp_fraction(db, in_range)) == pytest.approx(0.0)
+    assert float(nu_prime_outside_fraction(db, in_range)) == pytest.approx(0.0)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        frac_in = warn_if_nu_prime_clamped(db, in_range)
+        frac_in = warn_if_nu_prime_outside(db, in_range)
         _dstar_lookup(db, in_range, e_zero)
     assert frac_in == pytest.approx(0.0)
     assert len(caught) == 0
 
-    # Out-of-range query (> 1% clamped): explicit diagnostic boundary warns;
-    # _dstar_lookup stays pure JAX with no host-sync warning side effect.
+    # Out-of-range query: the host function warns, the lookup itself never does.
     out_of_range = jnp.array([1e-5, 1e-2, 10.0], dtype=jnp.float64)
-    assert float(nu_prime_clamp_fraction(db, out_of_range)) == pytest.approx(2.0 / 3.0)
-    with pytest.warns(UserWarning, match=r"nuPrime lookup clamped 66\.7%"):
-        frac_out = warn_if_nu_prime_clamped(db, out_of_range)
+    assert float(nu_prime_outside_fraction(db, out_of_range)) == pytest.approx(2.0 / 3.0)
+    with pytest.warns(UserWarning, match=r"66\.7% of the nuPrime nodes are outside the database grid, including 0 NaN"):
+        frac_out = warn_if_nu_prime_outside(db, out_of_range)
     assert frac_out == pytest.approx(2.0 / 3.0)
 
     with warnings.catch_warnings(record=True) as caught_lookup:
@@ -180,9 +182,21 @@ def test_nu_prime_clamp_diagnostics_and_ad_jit_safety() -> None:
 
     # A NaN node is not in range.
     with_nan = jnp.array([jnp.nan, 1e-2], dtype=jnp.float64)
-    assert float(nu_prime_clamp_fraction(db, with_nan)) == pytest.approx(0.5)
-    with pytest.warns(UserWarning, match=r"clamped 50\.0% of quadrature nodes \(1 NaN\) \(query range \[1\.000e-02"):
-        assert warn_if_nu_prime_clamped(db, with_nan) == pytest.approx(0.5)
+    assert float(nu_prime_outside_fraction(db, with_nan)) == pytest.approx(0.5)
+    with pytest.warns(UserWarning, match=r"50\.0% .* including 1 NaN \(finite nodes span \[1\.000e-02"):
+        assert warn_if_nu_prime_outside(db, with_nan) == pytest.approx(0.5)
+
+    with pytest.warns(UserWarning, match=r"including 2 NaN \(no finite node"):
+        assert warn_if_nu_prime_outside(db, jnp.full(2, jnp.nan)) == 1.0
+
+    # No nodes: nothing is outside.  No grid: refused.  Both functions, and under jit.
+    none = jnp.zeros(0)
+    empty = replace(db, nu_prime=none)
+    for function in (nu_prime_outside_fraction, warn_if_nu_prime_outside):
+        assert float(function(db, none)) == 0.0
+        with pytest.raises(ValueError, match="no nuPrime values"):
+            function(empty, in_range)
+    assert float(jax.jit(lambda q: nu_prime_outside_fraction(db, q))(none)) == 0.0
 
     # Traced jit + grad path: no host-concretization error, finite values & grads.
     @jax.jit
