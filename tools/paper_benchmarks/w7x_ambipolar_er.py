@@ -57,8 +57,8 @@ classified ion / unstable / electron by the (orientation-corrected) sign of
 field relaxes as ``dEr/dt ~ -J_r_phys``; on this equilibrium ``psiHat`` points
 inward (``psiAHat < 0``), so the code's ``J_r = <J.grad psiHat>`` has the
 *opposite* sign to the physical outward current and stability is
-``slope * sign(psiAHat) > 0`` (the naive ``dkx.er._classify``, which assumes
-``sign(psiAHat) = +1``, would invert the labels here).  The physically-realised
+``slope * sign(psiAHat) > 0`` (``dkx.er`` applies the same sign through the
+``radial_factor`` of its classification).  The physically-realised
 branch is selected by radial continuity (branch-following outward from the core
 electron root), reproducing the CERC electron-root -> ion-root transition.
 
@@ -272,9 +272,8 @@ def _write_deck(text: str, name: str) -> Path:
 # On this equilibrium psiHat points inward (psiAHat < 0), which flips the sign
 # of J_r = <J.grad psiHat> relative to the physical outward radial current
 # <J.grad r>.  A root is physically stable iff dJr_phys/dEr > 0, i.e. iff
-# ``slope * orient > 0`` with ``orient = sign(psiAHat)``; the naive
-# ``dkx.er._classify`` (stable iff dJr/dEr > 0) assumes orient = +1 and would
-# therefore invert the ion/electron/unstable labels here.  ``orient`` is read
+# ``slope * orient > 0`` with ``orient = sign(psiAHat)``, the sign ``dkx.er``
+# passes to its classification as ``radial_factor``.  ``orient`` is read
 # from the sign of the deck's ``dPhiHatdpsiHat``-per-``E_r`` factor:
 # ``orient = -sign(dphi_per_er) = sign(psiAHat)``.
 def _orient(prob) -> float:

@@ -396,7 +396,10 @@ With `ambipolar=True`, called as `term.residuals_state(state, rt)` the roots are
 inside the traced program, starting from `er_initial`. Finding them on the host first,
 warm-started, and passing them in keeps the warm start: `roots = term.roots(state, rt)`, then
 `term.residuals_state(state, rt, roots)` (traced `roots` argument; the derivative
-through the root, $j_p - j_E J_p / J_E$, is unchanged). For a loop that owns the state,
+through the root, $j_p - j_E J_p / J_E$, is unchanged). A search that does not converge on
+every surface is a failed search: `roots` warns and raises, and a search inside a traced program,
+which cannot raise, gives non-finite rows there
+(in reverse mode the gradient of the converged rows is then NaN as well). For a loop that owns the state,
 `f = term.cached_residuals(rt)` is the same in one argument, and `jax.jvp` / `jax.jacfwd`
 of `f` use the roots of the primal state. The roots are warm-started, so a repeat
 call starts from the last root; on a flat $J_r(E)$ it may land on another root.
