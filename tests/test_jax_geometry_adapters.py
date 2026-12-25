@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import importlib.util
 import os
-import sys
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -158,115 +156,6 @@ def test_boozer_bhat_from_spectrum_matches_manual_cosine_sum() -> None:
         + 0.2 * np.cos(-5.0 * np.asarray(zeta))[None, :]
     ) / 2.0
     np.testing.assert_allclose(np.asarray(bhat), expected, rtol=1.0e-14, atol=1.0e-14)
-
-
-def _load_finite_beta_example_module() -> ModuleType:
-    script = (
-        Path(__file__).parents[1]
-        / "tools"
-        / "optimization"
-        / "finite_beta_vmec_to_sfincs.py"
-    )
-    spec = importlib.util.spec_from_file_location("finite_beta_vmec_to_sfincs_contract_test", script)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_finite_beta_summary_records_radial_profile_provenance(tmp_path: Path) -> None:
-    mod = _load_finite_beta_example_module()
-    records = [
-        mod.RunRecord(
-            r_n=0.5,
-            er=-1.0,
-            radial_current=-0.2,
-            bootstrap_current=-0.03,
-            ion_particle_flux_rhat=0.0,
-            electron_particle_flux_rhat=0.0,
-            ion_heat_flux_rhat=0.0,
-            electron_heat_flux_rhat=0.0,
-            output_h5=str(tmp_path / "minus.h5"),
-        ),
-        mod.RunRecord(
-            r_n=0.5,
-            er=1.0,
-            radial_current=0.2,
-            bootstrap_current=-0.031,
-            ion_particle_flux_rhat=0.0,
-            electron_particle_flux_rhat=0.0,
-            ion_heat_flux_rhat=0.0,
-            electron_heat_flux_rhat=0.0,
-            output_h5=str(tmp_path / "plus.h5"),
-        ),
-    ]
-    profile = [
-        mod.SurfaceProfileRecord(
-            r_n=0.25,
-            psi_n=0.0625,
-            roots_er=[-0.5],
-            bootstrap_current_at_roots=[-0.02],
-            selected_ambipolar_er=-0.5,
-            selected_bootstrap_current=-0.02,
-            scan_dir=str(tmp_path / "rN0p25"),
-        ),
-        mod.SurfaceProfileRecord(
-            r_n=0.5,
-            psi_n=0.25,
-            roots_er=[0.1],
-            bootstrap_current_at_roots=[-0.03],
-            selected_ambipolar_er=0.1,
-            selected_bootstrap_current=-0.03,
-            scan_dir=str(tmp_path / "rN0p5"),
-        ),
-    ]
-    convergence_profile = [
-        mod.SurfaceProfileRecord(
-            r_n=0.5,
-            psi_n=0.25,
-            roots_er=[0.11],
-            bootstrap_current_at_roots=[-0.0301],
-            selected_ambipolar_er=0.11,
-            selected_bootstrap_current=-0.0301,
-            scan_dir=str(tmp_path / "conv_rN0p5"),
-        )
-    ]
-
-    summary = mod.build_summary(
-        vmec_summary={"fsq_total": 1.0e-6},
-        records=records,
-        roots=[],
-        profile=profile,
-        convergence_profile=convergence_profile,
-        accuracy={
-            "surfaces_checked": 1,
-            "max_abs_er": 0.01,
-            "max_abs_bootstrap": 1.0e-4,
-            "passed": True,
-        },
-        figure_png=tmp_path / "figure.png",
-        figure_pdf=tmp_path / "figure.pdf",
-        scan_dir=tmp_path / "scan",
-        representative_r_n=0.5,
-    )
-
-    metadata = summary["metadata"]
-    contract = metadata["workflow_contract"]
-    provenance = metadata["radial_profile_provenance"]
-    assert contract["no_overclaim_gate"]["full_transport_gradients_claimed"] is False
-    assert contract["differentiability"]["sfincs_kinetic_transport_solve"] == (
-        "primal_solve_only_not_differentiated"
-    )
-    assert provenance["radial_coordinate_input"] == "r_N"
-    assert provenance["radial_profile_axis"] == "normalized toroidal flux psi_N"
-    assert provenance["all_bracketed_roots_preserved"] is True
-    assert [surface["psi_n"] for surface in provenance["surfaces"]] == [0.0625, 0.25]
-    assert provenance["surfaces"][1]["selected_ambipolar_er_recorded"] is True
-    assert provenance["convergence"]["profile_present"] is True
-    assert provenance["convergence"]["surfaces_checked"] == 1
-    assert provenance["convergence"]["passed"] is True
 
 
 def _optional_vmex_wout_fixture(vmex_module) -> Path | None:

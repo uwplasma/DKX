@@ -52,11 +52,10 @@ grid, and its convergence was not checked here.
 
 ## Moved or removed
 
-The finite-beta VMEC-to-kinetic-profiles driver and the proxy-objective and
-promotion-audit scripts for completed `dkx scan-er` runs take command-line
-arguments, so they now live in `tools/optimization/`. The `optimize_` family of
-shape-optimization scripts, their shared objectives module and the QH and QI pairings were
-removed. Their gradient workflow is in tutorials 14 and 15 and the impurity
-script above; the differentiable ambipolar root behind the electron-root
-optimization is `ambipolar_bootstrap_dkx.py` and `dkx.er`. The old scripts are
-in the git history.
+The proxy-objective and promotion-audit scripts for completed `dkx scan-er` runs
+take command-line arguments, so they now live in `tools/optimization/`. The
+`optimize_` family of shape-optimization scripts, their shared objectives module
+and the QH and QI pairings were removed. Their gradient workflow is in tutorials
+14 and 15 and the impurity script above; the differentiable ambipolar root
+behind the electron-root optimization is `ambipolar_bootstrap_dkx.py` and
+`dkx.er`. The old scripts are in the git history.
