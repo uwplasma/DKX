@@ -183,6 +183,7 @@ class KineticBootstrapCurrent:
         if not np.isfinite(self.reference_current) or self.reference_current <= 0.0:
             raise ValueError("reference_current must be finite and positive.")
         self._cache: tuple[Any, np.ndarray] | None = None
+        self._grid_warned = False
 
     # -- plasma and deck ------------------------------------------------------
 
@@ -283,16 +284,46 @@ class KineticBootstrapCurrent:
             return cached[1]
         with tempfile.TemporaryDirectory() as work:
             path = self._wout_path(eq, Path(work))
+            self._warn_if_coarse(path)
             values = np.array([self._one_surface(path, float(s), Path(work))
                                for s in self.surfaces], dtype=float)  # fmt: skip
         self._cache = (eq, values)
         return values
 
+    def _warn_if_coarse(self, equilibrium: Path) -> None:
+        """Warn, once, at the first equilibrium on which the grid is below what the automatic-resolution rule asks for.
+
+        Until then every new equilibrium is read again, about 20 ms for three surfaces.
+        """
+        if self._grid_warned:
+            return
+        import warnings  # noqa: PLC0415
+
+        from dkx.auto_grid import choose_grid, field_shapes  # noqa: PLC0415
+        from dkx.config import SpeciesConfig  # noqa: PLC0415
+
+        shapes = field_shapes("vmec", equilibrium.resolve(), [float(s) for s in self.surfaces], Path.cwd())
+        if shapes is None:  # unreadable: the solve reports that itself
+            return
+        ne, te, ti = ([_polynomial(c, float(s))[0] for s in self.surfaces] for c in
+                      (self.profiles.ne_coeffs, self.profiles.Te_coeffs, self.profiles.Ti_coeffs))
+        density = tuple(ne)
+        grid = choose_grid([SpeciesConfig("ion", 1.0, 1.0, density, tuple(t / 1e3 for t in ti)),
+                            SpeciesConfig("electron", -1.0, 5.4858e-4, density, tuple(t / 1e3 for t in te))], shapes)
+        used = tuple(self.resolution[key] for key in ("n_theta", "n_zeta", "n_xi", "n_x"))
+        if any(have < want for have, want in zip(used, grid.sizes)):
+            wanted = f" (about {grid.pitch_wanted:.0f} pitch modes)" if grid.beyond_ladder else ""
+            warnings.warn(
+                f"KineticBootstrapCurrent solves on {used} (n_theta, n_zeta, n_xi, n_x), below the {grid.sizes} the "
+                f"automatic-resolution rule asks for on these surfaces{wanted}; <j.B> may not be converged. "
+                "Refine `resolution` and compare.", UserWarning, stacklevel=3)
+            self._grid_warned = True  # only now: an unreadable file or a warning raised as an error leaves it to do
+
     @staticmethod
     def _wout_path(eq: Any, work: Path) -> Path:
         """A wout on disk for ``eq``, written only when it is not already a file."""
         if isinstance(eq, (str, Path)):
-            return Path(eq)
+            return Path(eq).expanduser()
         from vmex import write_wout  # noqa: PLC0415
 
         return Path(write_wout(work / "wout_objective.nc", getattr(eq, "wout", eq)))
