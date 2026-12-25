@@ -111,7 +111,9 @@ text form (`dkx.vmec_ascii.read_vmec_wout_ascii`, selected by file signature). T
 interpolates the requested surface with the v3 half/full-mesh finite-difference
 conventions (`vmec_radial_interpolation`, `VMECRadialOption`), filters modes
 (`min_Bmn_to_load`, `VMEC_NYQUIST_OPTION`, `RIPPLESCALE`, `HELICITY_N`), and reconstructs
-$\hat B$, its derivatives and $|\nabla\hat\psi|^2$ in VMEC angles. Stellarator-asymmetric
+$\hat B$, its derivatives and $|\nabla\hat\psi|^2$ in VMEC angles. The namelist route keeps the
+SFINCS default `VMEC_Nyquist_option = 1`, which cuts the Nyquist tables to `mpol`, `ntor` and warns;
+`format = "vmec"` cases and `KineticBootstrapCurrent` read the full tables. Stellarator-asymmetric
 equilibria (`lasym = T`) are read with their complementary-parity tables (`bmns`, `gmns`,
 `bsubumns`, ...) and included through a separate mode filter
 (`_from_vmec`, `src/dkx/magnetic_geometry.py`).

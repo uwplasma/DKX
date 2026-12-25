@@ -566,6 +566,7 @@ def test_file_geometry_conversion_roundtrips_geometry_path_and_physical_profiles
     assert case.to_dict() == restored.to_dict() and case.case_id == restored.case_id
     assert restored.geometry.format == ("vmec" if scheme == 5 else "boozer")
     assert restored.geometry_path == geometry.resolve()
+    assert restored.geometry.vmec_nyquist_option == (1 if scheme == 5 else 2)  # the deck's spectrum
     radius = np.sqrt(restored.geometry.surfaces)
     assert radius[1] == 0.5 and np.all((radius >= 0.4) & (radius <= 0.6))
     # The converted three-point profile must retain the deck's physical d/drHat drives.
@@ -580,7 +581,7 @@ def test_file_geometry_conversion_roundtrips_geometry_path_and_physical_profiles
 
 
 @pytest.mark.parametrize("key,value", [("rippleScale", "0.9"), ("min_Bmn_to_load", "0.1"),
-                                     ("VMEC_Nyquist_option", "2"), ("equilibriumFile", "'missing.nc'")])
+                                     ("VMEC_Nyquist_option", "3"), ("equilibriumFile", "'missing.nc'")])
 def test_vmec_conversion_refuses_unrepresentable_spectra_or_missing_geometry(tmp_path, key, value):
     from dkx.config import CaseValidationError
     from dkx.input_compat import convert_sfincs_namelist
@@ -590,6 +591,6 @@ def test_vmec_conversion_refuses_unrepresentable_spectra_or_missing_geometry(tmp
     source.write_text(f'&geometryParameters\n geometryScheme=5\n VMECRadialOption=0\n'
                       f' equilibriumFile="{geometry.resolve()}"\n {key}={value}\n/\n')
     target = tmp_path / "case.toml"
-    with pytest.raises(CaseValidationError, match=key):
+    with pytest.raises(CaseValidationError, match=f"(?i){key}"):
         convert_sfincs_namelist(source, target)
     assert not target.exists()

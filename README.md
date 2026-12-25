@@ -13,7 +13,7 @@ differentiable; SFINCS decks run unchanged.
 
 ![W7-X |B|, bootstrap current and ambipolar Er](docs/_static/figures/readme/w7x_showcase.png)
 
-W7-X from its VMEC equilibrium; `E_r` beside Pablant et al. (2018)
+W7-X from its Boozer `.bc` equilibrium; `E_r` beside Pablant et al. (2018)
 (`tools/benchmarks/readme_showcase_w7x.py`).
 
 ## Inputs and outputs

@@ -85,6 +85,7 @@ _TEMPLATE = """&general
   geometryScheme = 5
   equilibriumFile = "{equilibrium}"
   VMECRadialOption = 0
+  VMEC_Nyquist_option = 2
   inputRadialCoordinate = 3
   rN_wish = {r_n:.10g}
 /
