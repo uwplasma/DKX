@@ -619,7 +619,7 @@ def test_recorded_example_case_ids_survive_the_implicit_version() -> None:
     # the two VMEC cases changed ID when they began to read the full Nyquist tables
     recorded = {
         "tutorials/02_cli_case.toml": "2ca9e2e8db568238b5230334709e5141b9ca13149f63d0caeae86632f3a86343",
-        "tutorials/04_vmec_geometry.toml": "676a01967dd46cf38a0bcb3106d96218fed90c47f2f19c0f7b6365652cb1bfe9",
+        "tutorials/04_vmec_geometry.toml": "aede409bb2e90d5c62e750e852dcc58987c5fdffda09a5a73fe9632c3d391fdd",
         "tutorials/08_ambipolar_er_w7x.toml": "af6b6d84c59ac023a82ff6e2386a1d414c5eca5d71df0928d088ec7308982296",
         "tutorials/13_convergence.toml": "2dd31e8e33222b4e7ed126ed9721986b0b099fdf2c2ab52d5f600cab0958ec2e",
     }

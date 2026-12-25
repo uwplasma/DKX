@@ -16,7 +16,7 @@ equilibrium's sha256, so a saved result records exactly which file it used.
 
 Run:              python examples/tutorials/04_vmec_geometry.py
 CLI:              dkx run examples/tutorials/04_vmec_geometry.toml --out result.nc
-Runtime:          about 44 s on a loaded 36-core CPU node, compilation included.
+Runtime:          about 5 s on an Apple M3 Max with 4 threads, compilation included.
 """
 
 # 1. Imports

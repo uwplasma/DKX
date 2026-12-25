@@ -11,14 +11,20 @@ The equilibrium is the shipped VMEX seed wout that ``04_vmec_geometry.toml``
 reads from file (here row 6 of the half mesh, s = 0.458).  The script checks the spectrum against the one recorded in
 ``tests/ref/boozer_route_sign_vmex_seed_nfp2.json`` (booz_xform_jax 0.4.0),
 solves the same plasma on the VMEC-file route and on the Boozer route, prints
-both <j.B> beside the Redl value recorded there, and compares d<j.B>/dB_mn of
-the largest harmonic after B00 with a central difference.  Handedness: the Boozer
-route needs the signed psiAHat of ``boozer_route_psi_a_hat``.
+both <j.B> beside the Redl value, and compares d<j.B>/dB_mn of the largest
+harmonic after B00 with a central difference.  The Boozer route needs the signed
+psiAHat of ``boozer_route_psi_a_hat`` (handedness) and a template with the
+equilibrium's number of field periods (``helicity_n``), which sets d/dzeta.
+
+The plasma is dense and cool on purpose.  From 15 x 15 x 24 x 5 to 17 x 17 x 32 x 5
+the VMEC-file <j.B> changes by 25 % with profile amplitudes N0 = 1e19 m^-3 and
+T0 = 2 keV, and by 0.3 % with the ones used here.  For your own low-collisionality
+case, refine the grid until <j.B> stops moving before you use it.
 
 Needs the optional ``booz_xform_jax`` package (``pip install "dkx[booz]"``).
 
 Run:              python examples/tutorials/21_booz_xform_jax_geometry.py
-Runtime:          about 50 s of CPU time on an Apple M4 laptop, compilation included.
+Runtime:          about 16 s on an Apple M3 Max with 4 threads, compilation included.
 """
 
 # 1. Imports
@@ -43,11 +49,14 @@ from dkx.workflows.geometry_adapters import boozer_route_psi_a_hat, kinetic_oper
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "examples" / "output" / Path(__file__).stem
 WOUT = ROOT / "tests" / "ref" / "wout_vmex_seed_nfp2_ns13.nc.xz"  # shipped VMEX wout (tutorial 04)
-RECORD = ROOT / "tests" / "ref" / "boozer_route_sign_vmex_seed_nfp2.json"  # recorded spectrum and Redl <j.B>
+RECORD = ROOT / "tests" / "ref" / "boozer_route_sign_vmex_seed_nfp2.json"  # recorded spectrum
 ROW = 5  # 0-based half-mesh row of the wout, s = 0.458
 MBOZ = NBOZ = 6  # Boozer resolution of the transform
-N0, T0 = 1.0e19, 2.0e3  # m^-3, eV: n = N0 (1 - s^5), Te = Ti = T0 (1 - s), as in the record
-RESOLUTION = dict(Ntheta=11, Nzeta=11, Nxi=16, NL=4, Nx=4)  # coarse, not converged
+N0, T0 = 8.0e19, 1.0e3  # profile amplitudes, m^-3 and eV: n = N0 (1 - s^5), Te = Ti = T0 (1 - s)
+# Redl <j.B> in A T m^-2 from vmex.core.bootstrap.j_dot_B_redl.  A fixed number for
+# exactly this ROW, N0 and T0: it does not follow if you edit them.
+REDL = 4.539474e6
+RESOLUTION = dict(Ntheta=15, Nzeta=15, Nxi=24, NL=4, Nx=5)
 FD_STEP = 1.0e-6  # central-difference step in B_mn [T]
 
 # 3. Run
@@ -89,7 +98,7 @@ print("DKX on the VMEC-file route (geometryScheme 5)")
 vmec_route = float(bootstrap_current(dkx.run(geometryScheme=5, equilibriumFile=str(wout), VMECRadialOption=0,
                                    **plasma, emit=None).operator))
 psi_a_hat = boozer_route_psi_a_hat(phi_edge, signgs, g_hat + iota * i_hat)
-template = dkx.run(geometryScheme=1, psiAHat=psi_a_hat, aHat=0.1, **plasma, emit=None).operator
+template = dkx.run(geometryScheme=1, helicity_n=nfp, psiAHat=psi_a_hat, aHat=0.1, **plasma, emit=None).operator
 boozer_route = jax.jit(lambda amplitudes: bootstrap_current(kinetic_operator_on_boozer_surface(
     template, bmnc_b=amplitudes, ixm_b=xm, ixn_b=xn, nfp=nfp, iota=iota, g_hat=g_hat, i_hat=i_hat)))
 print("DKX on the Boozer route: <j.B> and d<j.B>/dB_mn (jax.grad)")
@@ -107,7 +116,7 @@ print(f"  surface s={s:.4f}  nfp={nfp}  iota={iota:+.6f}  G={g_hat:.6f}  I={i_ha
 print(f"  spectrum vs recorded booz_xform_jax 0.4.0 spectrum: max |dB_mn| = {spectrum_error:.1e} T")
 print(f"  <j.B> VMEC-file route {vmec_route:+.4e}  Boozer route {float(value):+.4e} A T m^-2"
       f"  (ratio {float(value) / vmec_route:.3f})")
-print(f"  <j.B> Redl formula (recorded) {record['redl_jdotB_A_T_per_m2']:+.4e} A T m^-2")
+print(f"  <j.B> Redl formula (stored for the shipped case) {REDL:+.4e} A T m^-2")
 print(f"  d<j.B>/dB_mn at (m, n) = ({xm[k]}, {xn[k]}): jax.grad {float(gradient[k]):+.6e}"
       f"  central difference {fd:+.6e}")
 relative = abs(float(gradient[k]) - fd) / abs(fd)

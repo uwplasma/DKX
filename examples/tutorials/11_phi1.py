@@ -16,10 +16,11 @@ Both legs below use the same grid and differ only in ``includePhi1``, so the
 flux change is physics, not discretization.  Physics: circular tokamak at
 r/a = 0.3, hydrogen + carbon + electrons, full Fokker-Planck collisions
 (inter-species momentum exchange sets the impurity flux).  SFINCS parameters
-are passed as keywords to ``dkx.run``.
+are passed as keywords to ``dkx.run``; in a TOML case like 02_cli_case.toml the
+same physics is ``phi1 = "kinetic"`` under [physics].
 
 Run:              python examples/tutorials/11_phi1.py
-Runtime:          about 133 s on a loaded 36-core CPU node, compilation included.
+Runtime:          about 21 s on an Apple M3 Max with 4 threads, compilation included.
 """
 
 # 1. Imports
@@ -42,7 +43,7 @@ PARAMETERS = dict(
     THats=[1.0, 1.0, 1.0], dNHatdrHats=[-0.5, -0.5, -0.5], dTHatdrHats=[-1.0, -1.0, -1.0],
     collisionOperator=0,  # 0 = linearized Fokker-Planck
     Delta=4.5694e-3, alpha=1.0, nu_n=8.330e-3,
-    Ntheta=15, Nzeta=1, Nxi=16, NL=4, Nx=5,
+    Ntheta=25, Nzeta=1, Nxi=48, NL=4, Nx=8,
 )
 
 # 3. Run

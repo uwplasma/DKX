@@ -19,7 +19,7 @@ which is nonlinear in $\Phi_1$; DKX solves the coupled system by
 Newton-Krylov ({doc}`../physics/phi1_and_impurities`). It matters most for
 high-$Z$ impurities. Natively it is `[physics] phi1 = "kinetic"` on a profile
 case. `11_phi1.py` passes SFINCS keywords to `dkx.run` (hydrogen, 1.25% carbon,
-electrons, Fokker-Planck, `includePhi1` off then on; 31 s):
+electrons, Fokker-Planck, `includePhi1` off then on; 21 s):
 
 ```python
 runs[phi1] = dkx.run(**PARAMETERS, includePhi1=phi1, includePhi1InKineticEquation=phi1)
@@ -28,9 +28,9 @@ runs[phi1] = dkx.run(**PARAMETERS, includePhi1=phi1, includePhi1InKineticEquatio
 ```text
   Phi1 off: solver route block_tridiagonal, converged True
   Phi1 on : solver route phi1_newton_krylov, converged True
-  hydrogen Z=+1   Gamma off=-1.0008e-06  on=-1.6454e-06  change=+64.4%  peak |dn/n|=2.59e-02
-  carbon Z=+6     Gamma off=+1.9442e-07  on=+1.6222e-07  change=-16.6%  peak |dn/n|=6.42e-03
-  electron Z=-1   Gamma off=+1.7719e-07  on=-6.6438e-07  change=-475.0%  peak |dn/n|=9.83e-04
+  hydrogen Z=+1   Gamma off=-9.9227e-07  on=-1.6791e-06  change=+69.2%  peak |dn/n|=2.39e-02
+  carbon Z=+6     Gamma off=+1.9543e-07  on=+1.5662e-07  change=-19.9%  peak |dn/n|=6.41e-03
+  electron Z=-1   Gamma off=+1.7897e-07  on=-7.4078e-07  change=-513.9%  peak |dn/n|=1.00e-03
 ```
 
 ```{figure} ../_static/figures/tutorials/phi1.png
@@ -40,9 +40,9 @@ runs[phi1] = dkx.run(**PARAMETERS, includePhi1=phi1, includePhi1InKineticEquatio
 Density variation on the surface and the flux change.
 ```
 
-The route changes from one linear solve to Newton-Krylov. On this coarse grid
-$\Phi_1$ changes the hydrogen flux by 64% and reverses the small electron flux,
-while the density varies on the surface by at most 2.6%. Status: $\Phi_1$ is
+The route changes from one linear solve to Newton-Krylov. On this grid
+$\Phi_1$ changes the hydrogen flux by 69% and reverses the small electron flux,
+while the density varies on the surface by at most 2.4%. Status: $\Phi_1$ is
 `validated_limited`: one geometry, FP collisions and zero $E_r$ match SFINCS v3;
 other options are refused natively and go through a namelist.
 
@@ -136,10 +136,10 @@ gradient = jax.grad(bootstrap_current)(1.0)   # operator built once outside JAX;
 ```
 
 ```text
-  <j.B> at THat=1.000: +3.67978755e-02
-  jax.grad            d<j.B>/dTHat = +3.2840365846e-02
-  central differences d<j.B>/dTHat = [0.0328403659 0.0328403658 0.0328403659]
-  max relative difference          = 2.55e-09
+  <j.B> at THat=1.000: +3.62609597e-02
+  jax.grad            d<j.B>/dTHat = +3.1784044180e-02
+  central differences d<j.B>/dTHat = [0.0317840442 0.0317840442 0.0317840442]
+  max relative difference          = 1.70e-09
 ```
 
 ```{figure} ../_static/figures/tutorials/gradients.png
@@ -152,11 +152,11 @@ gradient = jax.grad(bootstrap_current)(1.0)   # operator built once outside JAX;
 `15_optimization.py` differentiates with respect to the geometry: the helical
 $|B|$ harmonic $\epsilon_h$ of a three-harmonic surface enters through
 `FluxSurfaceGeometry.from_fourier`, and eight gradient steps lower the particle
-flux (13 s):
+flux (15 s):
 
 ```text
-  eps_h: 0.05000 -> 0.02136   Gamma: 1.65121e-05 -> 5.55778e-06  (66.3% lower)
-  first gradient: jax.grad +6.37301608e-04  central difference +6.37301608e-04  relative difference 8.4e-11
+  eps_h: 0.05000 -> 0.02876   Gamma: 1.21635e-05 -> 6.52004e-06  (46.4% lower)
+  first gradient: jax.grad +3.71608027e-04  central difference +3.71608027e-04  relative difference 5.4e-11
 ```
 
 ```{figure} ../_static/figures/tutorials/optimization.png
@@ -166,7 +166,8 @@ flux (13 s):
 Gradient descent on $\epsilon_h$.
 ```
 
-Removing helical ripple lowers the $1/\nu$ flux, which is what quasi-symmetric
+The result depends on the grid: the same loop on 21 x 21 x 48 with 7 speeds
+ends at $\epsilon_h = 0.034$ with 33% less flux. Removing helical ripple lowers the $1/\nu$ flux, which is what quasi-symmetric
 design does. The same chain runs inside a VMEX optimization through
 `dkx.bootstrap.KineticBootstrapMismatch`, and `vmex --neoclassical` surveys a
 finished equilibrium; the first is in `examples/advanced/` and

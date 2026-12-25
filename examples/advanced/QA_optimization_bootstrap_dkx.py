@@ -13,7 +13,8 @@ and Te = Ti = T0 (1 - s), at E_r = 0.  The Picard seed is Redl-consistent; the
 optimization then makes the current consistent with DKX.  The default
 collision operator is pitch-angle scattering: cheap and exactly
 differentiable, but without momentum restoration, so its <j.B> sits above the
-Fokker-Planck value (COLLISION_OPERATOR = 0 is the momentum-conserving choice).
+Fokker-Planck value (COLLISION_OPERATOR = 0 is the momentum-conserving choice).  To run DKX alone on
+a finished wout from the command line, start from ../tutorials/04_vmec_geometry.toml.
 
 Needs vmex and booz_xform_jax >= 0.4.  Objective 1.78 -> 0.0061 and DKX
 mismatch f_boot 1.2e-3 -> 1.2e-4.
@@ -63,7 +64,9 @@ SURFACES = np.linspace(0.1, 0.9, 8)
 # row costs one drift-kinetic solve per kinetic surface per evaluation.
 BOOTSTRAP_MODEL = "dkx"
 KINETIC_SURFACES = [0.25, 0.5, 0.75]
-KINETIC_RESOLUTION = dict(Ntheta=11, Nzeta=11, Nxi=16, NL=4, Nx=4)
+# The starting shape has iota = 0.504 on the outer surface, near 1/2, where a field
+# line nearly closes on itself; its current there is not converged on this grid.
+KINETIC_RESOLUTION = dict(Ntheta=11, Nzeta=11, Nxi=16, NL=4, Nx=5)
 COLLISION_OPERATOR = 1            # 1 pitch-angle scattering, 0 Fokker-Planck
 BOOTSTRAP_WEIGHT = 1.0
 

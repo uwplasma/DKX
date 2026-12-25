@@ -13,10 +13,11 @@ the bootstrap current <j.B> of a single-species PAS tokamak case and p the
 temperature T; the pitch-angle collision frequency nu_D(T) is rebuilt inside
 the function, so dO/dT includes the collisionality change.  The gradient is
 checked against central finite differences at three step sizes, and the
-figure draws the jax.grad tangent on a T sweep.
+figure draws the jax.grad tangent on a T sweep.  Derivatives need Python: a TOML
+case such as 02_cli_case.toml runs the solve only.
 
 Run:              python examples/tutorials/14_gradients.py
-Runtime:          about 68 s on a loaded 36-core CPU node, compilation included.
+Runtime:          about 9 s on an Apple M3 Max with 4 threads, compilation included.
 """
 
 # 1. Imports
@@ -40,7 +41,7 @@ PARAMETERS = dict(
     epsilon_h=0.0, iota=0.4542, GHat=3.7481, IHat=0.0, psiAHat=0.15596, aHat=0.5585,
     Zs=[1.0], mHats=[1.0], nHats=[1.0], THats=[1.0], dNHatdrHats=[-0.5], dTHatdrHats=[-1.0],
     collisionOperator=1, Delta=4.5694e-3, alpha=1.0, nu_n=8.330e-3,
-    Ntheta=11, Nzeta=1, Nxi=24, NL=4, Nx=5,
+    Ntheta=17, Nzeta=1, Nxi=32, NL=4, Nx=6,
 )
 FD_STEPS = 1.0e-5 * np.array([1.0, 3.0, 10.0])  # central-difference steps in THat
 SWEEP = np.array([0.8, 0.9, 1.0, 1.1, 1.2])  # THat values, relative to the case's own
