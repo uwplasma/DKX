@@ -14,12 +14,14 @@ root between them (dJ_r/dE_r < 0 is stable).  In a tokamak J_r is ~0 for any
 E_r, so ambipolarity cannot fix the field there (Helander & Simakov 2008).
 
 Geometry: analytic W7-X, deuterium + electrons, full Fokker-Planck.  The grid
-teaches root finding; it is not a converged result.  ``08_ambipolar_er_w7x.toml``
-is a production-scale case on a real W7-X wout to ``dkx validate``.
+teaches root finding; it is not a converged result: the roots are near
+-6.2 and -6.4 kV/m here, -6.6 and -6.8 kV/m on 13 x 17 x 32 with 6 speeds.
+``08_ambipolar_er_w7x.toml`` is a production-scale case on a real W7-X wout to
+``dkx validate``.
 
 Run:              python examples/tutorials/08_ambipolar_er.py
 CLI:              dkx run examples/tutorials/08_ambipolar_er.toml --out r.nc && dkx roots r.nc
-Runtime:          about 146 s on a loaded 36-core CPU node, compilation included.
+Runtime:          about 24 s on an Apple M3 Max with 4 threads, compilation included.
 """
 
 # 1. Imports
@@ -34,7 +36,7 @@ import dkx
 # 2. Input parameters
 CASE_FILE = Path(__file__).with_suffix(".toml")
 OUT = Path(__file__).resolve().parents[1] / "output" / Path(__file__).stem
-ER_SCAN_KV_M = np.linspace(-5.0, 5.0, 9)  # prescribed fields for step 1 [kV/m]
+ER_SCAN_KV_M = np.linspace(-10.0, 5.0, 9)  # prescribed fields for step 1 [kV/m]
 SEARCH_POINTS = 5  # E_r samples per surface used to bracket the roots in step 2
 E = 1.602176634e-19  # C
 

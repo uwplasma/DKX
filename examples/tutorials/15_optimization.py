@@ -13,11 +13,14 @@ drift-kinetic operator -> linear solve -> radial particle flux Gamma, so
 Plain gradient descent, eps_h <- eps_h - lr * dGamma/deps_h, then lowers
 the flux: removing helical ripple shrinks the helically trapped population
 that drives 1/nu transport.  The first gradient is checked against a central
-difference.  In a real design loop the amplitudes come from a VMEC/VMEX
-boundary through ``booz_xform_jax``; ``examples/advanced/`` does that.
+difference.  The result depends on the grid: this one ends at eps_h = 0.029 with
+46 % less flux, the same loop run on 21 x 21 x 48 with 7 speeds at 0.034 with
+33 % less.  In a real design loop the amplitudes come from a VMEC/VMEX boundary
+through ``booz_xform_jax``; ``examples/advanced/`` does that.
+The loop needs Python: a TOML case such as 02_cli_case.toml runs one solve.
 
 Run:              python examples/tutorials/15_optimization.py
-Runtime:          about 137 s on a loaded 36-core CPU node, compilation included.
+Runtime:          about 15 s on an Apple M3 Max with 4 threads, compilation included.
 """
 
 # 1. Imports
@@ -47,7 +50,7 @@ PARAMETERS = dict(
     epsilon_h=EPS_H_START, helicity_l=1, helicity_n=1, Nperiods=N_PERIODS, iota=IOTA, GHat=G_HAT,
     IHat=0.0, psiAHat=0.15596, aHat=0.5585, Zs=[1.0], mHats=[1.0], nHats=[1.0], THats=[1.0],
     dNHatdrHats=[-0.5], dTHatdrHats=[-1.0], collisionOperator=1, Delta=4.5694e-3, alpha=1.0,
-    nu_n=8.330e-3, Ntheta=11, Nzeta=11, Nxi=16, NL=4, Nx=4,
+    nu_n=8.330e-3, Ntheta=15, Nzeta=15, Nxi=24, NL=4, Nx=5,
 )
 # Operator fields that the geometry owns; replacing only these keeps the
 # collision operator and grids fixed, so the derivative is a pure shape derivative.

@@ -30,10 +30,10 @@ value_kV_m = 0.0
 
 [resolution]
 # A stellarator field varies along zeta as well as theta, so both are resolved.
-theta = 13
-zeta = 13
-pitch = 16
-speed = 5
+theta = 17
+zeta = 17
+pitch = 48
+speed = 6
 
 [solver]
 method = "auto"

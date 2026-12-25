@@ -50,9 +50,9 @@ dkx run examples/tutorials/04_vmec_geometry.toml --out vmec.nc
 ```
 
 ```text
-  psi_N=0.25  Gamma=+1.727e+22 m^-2 s^-1  Q=+1.045e+07 W m^-2  <j.B>=+5.555e+06 A T m^-2
-  psi_N=0.36  Gamma=+1.799e+22 m^-2 s^-1  Q=+8.892e+06 W m^-2  <j.B>=+4.697e+06 A T m^-2
-  psi_N=0.49  Gamma=+1.692e+22 m^-2 s^-1  Q=+6.539e+06 W m^-2  <j.B>=+3.537e+06 A T m^-2
+  psi_N=0.25  Gamma=+7.136e+22 m^-2 s^-1  Q=+6.082e+07 W m^-2  <j.B>=+5.328e+06 A T m^-2
+  psi_N=0.36  Gamma=+5.434e+22 m^-2 s^-1  Q=+3.652e+07 W m^-2  <j.B>=+4.411e+06 A T m^-2
+  psi_N=0.49  Gamma=+3.655e+22 m^-2 s^-1  Q=+1.808e+07 W m^-2  <j.B>=+3.383e+06 A T m^-2
   geometry sha256: fd2d2691de90ed7d  converged: True  route: block_tridiagonal_truncated
 ```
 
@@ -63,7 +63,7 @@ dkx run examples/tutorials/04_vmec_geometry.toml --out vmec.nc
 The VMEC case.
 ```
 
-The fluxes are an order of magnitude above the tokamak because this
+The fluxes are more than an order of magnitude above the tokamak because this
 equilibrium has strong helical ripple. The geometry SHA-256 records which
 equilibrium was used. For your own `wout`, keep the surfaces inside the plasma:
 the axis is singular for radial derivatives, and the last surface has no outer
@@ -115,10 +115,13 @@ result is an ordinary DKX result, with the `wout` hash in its certificate.
 An optimization loop passes geometry as arrays, not files.
 `21_booz_xform_jax_geometry.py` transforms one surface of the shipped VMEX
 `wout` with `booz_xform_jax` and builds the operator from its $B_{mn}$, $\iota$,
-$G$ and $I$ with `kinetic_operator_on_boozer_surface`. It prints $\langle
+$G$ and $I$ with `kinetic_operator_on_boozer_surface`. The operator it starts from
+must have the equilibrium's number of field periods (`helicity_n`). It prints $\langle
 j\cdot B\rangle$ on this route and on the VMEC-file route, and checks
 `jax.grad` of $\langle j\cdot B\rangle$ with respect to a Boozer harmonic
-against a central difference. It needs the optional `booz_xform_jax` package.
+against a central difference. The plasma is dense and cool on purpose: at lower
+collisionality the current on this surface does not settle on grids of this size.
+It needs the optional `booz_xform_jax` package.
 A Boozer spectrum from any other code can also be written into a SFINCS deck
 as `geometryScheme = 13` (`boozer_bmnc(m,n)`); `22_monkes_comparison.py`
 below does this with a DKES input.
