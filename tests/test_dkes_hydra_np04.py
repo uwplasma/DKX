@@ -153,9 +153,9 @@ def test_bc_header_accepts_trailing_text_of_the_ipp_files() -> None:
     from dkx.boozer_bc import _parse_bc_header_line
 
     ints, reals = _parse_bc_header_line(
-        "   10   12   99    5 -1.000000E+02   2.00000  20.00000   2.00000  20.00000 1500.0000   original: a=2.00000 m"
+        "   10   12   99    5 -1.000000E+02   2.50000  20.00000   2.50000  20.00000 1500.0000   original: a=2.00000 m"
     )
     assert ints == [10, 12, 99, 5]
-    assert reals[:2] == [-100.0, 2.0]
+    assert reals[:2] == [-100.0, 2.5]
     with pytest.raises(ValueError):
         _parse_bc_header_line("1 2 3 4 5 text")
