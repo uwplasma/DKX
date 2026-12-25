@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 import dkx.coarse_precond as cp
-from tests.test_coarse_ragged_chains import _RAMP, _edited
+from test_coarse_ragged_chains import _RAMP, _edited
 
 FACTOR = cp._factor_coarse_rows
 UNIFORM = ("ref/quick_2species_FPCollisions_noEr", lambda n: [("Nxi = 8", f"Nxi = {n}")])
