@@ -64,8 +64,8 @@ def _synthetic_vmec_wout(
     return w, interp
 
 
-def _included(w, interp, option=1, table=None):
-    return _vmec_included_modes(w=w, interp=interp, vmec_nyquist_option=option, min_bmn_to_load=0.0, ripple_scale=1.0,
+def _included(w, interp, option=1, table=None, threshold=0.0):
+    return _vmec_included_modes(w=w, interp=interp, vmec_nyquist_option=option, min_bmn_to_load=threshold, ripple_scale=1.0,
                                 helicity_n=0, helicity_l=0, amplitude_table=table)  # fmt: skip
 
 
@@ -152,6 +152,24 @@ def test_vmec_nyquist_drop_sine_only_mode() -> None:
         for table in (None, w.bmns):
             assert list(_included(w, interp, table=table)[0]) == [0, 1]
     assert len(caught) == 1 and "the largest 3.0e-02 of B00" in str(caught[0].message)
+
+
+@pytest.mark.parametrize("cosine, sine, threshold, expected", [
+    ([0.04, -0.04], [0.0, 0.0], 0.0, (0, 0.0)),  # the two radial points cancel
+    ([0.04, 0.04], [0.03, 0.03], 0.0, (1, 0.05)),
+    ([0.04, 0.04], [0.03, 0.03], 0.035, (1, 0.04)),  # the sine part is filtered out
+    ([0.04, 0.04], [0.03, 0.03], 0.045, (0, 0.0)),  # both parts are
+])  # fmt: skip
+def test_the_drop_diagnostics_interpolate_and_filter_each_table_as_the_loader_does(cosine, sine, threshold, expected) -> None:
+    w, interp = _synthetic_vmec_wout(lasym=True, bmnc=np.zeros((4, 2)), bmns=np.zeros((4, 2)))
+    w.bmnc[0] = w.bmns[1] = 1.0  # one harmonic of each table is always kept
+    w.bmnc[2], w.bmns[2] = cosine, sine  # row 2 has m = mpol and is cut
+    found = vmec_nyquist_drop_diagnostics(w=w, interp=interp, min_bmn_to_load=threshold)
+    assert found == pytest.approx(expected)
+    loaded = [set(_included(w, interp, option, table, threshold)[0])
+              for option in (2, 1) for table in (w.bmnc, w.bmns)]  # fmt: skip
+    if threshold:  # the harmonics that option 1 loses in the loader
+        assert len((loaded[0] | loaded[1]) - (loaded[2] | loaded[3])) == expected[0]
 
 
 def test_nu_prime_clamp_diagnostics_and_ad_jit_safety() -> None:

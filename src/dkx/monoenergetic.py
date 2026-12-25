@@ -863,7 +863,7 @@ def warn_if_nu_prime_outside(db: MonoenergeticDatabase, nu_prime: jnp.ndarray, *
         warnings.warn(
             f"{100.0 * frac:.1f}% of the nuPrime nodes are outside the database grid, including "
             f"{int(np.isnan(q).sum())} NaN ({span}, grid [{grid.min():.3e}, {grid.max():.3e}]); "
-            "extend nu_prime_grid to cover them.",
+            "extend nu_prime_grid for finite nodes, and repair nodes that are not finite.",
             UserWarning,
             stacklevel=2,
         )

@@ -115,7 +115,7 @@ $\hat B$, its derivatives and $|\nabla\hat\psi|^2$ in VMEC angles. The namelist 
 SFINCS default `VMEC_Nyquist_option = 1`, which cuts the Nyquist tables to `mpol`, `ntor` and warns;
 `format = "vmec"` cases and `KineticBootstrapCurrent` read the full tables.
 `vmec_nyquist_drop_diagnostics(w=wout, interp=...)` returns how many nonzero harmonics that cut removes on one
-surface and the largest over $B_{00}$; cosine and sine parts of a harmonic count as one, and
+surface and the largest over $B_{00}$; a harmonic in both the cosine and the sine table counts once, and
 `amplitude_table=wout.bmns` looks at the sine table alone. Stellarator-asymmetric
 equilibria (`lasym = T`) are read with their complementary-parity tables (`bmns`, `gmns`,
 `bsubumns`, ...) and included through a separate mode filter

@@ -27,7 +27,8 @@ value, and $D^*_{33} \to 1$ in the collisional limit. `energy_convolution` integ
 database over a Maxwellian to give the thermal transport matrix per species.
 The lookup clamps a finite $\nu'$ outside the grid to its edge without a message, and NaN gives NaN. To check your
 own nodes, call `dkx.monoenergetic.warn_if_nu_prime_outside(db, nu_prime)` before the compiled part: it returns
-the fraction outside the grid, including NaN, and warns above 1 %. Then extend `nu_prime_grid`.
+the fraction outside the grid, including NaN, and warns above 1 %. Then extend `nu_prime_grid` for finite nodes, and repair
+nodes that are not finite.
 `nu_prime_outside_fraction` is the same without the warning, for use inside `jax.jit`.
 Unless the deck sets `thetaDerivativeScheme`/`zetaDerivativeScheme`, the
 database uses spectral (Fourier) angular derivatives, the discretization MONKES

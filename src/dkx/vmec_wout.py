@@ -287,27 +287,29 @@ def vmec_nyquist_drop_diagnostics(
 ) -> tuple[int, float]:
     """Return ``(n_dropped_harmonics, max_dropped_b_rel)`` for ``VMEC_Nyquist_option=1``.
 
-    By default a harmonic has one amplitude, the root sum of squares of its cosine and sine parts;
-    pass ``amplitude_table=w.bmnc`` or ``w.bmns`` for one table.
     Counts nonzero harmonics that pass ``min_Bmn_to_load`` but are cut by
     ``VMEC_Nyquist_option=1`` (``|m| >= mpol`` or ``|n/nfp| > ntor``), together
-    with the largest dropped ``|B_mn * scale| / |B_00|``.
+    with the largest dropped ``|B_mn * scale| / |B_00|``.  As in the loader, the cosine and, for
+    ``lasym``, the sine table are interpolated and filtered separately; a harmonic that passes in
+    both counts once, with the root sum of squares of its two parts.  ``amplitude_table=w.bmnc`` or
+    ``w.bmns`` looks at one table.
     """
-    if amplitude_table is None and w.bmns is not None:
-        amplitude_table = np.hypot(w.bmnc, w.bmns)
-    _, b_rel, amplitude_keep, nyquist_keep = _vmec_mode_selection_masks(
-        w=w,
-        interp=interp,
-        min_bmn_to_load=min_bmn_to_load,
-        ripple_scale=ripple_scale,
-        helicity_n=helicity_n,
-        helicity_l=helicity_l,
-        amplitude_table=amplitude_table,
-    )
-    dropped = amplitude_keep & ~nyquist_keep & (b_rel > 0.0)
-    n_dropped = int(np.count_nonzero(dropped))
-    max_dropped_b_rel = float(np.max(b_rel[dropped])) if n_dropped > 0 else 0.0
-    return n_dropped, max_dropped_b_rel
+    tables = [amplitude_table]
+    if amplitude_table is None and w.lasym and w.bmns is not None:
+        tables.append(w.bmns)
+    dropped = 0.0
+    for table in tables:
+        _, b_rel, amplitude_keep, nyquist_keep = _vmec_mode_selection_masks(
+            w=w,
+            interp=interp,
+            min_bmn_to_load=min_bmn_to_load,
+            ripple_scale=ripple_scale,
+            helicity_n=helicity_n,
+            helicity_l=helicity_l,
+            amplitude_table=table,
+        )
+        dropped = np.hypot(dropped, np.where(amplitude_keep & ~nyquist_keep, b_rel, 0.0))
+    return int(np.count_nonzero(dropped)), float(np.max(dropped, initial=0.0))
 
 
 @functools.cache
