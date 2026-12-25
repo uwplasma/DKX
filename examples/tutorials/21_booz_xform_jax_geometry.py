@@ -7,14 +7,13 @@ and hands DKX the spectrum B_mn, iota, G and I of one surface as arrays.
 operator; it is pure JAX in the amplitudes, so ``jax.grad`` of a transport
 quantity returns its derivative with respect to every B_mn in one adjoint solve.
 
-The equilibrium is the shipped VMEX seed wout that ``04_vmec_geometry.toml``
-reads from file (here row 6 of the half mesh, s = 0.458).  The script checks the spectrum against the one recorded in
-``tests/ref/boozer_route_sign_vmex_seed_nfp2.json`` (booz_xform_jax 0.4.0),
-solves the same plasma on the VMEC-file route and on the Boozer route, prints
-both <j.B> beside the Redl value, and compares d<j.B>/dB_mn of the largest
-harmonic after B00 with a central difference.  The Boozer route needs the signed
-psiAHat of ``boozer_route_psi_a_hat`` (handedness) and a template with the
-equilibrium's number of field periods (``helicity_n``), which sets d/dzeta.
+The equilibrium is the shipped VMEX seed wout that ``04_vmec_geometry.toml`` reads
+(row 6 of the half mesh, s = 0.458).  The script checks the spectrum against the one
+in ``tests/ref/boozer_route_sign_vmex_seed_nfp2.json`` (booz_xform_jax 0.4.0), solves
+one plasma on the VMEC-file and Boozer routes, prints both <j.B> beside the Redl
+value, and compares d<j.B>/dB_mn of the largest harmonic after B00 with a central
+difference.  The Boozer route needs the signed psiAHat of ``boozer_route_psi_a_hat``
+and a template with the equilibrium's field periods (``helicity_n``) for d/dzeta.
 
 The plasma is dense and cool on purpose.  From 15 x 15 x 24 x 5 to 17 x 17 x 32 x 5
 the VMEC-file <j.B> changes by 25 % with profile amplitudes N0 = 1e19 m^-3 and
