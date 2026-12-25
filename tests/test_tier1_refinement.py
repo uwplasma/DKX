@@ -23,11 +23,11 @@ import pytest
 import scipy.linalg
 from solvax.refine import iterative_refinement
 
+from dkx import solve_structured
 from dkx.drift_kinetic import KineticOperator
 from dkx.namelist import parse_sfincs_input_text, read_sfincs_input
 from dkx.solve_common import _TIER1_REFINEMENT_SWEEPS
 from dkx.solve import build_tier1_solver, solve
-from dkx.solve_structured import _tier1_refined_solve_compiled
 
 REF = Path(__file__).parent / "ref"
 
@@ -124,9 +124,22 @@ def _logged(nu_prime: float, **options):
     return op, rhs, result, [line for line in lines if "second correction" in line]
 
 
-def test_second_correction_is_admitted_at_low_collisionality():
-    """At nuPrime = 1e-6 the admitted state agrees with a pivoted dense solve."""
-    op, rhs, result, second = _logged(1e-6, method="auto")
+def _scale_first_solution(monkeypatch, factor: float) -> list:
+    """Make the first solution wrong by a known factor, so rounding decides nothing."""
+    first, solve_first = [], solve_structured._tier1_refined_solve_compiled
+
+    def scaled(*args, **kwargs):
+        first.append(factor * solve_first(*args, **kwargs))
+        return first[-1]
+
+    monkeypatch.setattr(solve_structured, "_tier1_refined_solve_compiled", scaled)
+    return first
+
+
+def test_second_correction_is_admitted(monkeypatch):
+    """It repairs a first solution that is off by 1e-6; a pivoted dense solve is the reference."""
+    _scale_first_solution(monkeypatch, 1 + 1e-6)
+    op, rhs, result, second = _logged(1e-5, method="auto")
     assert len(second) == 1 and "accepted" in second[0]
     assert result.converged and result.method == "block_tridiagonal"
 
@@ -136,20 +149,20 @@ def test_second_correction_is_admitted_at_low_collisionality():
     dense += scipy.linalg.lu_solve(factors, np.asarray(rhs) - matrix @ dense)
     low = 3 * op.n_theta * op.n_zeta  # Legendre modes 0 to 2 carry the coefficients
     error = np.linalg.norm(np.asarray(result.x)[:low] - dense[:low], axis=0)
-    assert np.all(error <= 1e-7 * np.linalg.norm(dense[:low], axis=0)), error
+    assert np.all(error <= 1e-8 * np.linalg.norm(dense[:low], axis=0)), error
 
 
-def test_refused_second_correction_keeps_the_first_solution():
+def test_refused_second_correction_keeps_the_first_solution(monkeypatch):
     """On refusal the structured result retains the first solution and residual.
 
     In ``auto`` mode the existing fallback proceeds as before.
     """
+    first = _scale_first_solution(monkeypatch, 1e3)
     op, rhs, result, second = _logged(1e-7, method="block_tridiagonal")
     assert len(second) == 1 and "refused" in second[0]
     assert not result.converged
-    first = _tier1_refined_solve_compiled(op, result.factors, rhs, transpose=False, fenced=True)
-    assert np.array_equal(np.asarray(result.x), np.asarray(first))
-    residual = np.linalg.norm(np.asarray(jax.vmap(op.apply, 1, 1)(first) - rhs), axis=0)
+    assert np.array_equal(np.asarray(result.x), np.asarray(first[-1]))
+    residual = np.linalg.norm(np.asarray(jax.vmap(op.apply, 1, 1)(result.x) - rhs), axis=0)
     np.testing.assert_allclose(np.asarray(result.residual_norms), residual, rtol=1e-6)
 
 
