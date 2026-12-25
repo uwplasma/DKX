@@ -289,7 +289,8 @@ def _geometry_context(
             return FluxSurfaceGeometry.from_boozer_data(
                 geometry_state.source, theta=grids.theta, zeta=zeta, r_n_wish=r_n, vmec_radial_option=0)
         return FluxSurfaceGeometry.from_vmec(
-            geometry_state.source, theta=grids.theta, zeta=zeta, psi_n_wish=psi_n, vmec_radial_option=0)
+            geometry_state.source, theta=grids.theta, zeta=zeta, psi_n_wish=psi_n, vmec_radial_option=0,
+            vmec_nyquist_option=case.geometry.vmec_nyquist_option)
 
     geometry = field(grids.zeta)
     require_zeta_resolution(geometry, field, grids.zeta)

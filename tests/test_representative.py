@@ -30,6 +30,28 @@ from dkx.representative import (  # noqa: E402
 REF = Path(__file__).parent / "ref"
 
 
+def test_dkx_wout_decks_read_the_full_nyquist_tables(monkeypatch):
+    """``dkx wout_XXX.nc`` writes its own decks; neither may fall back to the SFINCS cut."""
+    import dkx.run
+    from dkx import representative
+    from dkx.inputs import parse_sfincs_input_text, sfincs_input_from_raw
+
+    seen = []
+
+    def capture(inp, **_kwargs):
+        seen.append(inp.geometry.vmec_nyquist_option)
+        raise RuntimeError("captured")
+
+    monkeypatch.setattr(dkx.run, "run_transport_matrix", capture)
+    monkeypatch.setattr(dkx.run, "run_profile", capture)
+    wout = Path(__file__).parent / "ref/wout_up_down_asymmetric_tokamak.nc"
+    deck = representative._MONOENERGETIC_TEMPLATE.format(equilibrium=str(wout))  # as run_representative does
+    with pytest.raises(RuntimeError, match="captured"):
+        representative.monoenergetic_scan(sfincs_input_from_raw(parse_sfincs_input_text(deck)))
+    representative._profile_data(wout, quick=True)
+    assert len(seen) >= 2 and set(seen) == {2}
+
+
 def test_nxi_is_at_least_nzeta():
     """The pitch-angle grid must not be the coarsest axis.
 
