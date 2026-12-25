@@ -6,6 +6,14 @@ run for tens of minutes on a CPU. Like the tutorials they are flat scripts: the 
 parameters are plain variables at the top, one comment each, and nothing is
 read from the command line or the environment.
 
+Their kinetic grids are coarse and show usage only. Agreement of a current between
+two grids does not establish agreement of its gradient: compare the gradient itself
+before an optimization relies on it. The equilibrium has to be refined too: on one
+surface of one quasi-isodynamic equilibrium, at `mboz = nboz = 10`, the bootstrap
+current at each calculation's own ambipolar root was +1.21 kA T/m^2 with `ns = 31`,
+`ftol = 1e-10` and -12.54 with `ns = 91`, `ftol = 1e-16`, both at `mpol = ntor = 9`
+([table](../../docs/physics/reduced_models.md)).
+
 | Script | What it does | Runtime |
 | --- | --- | --- |
 | [`QA_optimization_bootstrap_dkx.py`](QA_optimization_bootstrap_dkx.py) | VMEX's QA bootstrap-current optimization with the Redl row replaced by the drift-kinetic one DKX computes on each trial equilibrium | 30 min, 4.6 GB, four CPU threads |
@@ -37,6 +45,8 @@ modes 1 then 2, ten evaluations each) one run took 30 minutes: objective
 1.2e-3 -> 1.2e-4 on the `ns = 101` re-solve. The optimized equilibrium carries
 the pitch-angle-scattering current, 1.5-1.6 times Redl's at `s = 0.25-0.75`:
 the operator's known excess, not a physical difference.
+The re-solve refines the equilibrium only: `f_boot` is still on the coarse kinetic
+grid, and its convergence was not checked here.
 
 ![Bootstrap current before and after](../../docs/_static/figures/readme/QA_optimization_bootstrap_dkx.png)
 
