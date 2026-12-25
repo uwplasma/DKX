@@ -47,10 +47,12 @@ def test_plasma_at_uses_sfincs_normalization_and_the_rhat_chain_rule():
     assert plasma["dte_drhat"] == pytest.approx(-12.0 * 2.0 * np.sqrt(0.4) / a_hat)
 
 
-def test_a_grid_below_the_resolution_rule_is_named_once(monkeypatch):
+@pytest.mark.parametrize("prefix", ["", "~/"])  # relative and home paths, as the solve would read them
+def test_a_grid_below_the_resolution_rule_is_named_once(monkeypatch, prefix):
     """The term solves on a fixed grid, so it has to say when the rule asks for more."""
     monkeypatch.chdir(Path(__file__).parent)
-    wout = "ref/wout_up_down_asymmetric_tokamak.nc"  # relative, as the solve would read it
+    monkeypatch.setenv("HOME", str(Path(__file__).parent))
+    wout = "ref/wout_up_down_asymmetric_tokamak.nc"
     fine = dict(n_theta=101, n_zeta=101, n_xi=4001, n_x=20)
     for resolution, expected in ((None, 1), (fine, 0)):
         term = KineticBootstrapCurrent(_Profiles(), surfaces=[0.4], resolution=resolution or DEFAULT_RESOLUTION)
@@ -58,9 +60,10 @@ def test_a_grid_below_the_resolution_rule_is_named_once(monkeypatch):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             term.current_profile("ref/missing.nc")  # unreadable: must not use up the one warning
-            term.current_profile(wout)
+            term.current_profile(prefix + wout)
+            named = sum("resolution rule" in str(w.message) for w in caught)
             term.current_profile("./" + wout)  # a second equilibrium: no second warning
-        assert sum("resolution rule" in str(w.message) for w in caught) == expected
+        assert named == sum("resolution rule" in str(w.message) for w in caught) == expected
 
 
 def test_namelist_is_a_valid_sfincs_deck(tmp_path):

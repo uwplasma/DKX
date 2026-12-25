@@ -322,7 +322,7 @@ class KineticBootstrapCurrent:
     def _wout_path(eq: Any, work: Path) -> Path:
         """A wout on disk for ``eq``, written only when it is not already a file."""
         if isinstance(eq, (str, Path)):
-            return Path(eq)
+            return Path(eq).expanduser()
         from vmex import write_wout  # noqa: PLC0415
 
         return Path(write_wout(work / "wout_objective.nc", getattr(eq, "wout", eq)))
