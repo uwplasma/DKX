@@ -4,7 +4,10 @@ Research-scale scripts that build on the tutorials (`../tutorials/`). The two
 VMEX scripts need the optional `vmex` and `booz_xform_jax >= 0.4` packages and
 run for tens of minutes on a CPU. Like the tutorials they are flat scripts: the input
 parameters are plain variables at the top, one comment each, and nothing is
-read from the command line or the environment.
+read from the command line or the environment. Their kinetic grids are coarse and
+show usage only. Agreement of a current between two grids does not establish
+agreement of its gradient: compare the gradient itself before an optimization
+relies on it.
 
 | Script | What it does | Runtime |
 | --- | --- | --- |

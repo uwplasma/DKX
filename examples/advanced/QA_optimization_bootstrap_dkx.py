@@ -63,6 +63,7 @@ SURFACES = np.linspace(0.1, 0.9, 8)
 # row costs one drift-kinetic solve per kinetic surface per evaluation.
 BOOTSTRAP_MODEL = "dkx"
 KINETIC_SURFACES = [0.25, 0.5, 0.75]
+# The grid is coarse and shows usage only; compare the current and its gradient on finer grids.
 KINETIC_RESOLUTION = dict(Ntheta=11, Nzeta=11, Nxi=16, NL=4, Nx=4)
 COLLISION_OPERATOR = 1            # 1 pitch-angle scattering, 0 Fokker-Planck
 BOOTSTRAP_WEIGHT = 1.0
