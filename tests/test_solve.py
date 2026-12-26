@@ -2594,8 +2594,8 @@ def test_the_truncated_first_sweep_is_always_corrected(monkeypatch, half_chains)
 
     With a Z = 6 impurity at nu_n = 0.1 the first full-size sweep's retained
     blocks are 1e-6 off while its normwise backward error is a few eps, inside
-    the floor; one correction brings them to 2.6e-12 of the sparse direct
-    solution, the error the full-band route shares. The deck is stellarator
+    the floor; one correction brings them within the requested 1e-10 of the
+    sparse direct solution (3e-12 to 3e-11, depending on the processor). The deck is stellarator
     symmetric: its half-size first sweep is 2e-16 off and meets tol = 1e-10
     outright, so the contract is exercised there at tol = 0, which every first
     sweep misses.
@@ -2624,7 +2624,8 @@ def test_the_truncated_first_sweep_is_always_corrected(monkeypatch, half_chains)
     assert not first.converged and (half_chains or err(first.x) > 1e-7)
     for tol in (1e-10, 0.0):
         result = solve(op, rhs, method="block_tridiagonal_truncated", tol=tol, emit=None)
-        assert err(result.x) < (1e-12 if half_chains else 1e-11)
+        # 1e-10 is what the solve is asked for; the full-size chains reach 3e-11 on some x86 processors.
+        assert err(result.x) < (1e-12 if half_chains else 1e-10)
         target = tol * np.linalg.norm(rhs)
         assert result.converged == bool(np.all(np.asarray(result.residual_norms) <= target))
 
