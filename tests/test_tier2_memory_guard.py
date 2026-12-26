@@ -35,6 +35,7 @@ not the constants.
 
 from __future__ import annotations
 
+import io
 import re
 from dataclasses import replace
 from pathlib import Path
@@ -283,9 +284,12 @@ def test_an_accelerator_budgets_device_arrays_on_the_card_and_host_solvers_on_th
     pool is ``pool_bytes``: JAX 0.12.1 on an A4000 reports a 15.60 GiB limit and an 11.70 GiB pool.
     """
     import dkx.coarse_precond as cp
-    from dkx.solve_direct import superlu_fits
+    from dkx import solve_direct
 
-    host = (_host_memory_bytes(), _available_memory_bytes(), superlu_fits(10_000))
+    physical, available = _host_memory_bytes(), 48 * 2**30
+    monkeypatch.setattr(cp, "open", lambda *a, **k: io.StringIO(f"MemAvailable: {available // 1024} kB\n"), raising=False)
+    monkeypatch.setattr(cp, "_cgroup_available_bytes", lambda: 2.0 * available)
+    monkeypatch.setattr(solve_direct, "superlu_peak_bytes", lambda n: 30 * 2**30)  # fits the host, not the card
     stats = {"bytes_limit": 15.6 * 2**30, "pool_bytes": 11.7 * 2**30, "bytes_in_use": 1.7 * 2**30}
 
     class _Card:
@@ -297,8 +301,8 @@ def test_an_accelerator_budgets_device_arrays_on_the_card_and_host_solvers_on_th
     monkeypatch.delenv("XLA_PYTHON_CLIENT_PREALLOCATE", raising=False)
     assert cp._device_memory_stats() == (11.7 * 2**30, 10.0 * 2**30)
     assert cp._coarse_memory_budget() == 10.0 * 2**30
-    assert (_host_memory_bytes(), superlu_fits(10_000)) == (host[0], host[2])
-    assert _available_memory_bytes() == pytest.approx(host[1], abs=2**30)  # the host's, still moving
+    assert (_host_memory_bytes(), _available_memory_bytes()) == (physical, available)
+    assert solve_direct.superlu_fits(10_000)
     monkeypatch.setenv("XLA_PYTHON_CLIENT_PREALLOCATE", "false")  # pool_bytes is only what has grown
     assert cp._device_memory_stats() == (15.6 * 2**30, 13.9 * 2**30)
 
