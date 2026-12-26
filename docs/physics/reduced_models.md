@@ -353,7 +353,9 @@ Fokker–Planck current when one direction of the default grid is refined, at $E
 
 QA is the $\beta = 2.5\,\%$ equilibrium with $n_0 = 2\times10^{20}\,\mathrm{m^{-3}}$ and $T_0 = 11.25$ keV, QH the
 reactor-scale one with $3.5\times10^{19}\,\mathrm{m^{-3}}$ and 9.45 keV; $n \propto 1 - s^5$, $T \propto 1 - s$. Single
-steps do not show joint convergence. The objective warns when its grid is below the one of the
+steps do not show joint convergence, and an error in one direction can hide another: the $N_\xi$ row is taken at
+$N_\theta = 21$. With spectral angles, whose $N_\theta$ error is below 2 % there, $N_\xi$ 32 to 64 changes the three
+currents by +13, +4.7 and +13 %. Repeat the $N_\xi$ step after $N_\theta$ has settled. The objective warns when its grid is below the one of the
 automatic-resolution rule ({doc}`../user_guide/convergence`). That rule was made for native cases, whose angles
 are spectral by default, and estimates only $N_\xi$ from the collisionality. This objective uses fourth-order
 finite differences in the angles, so the grid named in the warning can still have too few poloidal points.

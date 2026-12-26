@@ -45,8 +45,8 @@ __all__ = ["DEFAULT_COLLISION_OPERATOR", "DEFAULT_ER_BRACKET", "DEFAULT_RESOLUTI
            "plot_kinetic_bootstrap_current"]  # fmt: skip
 
 #: Grid for one bootstrap-current solve: a starting point, not a converged grid.
-#: At low collisionality and ``E_r = 0`` the direction that limits it depends on the field:
-#: ``n_theta`` on a precise-QA surface, ``n_xi`` on a QH one (docs/physics/reduced_models.md).
+#: At low collisionality and ``E_r = 0`` a precise-QA surface needs more ``n_theta`` and ``n_xi``,
+#: a QH one more ``n_xi`` (docs/physics/reduced_models.md).
 DEFAULT_RESOLUTION: dict[str, int] = {"n_theta": 21, "n_zeta": 31, "n_xi": 32, "n_x": 5}
 
 #: ``E_r`` values (kV/m) bracketing the ion root, used only when the ambipolar
