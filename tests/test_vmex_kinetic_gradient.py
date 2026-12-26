@@ -56,7 +56,7 @@ GRID = dict(Ntheta=9, Nzeta=9, Nxi=12, NL=4, Nx=4)
 def _template(s: float, psi_a_hat: float, grid: dict = GRID):
     n_hat, t_hat = N0 / 1e20 * (1 - s**5), T0 / 1e3 * (1 - s)
     return dkx.run(
-        geometryScheme=1, psiAHat=psi_a_hat, aHat=0.1,
+        geometryScheme=1, helicity_n=int(FIXTURE["nfp"]), psiAHat=psi_a_hat, aHat=0.1,
         inputRadialCoordinate=1, inputRadialCoordinateForGradients=1, psiN_wish=s,
         Zs=[1.0, -1.0], mHats=[1.0, 5.446170214e-4], nHats=[n_hat, n_hat], THats=[t_hat, t_hat],
         dNHatdpsiNs=[-5 * N0 / 1e20 * s**4] * 2, dTHatdpsiNs=[-T0 / 1e3] * 2,
