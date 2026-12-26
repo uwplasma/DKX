@@ -1405,7 +1405,7 @@ def test_monoenergetic_scan_refines_pitch_below_the_collisionality_threshold(mon
 
 # --- axisymmetric fields: no root to search ------------------------------------------------------
 
-def _one_surface(monkeypatch, name, scale=1.0, **kwargs):
+def _one_surface(monkeypatch, name, scale=1.0, line=(0.07, 0.1), **kwargs):
     """``radial_profiles`` on a shipped wout with the kinetic solve replaced; returns record, fields and text."""
     from types import SimpleNamespace
 
@@ -1417,7 +1417,7 @@ def _one_surface(monkeypatch, name, scale=1.0, **kwargs):
     def scan(_deck, er, **_kwargs):
         er = np.asarray(er, dtype=float)
         fields.append(er.tolist())
-        flux = scale * np.stack([2.0 + 0.0 * er, 1.93 - 0.1 * er], axis=1)
+        flux = scale * np.stack([2.0 + 0.0 * er, 2.0 - line[0] - line[1] * er], axis=1)
         return SimpleNamespace(radial_current=flux[:, 0] - flux[:, 1], moments={
             "FSABjHat": -1.0 + 0.0 * er, "particleFlux_vm_psiHat": flux, "heatFlux_vm_psiHat": 10.0 * flux})
 
@@ -1457,6 +1457,8 @@ def test_an_axisymmetric_field_is_evaluated_at_zero_field_without_a_root_search(
 
     with h5py.File(rep.write_representative_output(tmp_path / "a.h5", profiles=[record]), "r") as handle:
         assert handle["profiles/evaluation_status"].asstr()[0] == "axisymmetric_reference"
+        assert handle["profiles/small_current_status"].asstr()[0] == "no_search"
+        assert np.isnan(handle["profiles/small_current_er_min"][0]) and handle["profiles/small_current_samples"][0] == 0
         assert handle["profiles/er_evaluated"][0] == 0.0 and handle["profiles/evaluation_is_root"][0] == 0.0
         assert np.isnan(handle["profiles/er_ambipolar"][0])
         assert handle["profiles/radial_current_evaluated"][0] == pytest.approx(0.07)
@@ -1483,6 +1485,7 @@ def test_a_prescribed_field_is_not_replaced_in_axisymmetry(monkeypatch):
     record, fields, _ = _one_surface(monkeypatch, _TOKAMAK, er=-3.0)
     assert fields == [[-3.0]] and record["er_prescribed"] == record["er_evaluated"] == -3.0
     assert record["evaluation_status"] == "prescribed_er"
+    assert record["small_current_status"] == "no_search"
 
 
 def test_the_run_names_the_harmonics_its_angle_grid_cannot_hold(monkeypatch):
@@ -1515,3 +1518,88 @@ def test_every_profile_preset_has_five_speed_points():
 
     for preset in (rep.QUICK_RESOLUTION_PROFILE, rep.DEFAULT_RESOLUTION_PROFILE, rep.FULL_RESOLUTION_PROFILE):
         assert preset["n_x"] >= 5
+
+
+# --- how flat the radial current is around the selected root -------------------------------------
+
+
+@pytest.mark.parametrize(("er", "current", "gaps", "root", "expected"), [
+    # |J_r| / flux is |current|; the limit is 0.05 and the run needs 4 samples over 3 kV/m.
+    ([-8, -4, -2, -1, 1], [-0.20, -0.04, -0.01, 0.01, 0.03], [], -1.5, (-4, 1, 4)),
+    ([1, -1, -8, -2, -4], [0.03, 0.01, -0.20, -0.01, -0.04], [], -1.5, (-4, 1, 4)),  # any order
+    ([-8, -4, -2, -1, 1], [-0.20, -0.05, -0.01, 0.01, 0.03], [], -1.5, None),  # equality is not below
+    ([-8, -4, -2, -1, 1], [-0.20, -0.04, -0.01, 0.01, 0.03], [-3], -1.5, None),  # an uncertified field ends it
+    ([-8, -4, -2, -1, 1], [-0.04, -0.03, -0.01, 0.01, 0.03], [-1.5], -1.5, None),  # also inside the bracket
+    ([-8, -4, -2, -1, 1], [-0.04, np.nan, -0.01, 0.01, 0.03], [], -1.5, None),
+    ([-2, -1.5, -1, -0.5], [-0.02, -0.01, 0.01, 0.02], [], -1.2, None),  # too narrow to mention
+    ([-12, -8, -6, -4, -2, -1], [0.01, 0.01, -0.01, -0.02, -0.03, 0.01], [], -7.0, (-12, -2, 5)),  # stops at crossing 2
+    ([-8, -4, -2, -1, 1], [-0.03, -0.01, 0.0, 0.01, 0.03], [], -2.0, (-8, 1, 5)),  # a sampled zero
+    ([-8, -4, -2, 1], [0.03, 0.02, 0.01, 0.02], [], None, (-8, 1, 4)),  # no root: only if every field is small
+    ([-8, -4, -2, 1], [0.03, 0.02, 0.01, 0.06], [], None, None),
+    ([-8, -4, -2, 1], [0.03, 0.02, 0.01, 0.02], [-6], None, None),
+])
+def test_the_samples_with_a_small_current_around_the_root(er, current, gaps, root, expected):
+    from dkx import representative as rep
+
+    flux = np.full(len(er), 2.0)
+    assert rep._small_current_samples(er, 2.0 * np.array(current), flux, gaps, root) == expected
+    assert rep._small_current_samples(er, 2.0 * np.array(current), 0.0 * flux, gaps, root) is None
+
+
+@pytest.mark.parametrize(("offset", "slope", "rows"), [(0.07, 0.01, 1), (0.7, 1.0, 0)])
+def test_a_flat_radial_current_is_reported_beside_the_root(monkeypatch, tmp_path, offset, slope, rows):
+    import h5py
+
+    from dkx import representative as rep
+
+    record, _, text = _one_surface(monkeypatch, _SEED, line=(offset, slope))
+    assert text.count("below 5% of the larger species particle flux") == rows
+    with h5py.File(rep.write_representative_output(tmp_path / "a.h5", profiles=[record]), "r") as handle:
+        ends = [handle[f"profiles/small_current_er_{end}"][0] for end in ("min", "max")]
+    assert np.isfinite(ends).all() == bool(rows) and (not rows or ends[0] < record["er_ambipolar"] < ends[1])
+
+
+_TOUCH = dict(line=(-0.03125, 0.0078125))  # J_r / flux of 2 is exactly zero at E_r = 4
+
+
+@pytest.mark.parametrize("er", [[1, 2, 3, 4, 5, 6], [6, 4, 2, 5, 3, 1], [4, 5, 6], [1, 2, 4]])
+def test_a_sampled_zero_of_the_radial_current_is_a_root(monkeypatch, er):
+    record, fields, text = _one_surface(monkeypatch, _SEED, er_values=er, **_TOUCH)
+    assert record["evaluation_status"] == "bracketed_root" and record["roots"] == [4.0] == [record["er_ambipolar"]]
+    assert len(fields) == 1 and "J_r != 0" not in text
+
+
+def test_a_plateau_of_zero_current_has_no_determined_root(monkeypatch):
+    record, _, text = _one_surface(monkeypatch, _SEED, er_values=[-3, -1, 1, 3], line=(0.0, 0.0))
+    assert record["roots"] == [] and record["evaluation_status"] == "no_bracketed_root"
+    assert "J_r = 0 at several fields: the root is undetermined" in text and "J_r != 0" not in text
+
+
+def test_a_repeated_field_is_solved_and_counted_once(monkeypatch):
+    record, fields, _ = _one_surface(monkeypatch, _SEED, er_values=[1, 2, 2, 5], line=(-0.03, 0.01))
+    assert fields[0] == [1.0, 2.0, 5.0] and record["small_current_status"] == "none"
+
+
+@pytest.mark.parametrize("failure", ["uncertified", "raises"])
+def test_a_failed_surface_is_not_reported_as_unsearched(monkeypatch, failure):
+    from types import SimpleNamespace
+
+    from dkx import api
+    from dkx import representative as rep
+
+    def scan(_deck, er, **_kwargs):
+        if failure == "raises":
+            raise RuntimeError("no solve")
+        return SimpleNamespace(radial_current=np.ones(len(er)), moments={}, algebraic_converged=np.zeros(len(er), bool))
+
+    monkeypatch.setattr(api, "batched_er_scan", scan)
+    record, = rep.radial_profiles(REF / _SEED, surfaces=[0.7], quick=True)
+    assert record["evaluation_status"] == record["small_current_status"] == "solve_failure"
+
+
+def test_a_touching_zero_is_one_marginal_root():
+    from dkx.representative import _ambipolar_roots, _root_types
+
+    er, j_r = [1.0, 2.0, 3.0], [0.01, 0.0, 0.03]
+    assert _ambipolar_roots([{"er": e, "J_r": j} for e, j in zip(er, j_r)]) == [2.0]
+    assert _root_types(er, j_r) == ["marginal"]

@@ -956,8 +956,27 @@ DEFAULT_ER_SCAN = (-8.0, -5.0, -3.0, -2.0, -1.0, -0.5, 0.5, 1.0, 2.0, 4.0)
 
 
 
+def _zeros(er: Sequence[float], j_r: Sequence[float]) -> list[tuple[float, float]]:
+    """``(root, slope)`` of each sign change of ``J_r(E_r)`` and each isolated sampled zero.
+
+    Consecutive sampled zeros determine no root.  A zero without a sign change has slope 0.
+    """
+    found = []
+    for i, (e, j) in enumerate(zip(er, j_r)):
+        if j == 0.0:
+            near = [k for k in (i - 1, i + 1) if 0 <= k < len(er)]
+            if near and all(np.isfinite(j_r[k]) and j_r[k] != 0.0 for k in near):
+                a, b = (near[0], near[-1]) if len(near) == 2 else sorted((i, near[0]))
+                slope = (j_r[b] - j_r[a]) / (er[b] - er[a])
+                found.append((float(e), 0.0 if len(near) == 2 and j_r[a] * j_r[b] > 0.0 else float(slope)))
+        elif i + 1 < len(er) and np.isfinite(j) and np.isfinite(j_r[i + 1]) and j * j_r[i + 1] < 0.0:
+            width, rise = er[i + 1] - e, j_r[i + 1] - j
+            found.append((float(e - width * j / rise), float(rise / width)))
+    return found
+
+
 def _ambipolar_roots(records: list[dict[str, Any]]) -> list[float]:
-    """Sign changes of ``J_r(E_r)``, linearly interpolated.
+    """Sign changes of ``J_r(E_r)``, linearly interpolated, and isolated sampled zeros.
 
     Reported as *bracketed* roots rather than solved ones: the panel's job is to
     show how many there are (one ion root, or the ion/unstable/electron
@@ -973,12 +992,47 @@ def _ambipolar_roots(records: list[dict[str, Any]]) -> list[float]:
     starts drawing two nearly-coincident Gamma curves that differ only by
     interpolation error.
     """
-    roots: list[float] = []
-    for a, b in zip(records, records[1:]):
-        ja, jb = a["J_r"], b["J_r"]
-        if np.isfinite(ja) and np.isfinite(jb) and ja * jb < 0.0:
-            roots.append(a["er"] + (b["er"] - a["er"]) * ja / (ja - jb))
-    return roots
+    return [root for root, _ in _zeros([p["er"] for p in records], [p["J_r"] for p in records])]
+
+
+#: ``|J_r|`` below this fraction of the larger species particle flux counts as small, and a run of
+#: small samples is reported from this many samples and this width in kV/m.  It describes the scan;
+#: it is not the accuracy of the root.
+SMALL_CURRENT, SMALL_CURRENT_SAMPLES, SMALL_CURRENT_SPAN = 0.05, 4, 3.0
+
+
+def _small_current_samples(er: Any, j_r: Any, flux: Any, uncertified: Sequence[float],
+                           root: float | None) -> tuple[float, float, int] | None:  # fmt: skip
+    """``(lowest E_r, highest E_r, count)`` of the consecutive samples around ``root`` with a small current.
+
+    The run holds both ends of the root's sign bracket (or the sampled zero) and stops at an
+    uncertified field, an invalid flux, a larger current or another sign change.  Without a root it
+    exists only if every attempted field is small.
+    """
+    fields = np.r_[np.asarray(er, dtype=float), np.asarray(uncertified, dtype=float)]
+    order = np.argsort(fields, kind="stable")
+    pad = np.full(len(uncertified), np.nan)
+    e, j, g = fields[order], np.r_[j_r, pad][order], np.r_[flux, pad][order]
+    small = np.isfinite(j) & np.isfinite(g) & (g > 0.0) & (np.abs(j) < SMALL_CURRENT * g)
+    if root is None:
+        low, high = 0, len(e) - 1
+    else:
+        low, high = int(np.searchsorted(e, root, "right")) - 1, int(np.searchsorted(e, root, "left"))
+        if low < 0 or high >= len(e):
+            return None
+        if low == high:  # the root is a sample
+            low, high = max(low - 1, 0), min(high + 1, len(e) - 1)
+    if not small[low:high + 1].all():
+        return None
+    if root is not None:
+        while low > 0 and small[low - 1] and j[low - 1] * j[low] > 0.0:
+            low -= 1
+        while high < len(e) - 1 and small[high + 1] and j[high + 1] * j[high] > 0.0:
+            high += 1
+    count = high - low + 1
+    if count < SMALL_CURRENT_SAMPLES or e[high] - e[low] < SMALL_CURRENT_SPAN:
+        return None
+    return float(e[low]), float(e[high]), count
 
 
 def _root_types(er: Sequence[float], j_r: Sequence[float],
@@ -991,13 +1045,7 @@ def _root_types(er: Sequence[float], j_r: Sequence[float],
     """
     from dkx.er import _classify  # noqa: PLC0415
 
-    types = []
-    for ea, eb, ja, jb in zip(er, er[1:], j_r, j_r[1:]):
-        if np.isfinite(ja) and np.isfinite(jb) and ja * jb < 0.0:
-            root = ea + (eb - ea) * ja / (ja - jb)
-            types.append(_classify(float(root), float((jb - ja) / (eb - ea)),
-                                   radial_factor=radial_factor))  # fmt: skip
-    return types
+    return [_classify(root, slope, radial_factor=radial_factor) for root, slope in _zeros(er, j_r)]
 
 
 def _momentum_corrected_fsab_j(deck_text: str, er: float) -> float:
@@ -1318,7 +1366,7 @@ def radial_profiles(
             er_values = np.asarray(base, dtype=float) * (
                 float(er_values[0]) / float(DEFAULT_ER_BRACKET[0])
             )
-    er = np.asarray(er_values, dtype=float)
+    er = np.unique(np.asarray(er_values, dtype=float))
     if emit:
         emit(f"    radial-scan resolution: {resolution}; "
              f"{len(er)} Er points per surface over "
@@ -1411,6 +1459,7 @@ def radial_profiles(
                     "roots": roots, "root_types": types, "uncertified_er": uncertified,
                 }  # fmt: skip
                 evaluation_er: float | None = None
+                sampled = er_grid, j_r, moments.get("particleFlux_vm_psiHat")
                 if prescribed_er is not None:
                     record["evaluation_status"] = "prescribed_er"
                     record["evaluation_is_root"] = False
@@ -1432,6 +1481,7 @@ def radial_profiles(
                         uncertified.extend(point[3])
                         return (float(point[1][0]) if point[1].size else float("nan")), point
 
+                    selected = root
                     bracketed, (root, evals) = root, _refine_root(one, er_grid, j_r, root)
                     record["roots"] = [root if r == bracketed else r for r in roots]
                     for _x, _f, point in evals:
@@ -1457,9 +1507,21 @@ def radial_profiles(
             except Exception as exc:  # noqa: BLE001 - recorded per surface, the scan goes on
                 if emit:
                     emit(f"    r/a={radius:.2f}: solve failure ({type(exc).__name__})")
-                out.append({**base, "evaluation_status": "solve_failure",
+                out.append({**base, "evaluation_status": "solve_failure", "small_current_status": "solve_failure",
                             "failure_type": type(exc).__name__, "failure_detail": str(exc)})  # fmt: skip
                 continue
+            searched = prescribed_er is None and not reference
+            record["small_current_status"] = "none" if searched else "no_search"
+            if record["evaluation_status"] == "solve_failure":
+                record["small_current_status"], searched = "solve_failure", False
+            if searched and sampled[2] is not None:
+                run = _small_current_samples(
+                    sampled[0], sampled[1], np.abs(np.asarray(sampled[2])).max(axis=1), uncertified,
+                    selected if record["evaluation_is_root"] else None)  # fmt: skip
+                if run:
+                    record["small_current_status"] = "found"
+                    record["small_current_er_min"], record["small_current_er_max"] = run[:2]
+                    record["small_current_samples"] = run[2]
             if evaluation_er is not None:
                 record["er_evaluated"] = evaluation_er
                 mom = moments
@@ -1514,6 +1576,8 @@ def radial_profiles(
                     current, flux = record["radial_current_evaluated"], record.get("particle_flux", [float("nan")])[0]
                     ratio = f"{current / flux:+.1e}" if flux else "nan"
                     line += f"  J_r / particle flux of species 1 = {ratio}"
+                elif status == "no_bracketed_root" and record["radial_current_evaluated"] == 0.0:
+                    line += "  [J_r = 0 at several fields: the root is undetermined]"
                 elif not record.get("evaluation_is_root", False):
                     # Without this the number reads as a transport result. It is
                     # not: with no sign change in the sampled interval the scan
@@ -1526,6 +1590,13 @@ def radial_profiles(
                 if record["uncertified_er"]:
                     line += f"  [{len(record['uncertified_er'])} uncertified fields excluded]"
                 emit(line)
+                if record["small_current_status"] == "found":
+                    emit(f"      |J_r| below {SMALL_CURRENT:.0%} of the larger species particle flux at "
+                         f"{record['small_current_samples']} consecutive samples from "
+                         f"{record['small_current_er_min']:.3g} to {record['small_current_er_max']:.3g} kV/m; "
+                         f"check on a finer grid")  # fmt: skip
+                if len(record["roots"]) > 1:
+                    emit(f"      {len(record['roots'])} sign changes of J_r in this scan")
             out.append(record)
     return out
 
@@ -1571,7 +1642,8 @@ def write_representative_output(
         payload["profiles/r"] = [p["r"] for p in profiles]
         for key in ("er_ambipolar", "radial_current_evaluated", "bootstrap",
                     "bootstrap_kA_m2", "jdotb_vmec_kA_m2", "jdotb_redl_kA_m2",
-                    "root_fsab2", "er_prescribed"):  # fmt: skip
+                    "root_fsab2", "er_prescribed", "small_current_er_min",
+                    "small_current_er_max"):  # fmt: skip
             payload[f"profiles/{key}"] = [p.get(key, float("nan")) for p in profiles]
         # ``er_evaluated`` was added after ``er_ambipolar``.  Preserve older
         # callers that provide a root-only profile: a known root is necessarily
@@ -1583,8 +1655,10 @@ def write_representative_output(
             float(bool(p.get("evaluation_is_root", "er_ambipolar" in p)))
             for p in profiles
         ]
+        payload["profiles/small_current_samples"] = [p.get("small_current_samples", 0) for p in profiles]
         for key in (
             "evaluation_status",
+            "small_current_status",
             "profile_input_status",
             "pressure_representation",
             "profile_input_detail",
