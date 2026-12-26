@@ -532,7 +532,7 @@ def _row_operator(options: _RowOptions, template: Any, spectrum: dict, psi: Any)
 
     from dkx.workflows.geometry_adapters import (  # noqa: PLC0415
         PSI_A_HAT_LEAVES,
-        kinetic_operator_on_boozer_surface,
+        _on_boozer_surface,
     )
 
     plan = _boozer_plan(options.nfp, options.xm, options.xn, options.boozer)
@@ -545,7 +545,8 @@ def _row_operator(options: _RowOptions, template: Any, spectrum: dict, psi: Any)
     # The template holds d/ds gradients (psiAHat = 1); dividing by
     # |psi_a| and converting the handedness gives the signed psiAHat
     # of boozer_route_psi_a_hat, traced.
-    return kinetic_operator_on_boozer_surface(
+    # _setup checked the template's field periods; here it is traced.
+    return _on_boozer_surface(
         replace(template, **{leaf: getattr(template, leaf) / psi for leaf in PSI_A_HAT_LEAVES}),
         bmnc_b=booz["bmnc_b"][0], ixm_b=np.asarray(plan.grids.xm_b),
         ixn_b=np.asarray(plan.grids.xn_b), nfp=options.nfp, iota=iota, g_hat=g, i_hat=i,
@@ -827,9 +828,13 @@ class KineticBootstrapMismatch:
     def _setup(self, ns: int, nfp: int) -> tuple[np.ndarray, np.ndarray, list[Any]]:
         """Host-side rows and operators for an ``ns``-point grid of an ``nfp``-period equilibrium."""
         if (ns, nfp) not in self._templates:
+            from dkx.workflows.geometry_adapters import _require_field_periods  # noqa: PLC0415
+
             rows, s_rows = self.rows(ns)
             with jax.ensure_compile_time_eval():  # host constants, even when first seen under a trace
                 templates = [self._template(float(s), nfp=nfp) for s in s_rows]
+                for template in templates:
+                    _require_field_periods(template, nfp)
                 if self.momentum_correction:
                     from dkx.momentum_correction import friction_drives  # noqa: PLC0415
 

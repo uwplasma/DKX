@@ -281,3 +281,16 @@ def test_traced_template_grid_follows_the_field_period_count():
     ddzeta2 = np.asarray(row._template(0.25, nfp=2).ddzeta)
     ddzeta10 = np.asarray(row._template(0.25, nfp=10).ddzeta)
     np.testing.assert_allclose(ddzeta2, ddzeta10 * 2 / 10, rtol=1e-12)
+
+
+def test_the_traced_row_checks_the_field_periods_of_its_templates(monkeypatch):
+    """The row programs receive the template as an argument, so it is checked before that."""
+    from dkx.bootstrap import KineticBootstrapMismatch
+
+    row = KineticBootstrapMismatch(_Profiles(), surfaces=[0.25], resolution=dict(Ntheta=5, Nzeta=5, Nxi=6, NL=4, Nx=3))
+    row.minor_radius = 0.2
+    assert len(row._setup(13, 2)[2]) == 1
+    build = row._template
+    monkeypatch.setattr(row, "_template", lambda s, operator=None, nfp=1: build(s, operator, nfp=10))
+    with pytest.raises(ValueError, match="field periods"):
+        row._setup(15, 2)
