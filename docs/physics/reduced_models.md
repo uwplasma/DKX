@@ -341,6 +341,23 @@ equilibrium and differentiated with the VMEX implicit Jacobian;
 The default grid is $N_\theta = 21$, $N_\zeta = 31$, $N_\xi = 32$, $N_x = 5$
 (`DEFAULT_RESOLUTION`). See {doc}`../tutorials/08_phi1_bootstrap_gradients`.
 
+This grid is a starting point. Refine $N_\theta$ first, then $N_\xi$, one at a time, and compare. Change of the
+Fokker–Planck current when one direction of the default grid is refined, at $E_r = 0$ and low collisionality:
+
+| refined | precise QA, $s = 0.5$ | precise QA, $s = 0.75$ | precise QH, $s = 0.5$ |
+|---|---|---|---|
+| $N_\theta$ 21 to 25, 29, 31, 37 | −39, −37, −41, −43 % | +4.0, −0.6, −1.4, +3.5 % | +0.4, +0.5, +0.6, +0.7 % |
+| $N_\xi$ 32 to 64 | +2.7 % | +4.2 % | +14 % |
+| $N_\zeta$ 31 to 47 | +1.3 % | 0.0 % | −0.5 % |
+| $N_x$ 5 to 8 | +0.6 % | +0.1 % | 0.0 % |
+
+QA is the $\beta = 2.5\,\%$ equilibrium with $n_0 = 2\times10^{20}\,\mathrm{m^{-3}}$ and $T_0 = 11.25$ keV, QH the
+reactor-scale one with $3.5\times10^{19}\,\mathrm{m^{-3}}$ and 9.45 keV; $n \propto 1 - s^5$, $T \propto 1 - s$. Single
+steps do not show joint convergence. The objective warns when its grid is below the one of the
+automatic-resolution rule ({doc}`../user_guide/convergence`). That rule was made for native cases, whose angles
+are spectral by default, and estimates only $N_\xi$ from the collisionality. This objective uses fourth-order
+finite differences in the angles, so the grid named in the warning can still have too few poloidal points.
+
 The default grid of `KineticBootstrapMismatch(ambipolar=True)`, 9 x 9 angles and $N_\xi = 32$, can give a
 wrong current. `term.check_grid(state, rt)` solves on this grid and on two finer ones at the same prescribed
 $E_r$, with 4 and with 8 more points in each angle and as many more `mboz` and `nboz`, and at least 64 Legendre
