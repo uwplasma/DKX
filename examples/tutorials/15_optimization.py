@@ -20,7 +20,7 @@ through ``booz_xform_jax``; ``examples/advanced/`` does that.
 The loop needs Python: a TOML case such as 02_cli_case.toml runs one solve.
 
 Run:              python examples/tutorials/15_optimization.py
-Runtime:          about 15 s on an Apple M3 Max with 4 threads, compilation included.
+Runtime:          about 15 s on an Apple M3 Max, compilation included.
 """
 
 # 1. Imports

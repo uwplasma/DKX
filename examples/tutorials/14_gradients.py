@@ -17,7 +17,7 @@ figure draws the jax.grad tangent on a T sweep.  Derivatives need Python: a TOML
 case such as 02_cli_case.toml runs the solve only.
 
 Run:              python examples/tutorials/14_gradients.py
-Runtime:          about 9 s on an Apple M3 Max with 4 threads, compilation included.
+Runtime:          about 9 s on an Apple M3 Max, compilation included.
 """
 
 # 1. Imports

@@ -20,7 +20,7 @@ are passed as keywords to ``dkx.run``; in a TOML case like 02_cli_case.toml the
 same physics is ``phi1 = "kinetic"`` under [physics].
 
 Run:              python examples/tutorials/11_phi1.py
-Runtime:          about 21 s on an Apple M3 Max with 4 threads, compilation included.
+Runtime:          about 21 s on an Apple M3 Max, compilation included.
 """
 
 # 1. Imports

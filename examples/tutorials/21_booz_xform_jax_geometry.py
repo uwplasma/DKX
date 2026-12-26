@@ -23,7 +23,7 @@ case, refine the grid until <j.B> stops moving before you use it.
 Needs the optional ``booz_xform_jax`` package (``pip install "dkx[booz]"``).
 
 Run:              python examples/tutorials/21_booz_xform_jax_geometry.py
-Runtime:          about 16 s on an Apple M3 Max with 4 threads, compilation included.
+Runtime:          about 16 s on an Apple M3 Max, compilation included.
 """
 
 # 1. Imports
