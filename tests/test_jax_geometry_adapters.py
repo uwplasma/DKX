@@ -179,6 +179,7 @@ def _optional_vmex_wout_fixture(vmex_module) -> Path | None:
     return resolve_external_equilibrium(Path("wout_w7x_standardConfig.nc"))
 
 
+@pytest.mark.slow  # the job for slow tests is the one that installs vmex
 def test_vmex_woutdata_adapter_matches_file_reader_on_optional_fixture() -> None:
     vmex = pytest.importorskip("vmex")
     pytest.importorskip("netCDF4")
