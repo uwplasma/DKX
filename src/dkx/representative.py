@@ -61,16 +61,21 @@ from .representative_plots import (  # noqa: F401
 #: show.  25/25/41 on the collaborator's advice from a full-range test.
 DEFAULT_RESOLUTION = {"n_theta": 25, "n_zeta": 25, "n_xi": 41}
 
-#: Resolution for the single RHSMode=1 solve behind the bootstrap/flux panels.
-#: Smaller than the monoenergetic grid because it runs once, not 21 times.
-DEFAULT_RESOLUTION_PROFILE = {"n_theta": 13, "n_zeta": 19, "n_xi": 13, "n_x": 5}
+#: Resolution of the RHSMode=1 solves behind the bootstrap and flux panels.  At
+#: ``E_r = -1`` kV/m and ``r/a`` = 0.4 and 0.7, both particle fluxes and
+#: ``<j.B>`` are within 3% of ``15 x 23 x 40 x 9`` on ``wout_vmex_seed_nfp2_ns13.nc``
+#: (1 keV, low collisionality) and on the reactor-scale quasi-helical file in
+#: ``tests/ref``.  With 24 pitch modes the electron flux of the first is 6% off.
+DEFAULT_RESOLUTION_PROFILE = {"n_theta": 13, "n_zeta": 19, "n_xi": 32, "n_x": 5}
 
-#: ``--full`` resolution for the same solves.  At low collisionality no preset
-#: resolves the particle fluxes, and with them the ambipolar root: on
-#: ``tests/ref/wout_vmex_seed_nfp2_ns13.nc`` at 1 keV, ``r/a = 0.7`` and
-#: ``E_r = -1`` kV/m the ion particle flux is 1.45e-6 on the default grid, 0.54e-6
-#: on this one and 0.90e-6 on ``11 x 15 x 40 x 5``, while ``<j.B>`` differs by 3%.
-FULL_RESOLUTION_PROFILE = {"n_theta": 15, "n_zeta": 23, "n_xi": 16, "n_x": 5}
+#: ``--full`` resolution for the same solves: within 1% of nine speed points on
+#: both files, where five leave the quasi-helical ion flux 3% off.
+FULL_RESOLUTION_PROFILE = {"n_theta": 15, "n_zeta": 23, "n_xi": 40, "n_x": 7}
+
+#: Angles of every preset in an axisymmetric field, where one toroidal plane is
+#: exact.  On ``wout_up_down_asymmetric_tokamak.nc`` 13 poloidal points leave
+#: ``J_r`` at 12% of the particle flux at ``r/a = 0.7``, 17 and more at 2.5%.
+AXISYMMETRIC_ANGLES = {"n_theta": 25, "n_zeta": 1}
 
 #: ``--quick`` resolution and scan sizes: the smallest run that still exercises
 #: every stage of :func:`run_representative`.
@@ -84,7 +89,7 @@ FULL_RESOLUTION_PROFILE = {"n_theta": 15, "n_zeta": 23, "n_xi": 16, "n_x": 5}
 #:   :data:`DEFAULT_NU_PRIME` exists to show;
 #: * ``QUICK_ER_BRACKET`` stops at -8 kV/m, so a device whose ion root sits
 #:   below that reports no root at all rather than a wrong one;
-#: * every angular axis is below the convergence floor in the module docstring.
+#: * the angular axes are coarser than those of the default.
 #:
 #: What it does keep is the shape of the run: an RHSMode=3 scan with more than
 #: one ``EStar`` curve and more than two ``nuPrime`` points per curve, one
@@ -96,7 +101,7 @@ FULL_RESOLUTION_PROFILE = {"n_theta": 15, "n_zeta": 23, "n_xi": 16, "n_x": 5}
 #: keeps ``int x^3 (x df/dx) dx = -4 int x^3 f dx``, which the ``E_r`` terms need
 #: for the parallel-momentum balance; with four points it misses by 4%.
 QUICK_RESOLUTION = {"n_theta": 11, "n_zeta": 13, "n_xi": 16}
-QUICK_RESOLUTION_PROFILE = {"n_theta": 11, "n_zeta": 15, "n_xi": 10, "n_x": 5}
+QUICK_RESOLUTION_PROFILE = {"n_theta": 11, "n_zeta": 15, "n_xi": 24, "n_x": 5}
 QUICK_NU_PRIME = (1.0e-2, 1.0e0, 1.0e2)
 QUICK_E_STAR = (0.0, 1.0e-1)
 QUICK_SURFACES = (0.4, 0.7)
@@ -226,7 +231,8 @@ DEFAULT_NU_PRIME = (1.0e-4, 1.0e-3, 1.0e-2, 1.0e-1, 1.0e0, 1.0e1, 1.0e2)
 DEFAULT_E_STAR = (0.0, 1.0e-3, 1.0e-1)
 
 
-def _profile_resolution(*, full: bool = False, quick: bool = False) -> dict[str, int]:
+def _profile_resolution(*, full: bool = False, quick: bool = False,
+                        equilibrium: Path | None = None) -> dict[str, int]:  # fmt: skip
     """The RHSMode=1 grid for one preset, and the one place the presets collide.
 
     ``full`` and ``quick`` pull in opposite directions, so taking both is a
@@ -236,9 +242,10 @@ def _profile_resolution(*, full: bool = False, quick: bool = False) -> dict[str,
     """
     if full and quick:
         raise ValueError("full and quick are opposite presets; pass at most one.")
-    if quick:
-        return QUICK_RESOLUTION_PROFILE
-    return FULL_RESOLUTION_PROFILE if full else DEFAULT_RESOLUTION_PROFILE
+    preset = QUICK_RESOLUTION_PROFILE if quick else FULL_RESOLUTION_PROFILE if full else DEFAULT_RESOLUTION_PROFILE
+    if equilibrium is not None and _is_axisymmetric(equilibrium):
+        return {**preset, **AXISYMMETRIC_ANGLES}
+    return preset
 
 
 def _quiet(fn: Callable[[], Any]) -> Any:
@@ -385,7 +392,7 @@ def run_representative(
             emit(f"    ({time.perf_counter() - mark:.1f} s)") if emit else None
         )
 
-    profile_resolution = _profile_resolution(full=full, quick=quick)
+    profile_resolution = _profile_resolution(full=full, quick=quick, equilibrium=equilibrium)
     mono_resolution = QUICK_RESOLUTION if quick else DEFAULT_RESOLUTION
     done = stage(f"  monoenergetic scan at {mono_resolution}")
     if quick:
@@ -884,7 +891,7 @@ def _profile_data(equilibrium: Path, *, full: bool = False, quick: bool = False,
     )
     from dkx.run import run_profile  # noqa: PLC0415
 
-    resolution = _profile_resolution(full=full, quick=quick)
+    resolution = _profile_resolution(full=full, quick=quick, equilibrium=equilibrium)
     plasma, derived = plasma or resolve_plasma(equilibrium)
     if emit:
         emit(f"    plasma: {plasma_summary(plasma, derived)}")
@@ -956,8 +963,28 @@ DEFAULT_ER_SCAN = (-8.0, -5.0, -3.0, -2.0, -1.0, -0.5, 0.5, 1.0, 2.0, 4.0)
 
 
 
+def _zeros(er: Sequence[float], j_r: Sequence[float]) -> list[tuple[float, float]]:
+    """``(root, slope)`` of each sign change of ``J_r(E_r)`` and each isolated sampled zero.
+
+    Consecutive sampled zeros determine no root.  A zero at the end of the scan or without a
+    sign change has slope 0.
+    """
+    found = []
+    for i, (e, j) in enumerate(zip(er, j_r)):
+        if j == 0.0:
+            near = [k for k in (i - 1, i + 1) if 0 <= k < len(er)]
+            if near and all(np.isfinite(j_r[k]) and j_r[k] != 0.0 for k in near):
+                a, b = near[0], near[-1]
+                crosses = j_r[a] * j_r[b] < 0.0
+                found.append((float(e), float((j_r[b] - j_r[a]) / (er[b] - er[a])) if crosses else 0.0))
+        elif i + 1 < len(er) and np.isfinite(j) and np.isfinite(j_r[i + 1]) and j * j_r[i + 1] < 0.0:
+            width, rise = er[i + 1] - e, j_r[i + 1] - j
+            found.append((float(e - width * j / rise), float(rise / width)))
+    return found
+
+
 def _ambipolar_roots(records: list[dict[str, Any]]) -> list[float]:
-    """Sign changes of ``J_r(E_r)``, linearly interpolated.
+    """Sign changes of ``J_r(E_r)``, linearly interpolated, and isolated sampled zeros.
 
     Reported as *bracketed* roots rather than solved ones: the panel's job is to
     show how many there are (one ion root, or the ion/unstable/electron
@@ -973,12 +1000,47 @@ def _ambipolar_roots(records: list[dict[str, Any]]) -> list[float]:
     starts drawing two nearly-coincident Gamma curves that differ only by
     interpolation error.
     """
-    roots: list[float] = []
-    for a, b in zip(records, records[1:]):
-        ja, jb = a["J_r"], b["J_r"]
-        if np.isfinite(ja) and np.isfinite(jb) and ja * jb < 0.0:
-            roots.append(a["er"] + (b["er"] - a["er"]) * ja / (ja - jb))
-    return roots
+    return [root for root, _ in _zeros([p["er"] for p in records], [p["J_r"] for p in records])]
+
+
+#: ``|J_r|`` below this fraction of the larger species particle flux counts as small, and a run of
+#: small samples is reported from this many samples and this width in kV/m.  It describes the scan;
+#: it is not the accuracy of the root.
+SMALL_CURRENT, SMALL_CURRENT_SAMPLES, SMALL_CURRENT_SPAN = 0.05, 4, 3.0
+
+
+def _small_current_samples(er: Any, j_r: Any, flux: Any, uncertified: Sequence[float],
+                           root: float | None) -> tuple[float, float, int] | None:  # fmt: skip
+    """``(lowest E_r, highest E_r, count)`` of the consecutive samples around ``root`` with a small current.
+
+    The run holds both ends of the root's sign bracket (or the sampled zero) and stops at an
+    uncertified field, an invalid flux, a larger current or another sign change.  Without a root it
+    exists only if every attempted field is small.
+    """
+    fields = np.r_[np.asarray(er, dtype=float), np.asarray(uncertified, dtype=float)]
+    order = np.argsort(fields, kind="stable")
+    pad = np.full(len(uncertified), np.nan)
+    e, j, g = fields[order], np.r_[j_r, pad][order], np.r_[flux, pad][order]
+    small = np.isfinite(j) & np.isfinite(g) & (g > 0.0) & (np.abs(j) < SMALL_CURRENT * g)
+    if root is None:
+        low, high = 0, len(e) - 1
+    else:
+        low, high = int(np.searchsorted(e, root, "right")) - 1, int(np.searchsorted(e, root, "left"))
+        if low < 0 or high >= len(e):
+            return None
+        if low == high:  # the root is a sample
+            low, high = max(low - 1, 0), min(high + 1, len(e) - 1)
+    if not small[low:high + 1].all():
+        return None
+    if root is not None:
+        while low > 0 and small[low - 1] and j[low - 1] * j[low] > 0.0:
+            low -= 1
+        while high < len(e) - 1 and small[high + 1] and j[high + 1] * j[high] > 0.0:
+            high += 1
+    count = high - low + 1
+    if count < SMALL_CURRENT_SAMPLES or e[high] - e[low] < SMALL_CURRENT_SPAN:
+        return None
+    return float(e[low]), float(e[high]), count
 
 
 def _root_types(er: Sequence[float], j_r: Sequence[float],
@@ -991,13 +1053,7 @@ def _root_types(er: Sequence[float], j_r: Sequence[float],
     """
     from dkx.er import _classify  # noqa: PLC0415
 
-    types = []
-    for ea, eb, ja, jb in zip(er, er[1:], j_r, j_r[1:]):
-        if np.isfinite(ja) and np.isfinite(jb) and ja * jb < 0.0:
-            root = ea + (eb - ea) * ja / (ja - jb)
-            types.append(_classify(float(root), float((jb - ja) / (eb - ea)),
-                                   radial_factor=radial_factor))  # fmt: skip
-    return types
+    return [_classify(root, slope, radial_factor=radial_factor) for root, slope in _zeros(er, j_r)]
 
 
 def _momentum_corrected_fsab_j(deck_text: str, er: float) -> float:
@@ -1211,7 +1267,7 @@ def _b_harmonics(equilibrium: Path, radius: float) -> tuple[np.ndarray, np.ndarr
 
     try:
         w = read_vmec_wout(equilibrium)
-    except (OSError, KeyError, ValueError, AttributeError):
+    except (OSError, LookupError, ValueError, AttributeError):
         return None
     at = vmec_radial_interpolation(w=w, psi_n_wish=radius**2, vmec_radial_option=0)
     squared = 0.0
@@ -1238,7 +1294,7 @@ def _is_axisymmetric(equilibrium: Path) -> bool:
 
     try:
         w = read_vmec_wout(equilibrium)
-    except (OSError, KeyError, ValueError, AttributeError):
+    except (OSError, LookupError, ValueError, AttributeError):
         return False
     toroidal = np.asarray(w.xn_nyq) != 0
     return not any(np.any(np.asarray(t)[toroidal]) for t in (w.bmnc, w.bmns if w.lasym else None) if t is not None)
@@ -1287,7 +1343,7 @@ def radial_profiles(
         flux_psi_hat_to_r_hat,  # noqa: PLC0415
     )
 
-    resolution = _profile_resolution(full=full, quick=quick)
+    resolution = _profile_resolution(full=full, quick=quick, equilibrium=equilibrium)
     # Defaulted through ``None`` rather than in the signature: ``quick`` has to
     # be able to pick the smaller surface list and bracket, and a signature
     # default would already have chosen for it.
@@ -1318,7 +1374,7 @@ def radial_profiles(
             er_values = np.asarray(base, dtype=float) * (
                 float(er_values[0]) / float(DEFAULT_ER_BRACKET[0])
             )
-    er = np.asarray(er_values, dtype=float)
+    er = np.unique(np.asarray(er_values, dtype=float))
     if emit:
         emit(f"    radial-scan resolution: {resolution}; "
              f"{len(er)} Er points per surface over "
@@ -1411,6 +1467,7 @@ def radial_profiles(
                     "roots": roots, "root_types": types, "uncertified_er": uncertified,
                 }  # fmt: skip
                 evaluation_er: float | None = None
+                sampled = er_grid, j_r, moments.get("particleFlux_vm_psiHat")
                 if prescribed_er is not None:
                     record["evaluation_status"] = "prescribed_er"
                     record["evaluation_is_root"] = False
@@ -1432,6 +1489,7 @@ def radial_profiles(
                         uncertified.extend(point[3])
                         return (float(point[1][0]) if point[1].size else float("nan")), point
 
+                    selected = root
                     bracketed, (root, evals) = root, _refine_root(one, er_grid, j_r, root)
                     record["roots"] = [root if r == bracketed else r for r in roots]
                     for _x, _f, point in evals:
@@ -1457,9 +1515,21 @@ def radial_profiles(
             except Exception as exc:  # noqa: BLE001 - recorded per surface, the scan goes on
                 if emit:
                     emit(f"    r/a={radius:.2f}: solve failure ({type(exc).__name__})")
-                out.append({**base, "evaluation_status": "solve_failure",
+                out.append({**base, "evaluation_status": "solve_failure", "small_current_status": "solve_failure",
                             "failure_type": type(exc).__name__, "failure_detail": str(exc)})  # fmt: skip
                 continue
+            searched = prescribed_er is None and not reference
+            record["small_current_status"] = "none" if searched else "no_search"
+            if record["evaluation_status"] == "solve_failure":
+                record["small_current_status"], searched = "solve_failure", False
+            if searched and sampled[2] is not None:
+                run = _small_current_samples(
+                    sampled[0], sampled[1], np.abs(np.asarray(sampled[2])).max(axis=1), uncertified,
+                    selected if record["evaluation_is_root"] else None)  # fmt: skip
+                if run:
+                    record["small_current_status"] = "found"
+                    record["small_current_er_min"], record["small_current_er_max"] = run[:2]
+                    record["small_current_samples"] = run[2]
             if evaluation_er is not None:
                 record["er_evaluated"] = evaluation_er
                 mom = moments
@@ -1514,6 +1584,8 @@ def radial_profiles(
                     current, flux = record["radial_current_evaluated"], record.get("particle_flux", [float("nan")])[0]
                     ratio = f"{current / flux:+.1e}" if flux else "nan"
                     line += f"  J_r / particle flux of species 1 = {ratio}"
+                elif status == "no_bracketed_root" and record["radial_current_evaluated"] == 0.0:
+                    line += "  [J_r = 0 here; the scan does not isolate a root]"
                 elif not record.get("evaluation_is_root", False):
                     # Without this the number reads as a transport result. It is
                     # not: with no sign change in the sampled interval the scan
@@ -1526,6 +1598,13 @@ def radial_profiles(
                 if record["uncertified_er"]:
                     line += f"  [{len(record['uncertified_er'])} uncertified fields excluded]"
                 emit(line)
+                if record["small_current_status"] == "found":
+                    emit(f"      |J_r| below {SMALL_CURRENT:.0%} of the larger species particle flux at "
+                         f"{record['small_current_samples']} consecutive samples from "
+                         f"{record['small_current_er_min']:.3g} to {record['small_current_er_max']:.3g} kV/m; "
+                         f"check on a finer grid")  # fmt: skip
+                if len(record["roots"]) > 1:
+                    emit(f"      {len(record['roots'])} roots found in the sampled scan")
             out.append(record)
     return out
 
@@ -1571,7 +1650,8 @@ def write_representative_output(
         payload["profiles/r"] = [p["r"] for p in profiles]
         for key in ("er_ambipolar", "radial_current_evaluated", "bootstrap",
                     "bootstrap_kA_m2", "jdotb_vmec_kA_m2", "jdotb_redl_kA_m2",
-                    "root_fsab2", "er_prescribed"):  # fmt: skip
+                    "root_fsab2", "er_prescribed", "small_current_er_min",
+                    "small_current_er_max"):  # fmt: skip
             payload[f"profiles/{key}"] = [p.get(key, float("nan")) for p in profiles]
         # ``er_evaluated`` was added after ``er_ambipolar``.  Preserve older
         # callers that provide a root-only profile: a known root is necessarily
@@ -1583,8 +1663,10 @@ def write_representative_output(
             float(bool(p.get("evaluation_is_root", "er_ambipolar" in p)))
             for p in profiles
         ]
+        payload["profiles/small_current_samples"] = [p.get("small_current_samples", 0) for p in profiles]
         for key in (
             "evaluation_status",
+            "small_current_status",
             "profile_input_status",
             "pressure_representation",
             "profile_input_detail",
