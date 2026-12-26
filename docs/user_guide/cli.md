@@ -234,12 +234,13 @@ for results, write a case with the real profiles, then `dkx validate` and
 
 Each surface of the radial scan is solved with that surface's own $n$, $T$
 and gradients. The evaluated field is the most negative *stable* root of
-$J_r(E_r)$; stability comes from the outward-current slope, as in
-`dkx.er`. The ambipolarity panel labels every root ion, unstable or
-electron.
-The evaluated root is refined from its scan bracket by Brent's method (at
-most four more solves per surface) and the moments are read there, not
-interpolated across the bracket.
+$J_r(E_r)$, or the most negative root if none is stable; stability comes from
+the outward-current slope, as in `dkx.er`. The ambipolarity panel labels every
+root ion, unstable, electron or marginal. A root is marginal when $J_r$ is zero
+at a sampled field without a sign change around it.
+A root between two samples is refined by Brent's method (at most four more
+solves per surface). A sampled field where $J_r$ is exactly zero is used as it
+is. The moments are read at the root, not interpolated across the bracket.
 
 An axisymmetric field has no root to search: with full trajectories and the
 Fokker-Planck operator $J_r = 0$ at every $E_r$. Each surface is then evaluated at
