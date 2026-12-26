@@ -55,19 +55,19 @@ jobs:
             exit 0
           fi
           git fetch --quiet origin "${BASE_REF}"
-          changed=$(git diff --name-only "origin/${BASE_REF}...HEAD")
+          changed=$(git diff --no-renames --name-only "origin/${BASE_REF}...HEAD")
           echo "changed files:"
           echo "${changed}"
-          # The wheel build is the one heavy lane a pull request still takes,
-          # and only when it touches what a wheel ships.
-          if printf '%s\n' "${changed}" | grep -qE '^(pyproject\.toml|MANIFEST\.in|validation/package_size_contract\.toml|tools/(release_contracts|installed_scientific_smoke)\.py|src/dkx/__init__\.py|src/dkx/.*\.(json|toml|txt|csv|nc|xz|h5|namelist|yml|yaml|md))$'; then
+          # Source changes can break the installed wout command even when
+          # package data is unchanged. Exercise the real CLI before merging.
+          if grep -qE '^(src/.*|\.github/workflows/ci\.yml|pyproject\.toml|MANIFEST\.in|validation/package_size_contract\.toml|tools/(release_contracts|installed_scientific_smoke)\.py)$' <<< "${changed}"; then
             echo "packaging=true" >> "${GITHUB_OUTPUT}"
           else
             echo "packaging=false" >> "${GITHUB_OUTPUT}"
           fi
           # Anything that can change what the code computes, how it is packaged
           # or how it is tested takes the full suite. Everything else is prose.
-          if printf '%s\n' "${changed}" | grep -qE '^(src/|tests/|tools/|validation/|examples/|\.github/|pyproject\.toml|\.test_durations)'; then
+          if grep -qE '^(src/|MANIFEST\.in$|tests/|tools/|validation/|examples/|\.github/|pyproject\.toml|\.test_durations)' <<< "${changed}"; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
             echo "code paths touched: taking the full suite"
           else
