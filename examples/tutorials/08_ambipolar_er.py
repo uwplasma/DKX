@@ -21,7 +21,7 @@ teaches root finding; it is not a converged result: the roots are near
 
 Run:              python examples/tutorials/08_ambipolar_er.py
 CLI:              dkx run examples/tutorials/08_ambipolar_er.toml --out r.nc && dkx roots r.nc
-Runtime:          about 24 s on an Apple M3 Max with 4 threads, compilation included.
+Runtime:          about 24 s on an Apple M3 Max, compilation included.
 """
 
 # 1. Imports

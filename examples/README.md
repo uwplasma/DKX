@@ -37,24 +37,24 @@ check convergence before quoting a number.
 | first run | [01_first_run.py](tutorials/01_first_run.py) | `dkx.Case` + `dkx.run`: tokamak, one ion, pitch-angle scattering | 33 s |
 | CLI and TOML | [02_cli_case.py](tutorials/02_cli_case.py) | the same through `dkx validate / run / inspect` (`02_cli_case.toml`) | 19 s |
 | SFINCS namelist | [03_sfincs_namelist.py](tutorials/03_sfincs_namelist.py) | an unchanged SFINCS deck, `sfincsOutput.h5` | 19 s |
-| VMEC geometry | [04_vmec_geometry.py](tutorials/04_vmec_geometry.py) | stellarator geometry from a VMEC `wout` | 5 s (M3 Max, 4 threads) |
+| VMEC geometry | [04_vmec_geometry.py](tutorials/04_vmec_geometry.py) | stellarator geometry from a VMEC `wout` | 5 s (M3 Max) |
 | Boozer geometry | [05_boozer_geometry.py](tutorials/05_boozer_geometry.py) | Boozer `.bc` geometry; how the solver route is chosen | 141 s |
 | collision operators | [06_collision_operators.py](tutorials/06_collision_operators.py) | pitch-angle scattering, Fokker-Planck, Sugama | 102 s |
 | species, impurity | [07_species_and_impurity.py](tutorials/07_species_and_impurity.py) | ions, electrons, a carbon impurity; radial current | 46 s |
-| E_r scan, ambipolar roots | [08_ambipolar_er.py](tutorials/08_ambipolar_er.py) | `J_r(E_r)` scan and the ambipolar roots (`08_ambipolar_er.toml`) | 24 s (M3 Max, 4 threads) |
+| E_r scan, ambipolar roots | [08_ambipolar_er.py](tutorials/08_ambipolar_er.py) | `J_r(E_r)` scan and the ambipolar roots (`08_ambipolar_er.toml`) | 24 s (M3 Max) |
 | monoenergetic (DKES-like) | [09_monoenergetic.py](tutorials/09_monoenergetic.py) | `D11*`, `D31*`, `D33*` vs collisionality | 7 s (M3 Max) |
 | transport matrix | [10_transport_matrix.py](tutorials/10_transport_matrix.py) | RHSMode 2 and 3 matrices, Onsager symmetry | 71 s |
-| Phi1 | [11_phi1.py](tutorials/11_phi1.py) | in-surface potential with an impurity | 21 s (M3 Max, 4 threads) |
+| Phi1 | [11_phi1.py](tutorials/11_phi1.py) | in-surface potential with an impurity | 21 s (M3 Max) |
 | bootstrap current | [12_bootstrap_vs_redl.py](tutorials/12_bootstrap_vs_redl.py) | kinetic bootstrap current vs the Redl fit | 156 s |
 | convergence | [13_convergence.py](tutorials/13_convergence.py) | why a small residual is not a converged answer | 328 s |
-| gradients | [14_gradients.py](tutorials/14_gradients.py) | `jax.grad` through the solve vs finite differences | 9 s (M3 Max, 4 threads) |
-| optimization | [15_optimization.py](tutorials/15_optimization.py) | gradient descent on a `\|B\|` harmonic | 15 s (M3 Max, 4 threads) |
+| gradients | [14_gradients.py](tutorials/14_gradients.py) | `jax.grad` through the solve vs finite differences | 9 s (M3 Max) |
+| optimization | [15_optimization.py](tutorials/15_optimization.py) | gradient descent on a `\|B\|` harmonic | 15 s (M3 Max) |
 | full trajectories | [16_full_trajectories.py](tutorials/16_full_trajectories.py) | full vs DKES trajectories at finite `E_r` | 152 s |
 | VMEX geometry | [17_vmex_geometry.py](tutorials/17_vmex_geometry.py) | solve a VMEX equilibrium, then its transport (needs `vmex`) | 68 s |
 | GPU | [18_gpu.py](tutorials/18_gpu.py) | device placement, CPU vs GPU timing | 29 s |
 | plotting | [19_plotting.py](tutorials/19_plotting.py) | `dkx.plot` panels and your own figure | 29 s |
 | cross-code conversion | [20_cross_code_conversion.py](tutorials/20_cross_code_conversion.py) | YANCC, SFINCS and MONKES coefficients in DKX's `D*` convention, against a 2% gate | 5 s |
-| booz_xform_jax geometry | [21_booz_xform_jax_geometry.py](tutorials/21_booz_xform_jax_geometry.py) | a Boozer spectrum made in memory, `jax.grad` with respect to `B_mn` (needs `booz_xform_jax`) | 16 s (M3 Max, 4 threads) |
+| booz_xform_jax geometry | [21_booz_xform_jax_geometry.py](tutorials/21_booz_xform_jax_geometry.py) | a Boozer spectrum made in memory, `jax.grad` with respect to `B_mn` (needs `booz_xform_jax`) | 16 s (M3 Max) |
 | MONKES, live | [22_monkes_comparison.py](tutorials/22_monkes_comparison.py) | W7-X EIM from a DKES input: `D11*`, `D31*`, `D33*` against MONKES, `jax.grad` of `D11*` | 27 s CPU (M4) |
 | SFINCS, live | [23_sfincs_comparison.py](tutorials/23_sfincs_comparison.py) | a VMEC `wout` deck and a Boozer `.bc` deck against the Fortran SFINCS v3 output | 16 s CPU (M4) |
 
