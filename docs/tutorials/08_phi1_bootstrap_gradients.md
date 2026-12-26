@@ -174,14 +174,6 @@ finished equilibrium; the first is in `examples/advanced/` and
 {doc}`../numerics/differentiation`. The host runner `dkx.run(case)` itself is
 not differentiated; the derivative path is the operator-level function.
 
-```{figure} ../_static/figures/finite_beta_vmex_sfincs_bootstrap_er.png
-:alt: Ambipolar radial electric field and bootstrap current profiles for the finite-beta QA equilibrium.
-:width: 70%
-
-`tools/optimization/finite_beta_vmec_to_sfincs.py`: ambipolar $E_r$ and bootstrap
-current on a finite-beta QA equilibrium.
-```
-
 ## Where to go from here
 
 - Every case field: {doc}`../user_guide/inputs`; every output: {doc}`../user_guide/outputs`.
