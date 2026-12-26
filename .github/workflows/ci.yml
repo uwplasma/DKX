@@ -699,7 +699,7 @@ jobs:
           python -m venv "${RUNNER_TEMP}/wheelenv"
           "${RUNNER_TEMP}/wheelenv/bin/python" -m pip install --upgrade pip
           "${RUNNER_TEMP}/wheelenv/bin/python" -m pip install dist/*.whl
-      - name: Stage an equilibrium outside the checkout
+      - name: Stage two equilibria outside the checkout
         run: |
           # tests/ref ships this wout only in its lzma form (the repo is slimmed
           # to ~22 MB); tests/_golden_cache.py does the same thing for pytest.
@@ -709,10 +709,11 @@ jobs:
           import os
           from pathlib import Path
 
-          source = Path("tests/ref/wout_up_down_asymmetric_tokamak.nc.xz")
-          target = Path(os.environ["RUNNER_TEMP"], "representative", source.stem)
-          target.write_bytes(lzma.decompress(source.read_bytes()))
-          print(f"staged {target} ({target.stat().st_size} bytes)")
+          for case in ("up_down_asymmetric_tokamak", "vmex_seed_nfp2_ns13"):
+              source = Path(f"tests/ref/wout_{case}.nc.xz")
+              target = Path(os.environ["RUNNER_TEMP"], "representative", source.stem)
+              target.write_bytes(lzma.decompress(source.read_bytes()))
+              print(f"staged {target} ({target.stat().st_size} bytes)")
           PY
       - name: The installed dkx is the wheel, not the checkout
         working-directory: ${{ runner.temp }}/representative
@@ -737,6 +738,7 @@ jobs:
         working-directory: ${{ runner.temp }}/representative
         run: |
           "${RUNNER_TEMP}/wheelenv/bin/dkx" wout_up_down_asymmetric_tokamak.nc --quick
+          "${RUNNER_TEMP}/wheelenv/bin/dkx" wout_vmex_seed_nfp2_ns13.nc --quick
       - name: The run produced real numbers, not just files
         working-directory: ${{ runner.temp }}/representative
         run: |
@@ -746,26 +748,54 @@ jobs:
           import h5py
           import numpy as np
 
-          stem = "wout_up_down_asymmetric_tokamak.panels"
-          figure = Path(f"{stem}.png")
-          if not figure.is_file() or figure.stat().st_size < 50_000:
-              raise SystemExit(f"{figure} is missing or too small to be six panels")
 
-          # 2.2.0 failed with an RHSMode=1 deck three frames deep in the solver,
-          # so checking that the file exists is not enough: the monoenergetic
-          # coefficients are what an RHSMode=3 run produces and an RHSMode=1 one
-          # does not.
-          with h5py.File(f"{stem}.h5", "r") as handle:
-              d11 = np.asarray(handle["monoenergetic/D11"])
-              nu = np.asarray(handle["monoenergetic/nu_prime"])
-              er = np.asarray(handle["profiles/er_ambipolar"])
-          if d11.size < 6 or not np.all(np.isfinite(d11)) or np.all(d11 == 0.0):
-              raise SystemExit(f"monoenergetic D11 is not a solved scan: {d11}")
-          if np.unique(nu).size < 3:
-              raise SystemExit(f"the scan collapsed to {np.unique(nu).size} nuPrime points")
-          if not np.all(np.isfinite(er)):
-              raise SystemExit(f"no ambipolar root at one of the surfaces: {er}")
-          print(f"D11 {d11.min():+.3e} .. {d11.max():+.3e}; ambipolar Er {er} kV/m")
+          def check(case, *, axisymmetric):
+              stem = f"wout_{case}.panels"
+              figure = Path(f"{stem}.png")
+              if not figure.is_file() or figure.stat().st_size < 50_000:
+                  raise SystemExit(f"{figure} is missing or too small to be six panels")
+
+              # The wheel must solve both the RHSMode=3 scan and RHSMode=1 profiles.
+              with h5py.File(f"{stem}.h5", "r") as handle:
+                  d11 = handle["monoenergetic/D11"][:]
+                  nu = handle["monoenergetic/nu_prime"][:]
+                  if d11.size < 6 or not np.all(np.isfinite(d11)) or np.all(d11 == 0.0):
+                      raise SystemExit(f"{stem}: invalid D11 scan {d11}")
+                  if not np.isfinite(nu).all() or np.unique(nu).size < 3:
+                      raise SystemExit(f"{stem}: invalid nuPrime scan {nu}")
+
+                  p = handle["profiles"]
+                  for name, shape in (("r", (2,)), ("er_evaluated", (2,)), ("bootstrap_kA_m2", (2,)),
+                                      ("particle_flux", (2, 2)), ("heat_flux", (2, 2))):
+                      data = p[name][:]
+                      if data.shape != shape or not np.isfinite(data).all():
+                          raise SystemExit(f"{stem}: invalid {name} {data}")
+                  np.testing.assert_allclose(p["r"][:], [0.4, 0.7])
+                  er = p["er_ambipolar"][:]
+                  evaluated = p["er_evaluated"][:]
+                  flags = p["evaluation_is_root"][:]
+                  status = p["evaluation_status"].asstr()[:].tolist()
+                  if axisymmetric:
+                      # No unique field follows from ambipolarity in this tokamak.
+                      if status != ["axisymmetric_reference"] * 2:
+                          raise SystemExit(f"{stem}: unexpected status {status}")
+                      np.testing.assert_array_equal(flags, [0, 0])
+                      np.testing.assert_array_equal(evaluated, [0, 0])
+                      np.testing.assert_array_equal(er, [np.nan, np.nan])
+                      current = p["radial_current_evaluated"][:]
+                      if current.shape != (2,) or not np.isfinite(current).all():
+                          raise SystemExit(f"{stem}: invalid radial current {current}")
+                      print(f"{stem}: evaluated at zero field, radial current {current}")
+                  else:
+                      if status != ["bracketed_root"] * 2:
+                          raise SystemExit(f"{stem}: missing bracketed roots {status}")
+                      np.testing.assert_array_equal(flags, [1, 1])
+                      np.testing.assert_array_equal(er, evaluated)
+                      print(f"{stem}: bracketed Er {er} kV/m")
+
+
+          check("vmex_seed_nfp2_ns13", axisymmetric=False)
+          check("up_down_asymmetric_tokamak", axisymmetric=True)
           PY
       - name: Install the source distribution outside the checkout
         run: |

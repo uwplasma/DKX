@@ -13,7 +13,8 @@ Panels
 * **bootstrap** ``<j.B>/sqrt(<B^2>)`` in kA/m^2 against radius, evaluated at
   the ambipolar root or, when the fixed scan does not bracket one, the sampled
   ``E_r`` with smallest ``|J_r|``.  The latter is visibly marked as a sampled
-  point, not a root.  The VMEC equilibrium's own current is drawn beside it.
+  point, not a root.  An axisymmetric field has no root to find and is
+  evaluated at ``E_r = 0``.  The VMEC equilibrium's own current is drawn beside it.
 * **fluxes** ``<Gamma.grad r>`` and ``<Q.grad r>`` per species against radius,
   in SI units (:mod:`dkx.units`), at that same explicitly labeled field.
 * **|B|** on the flux surface, for context on what device produced the numbers.
@@ -62,40 +63,22 @@ DEFAULT_RESOLUTION = {"n_theta": 25, "n_zeta": 25, "n_xi": 41}
 
 #: Resolution for the single RHSMode=1 solve behind the bootstrap/flux panels.
 #: Smaller than the monoenergetic grid because it runs once, not 21 times.
-DEFAULT_RESOLUTION_PROFILE = {"n_theta": 13, "n_zeta": 19, "n_xi": 13, "n_x": 4}
+DEFAULT_RESOLUTION_PROFILE = {"n_theta": 13, "n_zeta": 19, "n_xi": 13, "n_x": 5}
 
-#: ``--full`` resolution for the same solves.  The two are a measured trade, not
-#: a guess.  On the precise-QA finite-beta reference at ``r/a = 0.25`` with the
-#: Fokker-Planck operator, against a ``21x31x24x5`` reference:
-#:
-#: ===================  =========  ==========  =================  ==========
-#: grid                 unknowns   s / solve   ``<j.B>`` error    root error
-#: ===================  =========  ==========  =================  ==========
-#: ``21x31x24x5``       156,240    25.3        reference          reference
-#: ``15x23x16x5``        55,200     9.26       0.1%               5%
-#: ``13x19x13x4``        25,688     1.00       2.8%               24%
-#: ===================  =========  ==========  =================  ==========
-#:
-#: The default takes the last row because **the root is the sensitive quantity
-#: and nothing reported at it is**: ``<j.B>`` moves 0.6% between ``E_r = -3``
-#: and ``-6`` kV/m, so a 24% error in the root costs under 1% in the current and
-#: the fluxes drawn there.  ``--full`` takes the middle row when the ambipolar
-#: field itself is the number wanted.  The 25x jump between the top two rows is
-#: a solver-route change, not smooth scaling, which is why the default sits
-#: below it rather than halfway.
+#: ``--full`` resolution for the same solves.  At low collisionality no preset
+#: resolves the particle fluxes, and with them the ambipolar root: on
+#: ``tests/ref/wout_vmex_seed_nfp2_ns13.nc`` at 1 keV, ``r/a = 0.7`` and
+#: ``E_r = -1`` kV/m the ion particle flux is 1.45e-6 on the default grid, 0.54e-6
+#: on this one and 0.90e-6 on ``11 x 15 x 40 x 5``, while ``<j.B>`` differs by 3%.
 FULL_RESOLUTION_PROFILE = {"n_theta": 15, "n_zeta": 23, "n_xi": 16, "n_x": 5}
 
 #: ``--quick`` resolution and scan sizes: the smallest run that still exercises
 #: every stage of :func:`run_representative`.
 #:
-#: This is a **smoke preset, not a physics one**.  It exists because the
-#: default run costs 64.9 s cold-cache on a 10-core M4 against 16.1 s for this
-#: one (both on ``tests/ref/wout_up_down_asymmetric_tokamak.nc``) --- fine for
-#: a person either way, but the CI job that runs it has to build a wheel and
-#: install it first --- and because the failure that job exists to catch (a
-#: file the package needs that the wheel does not ship) happens while the deck
-#: is being built, long before the grid matters.  Do not report numbers from
-#: it:
+#: This is a **smoke preset, not a physics one**.  The failure its CI job exists
+#: to catch (a file the package needs that the wheel does not ship) happens while
+#: the deck is being built, long before the grid matters.  Do not report numbers
+#: from it:
 #:
 #: * ``QUICK_NU_PRIME`` starts at 1e-2, so it misses the ``1/nu`` branch that
 #:   :data:`DEFAULT_NU_PRIME` exists to show;
@@ -109,16 +92,11 @@ FULL_RESOLUTION_PROFILE = {"n_theta": 15, "n_zeta": 23, "n_xi": 16, "n_x": 5}
 #: surface.  Cutting any of those to one point turns a panel into a dot and
 #: stops the corresponding code path from running at all.
 #:
-#: ``n_x`` is the exception that is **not** cut, and the measurement is worth
-#: recording.  At ``n_x = 3`` the ``E_r`` scan on the reference tokamak returns
-#: a radial current that is negative across the whole bracket: no sign change,
-#: no ambipolar root, and the bootstrap and flux panels come out empty.  At
-#: ``n_x = 4``, everything else unchanged, the same run finds roots at -1.25
-#: and -1.80 kV/m, and the grid below finds -1.57 and -2.36 against the default
-#: grid's -1.56 and -2.34.  The speed grid is what the root is sensitive to, so
-#: it stays at the default's 4 while the angular axes go to roughly half.
+#: ``n_x`` is not cut.  With five or more points the discrete speed derivative
+#: keeps ``int x^3 (x df/dx) dx = -4 int x^3 f dx``, which the ``E_r`` terms need
+#: for the parallel-momentum balance; with four points it misses by 4%.
 QUICK_RESOLUTION = {"n_theta": 11, "n_zeta": 13, "n_xi": 16}
-QUICK_RESOLUTION_PROFILE = {"n_theta": 11, "n_zeta": 15, "n_xi": 10, "n_x": 4}
+QUICK_RESOLUTION_PROFILE = {"n_theta": 11, "n_zeta": 15, "n_xi": 10, "n_x": 5}
 QUICK_NU_PRIME = (1.0e-2, 1.0e0, 1.0e2)
 QUICK_E_STAR = (0.0, 1.0e-1)
 QUICK_SURFACES = (0.4, 0.7)
@@ -364,7 +342,8 @@ def run_representative(
     Options (defaults reproduce ``dkx wout.nc``):
 
     - ``surfaces``: ``r/a`` values of the radial scan.
-    - ``er``: ``None`` searches each surface for the ambipolar root; a float
+    - ``er``: ``None`` searches each surface for the ambipolar root (an
+      axisymmetric field with ``"fp"`` is evaluated at 0 instead); a float
       prescribes ``E_r`` in kV/m.
     - ``collision_operator``: ``"fp"``, ``"pas"`` or ``"pas+momentum_correction"``.
     - ``profiles``: explicit ``ne_coeffs`` [m^-3], ``Te_coeffs``/``Ti_coeffs``
@@ -436,7 +415,7 @@ def run_representative(
                          plasma=(plasma, plasma_source),
                          collision_operator=collision_operator)  # fmt: skip
     done()
-    done = stage("  radial scan: ambipolar Er, bootstrap and fluxes at the root")
+    done = stage("  radial scan: Er, bootstrap and fluxes per surface")
     kinetic = profiles
     profiles = radial_profiles(equilibrium, surfaces=surfaces, full=full, quick=quick,
                                emit=emit, profiles=kinetic, er=er,
@@ -452,7 +431,7 @@ def run_representative(
     out = Path(out_path) if out_path else Path(f"{equilibrium.stem}.panels.png")
     figure = plot_representative(
         out, data=data, scan=scan, profiles=profiles,
-        ambipolar=profiles if er is None and any(p.get("er_scan") for p in profiles) else None,
+        ambipolar=profiles if er is None and any(len(p.get("er_scan", ())) > 1 for p in profiles) else None,
         plasma=plasma, plasma_source=plasma_source,
         resolutions={"monoenergetic": mono_resolution,
                      "profiles": profile_resolution},
@@ -924,9 +903,8 @@ def _profile_data(equilibrium: Path, *, full: bool = False, quick: bool = False,
         # at reduced resolution beat three boxes saying "not present".  The
         # reduced resolution is reported, because a panel at a resolution the
         # caller did not choose must say so.
-        # min(v, ...) so a floor can never make an axis GROW: the default n_x is
-        # 4, and a bare max(., 5) turned the retry grid into a bigger one.
-        reduced = {k: min(v, max(int(v * 2 / 3), 3 if k == "n_x" else 9))
+        # min(v, ...) so a floor can never make an axis grow.
+        reduced = {k: min(v, max(int(v * 2 / 3), 5 if k == "n_x" else 9))
                    for k, v in resolution.items()}  # fmt: skip
         if emit:
             emit(f"    profile solve failed ({type(exc).__name__}); "
@@ -1223,6 +1201,49 @@ def _vmec_current_kA_m2(geometry: dict[str, Any], radius: float,
     return float(np.interp(radius**2, s_grid, jdotb)) / root_fsab2 / 1.0e3
 
 
+#: ``|B|`` harmonics below this fraction of ``B_00`` are not worth a line of output.
+UNRESOLVED_HARMONIC = 1.0e-4
+
+
+def _b_harmonics(equilibrium: Path, radius: float) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """``(|m|, |n|/nfp, |B_mn|/B_00)`` of a wout at ``r/a = radius``; ``None`` if it cannot be read."""
+    from dkx.magnetic_geometry import read_vmec_wout, vmec_radial_interpolation  # noqa: PLC0415
+
+    try:
+        w = read_vmec_wout(equilibrium)
+    except (OSError, KeyError, ValueError, AttributeError):
+        return None
+    at = vmec_radial_interpolation(w=w, psi_n_wish=radius**2, vmec_radial_option=0)
+    squared = 0.0
+    for table in (w.bmnc, w.bmns if w.lasym else None):
+        if table is not None:
+            squared = squared + sum(c * np.asarray(table)[:, i] for c, i in zip(at.weight_half, at.index_half)) ** 2
+    m, n = np.abs(np.asarray(w.xm_nyq)), np.abs(np.asarray(w.xn_nyq)) / w.nfp
+    return m, n, np.sqrt(squared / squared[(m == 0) & (n == 0)])
+
+
+def _harmonics_beyond_grid(equilibrium: Path, radius: float, n_theta: int, n_zeta: int) -> tuple[int, float]:
+    """Number and largest relative size of the ``|B|`` harmonics that the angle grid cannot hold."""
+    spectrum = _b_harmonics(equilibrium, radius)
+    if spectrum is None:
+        return 0, 0.0
+    m, n, size = spectrum
+    lost = size[((m > (n_theta - 1) // 2) | (n > (n_zeta - 1) // 2)) & (size > UNRESOLVED_HARMONIC)]
+    return int(lost.size), float(lost.max(initial=0.0))
+
+
+def _is_axisymmetric(equilibrium: Path) -> bool:
+    """True only if the wout holds no ``n != 0`` harmonic of ``|B|`` on any surface."""
+    from dkx.magnetic_geometry import read_vmec_wout  # noqa: PLC0415
+
+    try:
+        w = read_vmec_wout(equilibrium)
+    except (OSError, KeyError, ValueError, AttributeError):
+        return False
+    toroidal = np.asarray(w.xn_nyq) != 0
+    return not any(np.any(np.asarray(t)[toroidal]) for t in (w.bmnc, w.bmns if w.lasym else None) if t is not None)
+
+
 def radial_profiles(
     equilibrium: Path,
     *,
@@ -1241,6 +1262,9 @@ def radial_profiles(
     outward-current slope, :func:`dkx.er._classify`); otherwise retain the
     sampled point with smallest ``|J_r|`` and mark ``evaluation_is_root=False``.
     ``er`` (kV/m) prescribes the field instead of searching for a root.
+    With ``"fp"`` an axisymmetric field is ambipolar at every ``E_r``, so unless
+    ``er`` or ``er_values`` asks for fields each surface is evaluated at ``E_r = 0``
+    (``evaluation_status="axisymmetric_reference"``).
 
     Only fields whose solve passes the original-equation check
     (``algebraic_converged``) are bracketed; the others are listed in
@@ -1274,6 +1298,14 @@ def radial_profiles(
     plasma, _derived = resolve_plasma(equilibrium)
     geometry = equilibrium_scalars(equilibrium)
     prescribed_er = er
+    # Full trajectories with momentum-conserving collisions: J_r = 0 for every E_r in
+    # axisymmetry (Landreman et al., Phys. Plasmas 21, 042503 (2014)), so no root exists to find.
+    reference = (er is None and er_values is None and collision_operator == "fp"
+                 and _is_axisymmetric(equilibrium))  # fmt: skip
+    if reference:
+        er_values = [0.0]
+        if emit:
+            emit("    axisymmetric field: no ambipolar root is searched; evaluated at Er = 0")
     if er is not None:
         er_values = [float(er)]
     if er_values is None:
@@ -1334,6 +1366,12 @@ def radial_profiles(
             ).replace("rN_wish = 0.5", f"rN_wish = {radius}")  # fmt: skip
             deck = Path(work) / f"in_{radius}.namelist"
             deck.write_text(text)
+            if emit:
+                angles = resolution["n_theta"], resolution["n_zeta"]
+                count, largest = _harmonics_beyond_grid(equilibrium, radius, *angles)
+                if count:
+                    emit(f"    r/a={radius:.2f}: {count} |B| harmonics above {UNRESOLVED_HARMONIC:.0e} of B00 do not "
+                         f"fit the {angles[0]} x {angles[1]} angle grid (largest {largest:.1e})")  # fmt: skip
             base = {"r": float(radius), "profile_input_status": profile_input["status"],
                     "pressure_representation": profile_input["pressure_representation"],
                     "profile_input_detail": profile_input["detail"],
@@ -1351,6 +1389,7 @@ def radial_profiles(
                 probes: list[float] = []
                 while (
                     prescribed_er is None
+                    and not reference
                     and not roots
                     and len(probes) < ER_EXTENSION_MAX_PROBES
                     and _wants_more_negative_er(er_used, j_r)
@@ -1376,6 +1415,11 @@ def radial_profiles(
                     record["evaluation_status"] = "prescribed_er"
                     record["evaluation_is_root"] = False
                     record["er_prescribed"] = evaluation_er = float(prescribed_er)
+                elif reference and j_r.size:
+                    record["evaluation_status"] = "axisymmetric_reference"
+                    record["evaluation_is_root"] = False
+                    record["radial_current_evaluated"] = float(j_r[0])
+                    evaluation_er = 0.0
                 elif roots:
                     # The ion root is the most negative *stable* crossing; a device
                     # in the electron-root regime has a positive one too, and the
@@ -1466,7 +1510,11 @@ def radial_profiles(
                 line = (f"    r/a={radius:.2f}  Er_evaluated={e_txt} kV/m "
                         f"status={status}  "
                         f"<j.B>/sqrt(<B^2>)={b_txt} kA/m^2")  # fmt: skip
-                if not record.get("evaluation_is_root", False):
+                if status == "axisymmetric_reference":
+                    current, flux = record["radial_current_evaluated"], record.get("particle_flux", [float("nan")])[0]
+                    ratio = f"{current / flux:+.1e}" if flux else "nan"
+                    line += f"  J_r / particle flux of species 1 = {ratio}"
+                elif not record.get("evaluation_is_root", False):
                     # Without this the number reads as a transport result. It is
                     # not: with no sign change in the sampled interval the scan
                     # falls back to whichever sampled field had the smallest

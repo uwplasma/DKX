@@ -218,7 +218,7 @@ release and prints a deprecation note.
 ```console
 dkx wout_XXX.nc                        # density scaled from p(0)
 dkx wout_XXX.nc --density-m3 2.38e20   # pin the on-axis density; T(0) follows
-dkx wout_XXX.nc --quick                # coarser, for a first look
+dkx wout_XXX.nc --quick                # smoke test of the installation
 ```
 
 Given a VMEC `wout` file, `dkx` runs a representative ambipolar survey and
@@ -241,6 +241,18 @@ The evaluated root is refined from its scan bracket by Brent's method (at
 most four more solves per surface) and the moments are read there, not
 interpolated across the bracket.
 
+An axisymmetric field has no root to search: with full trajectories and the
+Fokker-Planck operator $J_r = 0$ at every $E_r$. Each surface is then evaluated at
+$E_r = 0$, with `evaluation_status = "axisymmetric_reference"`, and the run prints
+the remaining $J_r$ divided by the particle flux of species 1. An `er` or `er_values`
+given from Python is used as it is. The run also names $|B|$ harmonics above
+$10^{-4} B_{00}$ that the angle grid of the preset cannot hold.
+
+At low collisionality no preset resolves the particle fluxes, and so the root.
+For those numbers write a case file for the equilibrium and run `dkx converge CASE`
+on it. `--quick` is a smoke
+test of the installation, not a source of numbers.
+
 From Python, `dkx.representative.run_representative` takes the plasma
 directly instead of assuming one. This is how VMEX's `vmex --neoclassical`
 calls it:
@@ -251,7 +263,7 @@ from dkx.representative import run_representative
 run_representative(
     "wout_XXX.nc",
     surfaces=(0.25, 0.5, 0.75),          # r/a of the radial scan
-    er=None,                             # None: ambipolar root; float: prescribed kV/m
+    er=None,                             # None: ambipolar root (axisymmetric + "fp": 0); float: kV/m
     collision_operator="fp",             # "fp" | "pas" | "pas+momentum_correction"
     profiles=kinetic_profiles,           # ne_coeffs [m^-3], Te_coeffs/Ti_coeffs [eV]
     redl_jdotb=(s, jdotb_redl),          # optional external Redl <j.B> [A T/m^2]
