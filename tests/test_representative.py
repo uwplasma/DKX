@@ -922,24 +922,11 @@ def test_full_and_quick_together_are_refused():
         rep._profile_resolution(full=True, quick=True)
 
 
-def test_the_quick_speed_grid_keeps_the_ambipolar_root_alive():
-    """``n_x`` is the one axis ``--quick`` may not cut, and this records why.
-
-    Measured on ``tests/ref/wout_up_down_asymmetric_tokamak.nc``: at ``n_x = 3``
-    the radial current is negative across the whole ``E_r`` bracket, so there is
-    no sign change, no ambipolar root, and the bootstrap and flux panels come
-    out empty. At ``n_x = 4`` with the same angular grid the roots reappear.
-    Cutting the speed grid to buy CI seconds therefore costs half the figure.
-    """
+def test_the_quick_preset_cuts_the_angular_and_pitch_axes():
     from dkx import representative as rep
 
-    assert rep.QUICK_RESOLUTION_PROFILE["n_x"] >= 4
-    # The angular axes are the ones the preset is allowed to cut, and it must
-    # actually cut them or it is not a quick preset at all.
     for axis in ("n_theta", "n_zeta", "n_xi"):
-        assert (
-            rep.QUICK_RESOLUTION_PROFILE[axis] < rep.DEFAULT_RESOLUTION_PROFILE[axis]
-        ), axis
+        assert rep.QUICK_RESOLUTION_PROFILE[axis] < rep.DEFAULT_RESOLUTION_PROFILE[axis], axis
 
 
 def test_quick_keeps_enough_points_for_every_panel_to_be_a_curve():
@@ -998,13 +985,12 @@ def test_quick_reports_the_grid_it_actually_ran(monkeypatch, tmp_path):
 def test_the_out_of_memory_retry_grid_never_grows_an_axis():
     """A "reduced" grid that increases an axis retries a bigger, slower solve.
 
-    The floors are there so the retry stays solvable, but a bare max() against
-    the default n_x of 4 raised it to 5.
+    The floors keep the retry solvable; none may exceed the grid it starts from.
     """
     from dkx.representative import DEFAULT_RESOLUTION_PROFILE, FULL_RESOLUTION_PROFILE
 
     def reduced_of(resolution):
-        return {k: min(v, max(int(v * 2 / 3), 3 if k == "n_x" else 9))
+        return {k: min(v, max(int(v * 2 / 3), 5 if k == "n_x" else 9))
                 for k, v in resolution.items()}  # fmt: skip
 
     for resolution in (DEFAULT_RESOLUTION_PROFILE, FULL_RESOLUTION_PROFILE):
@@ -1415,3 +1401,117 @@ def test_monoenergetic_scan_refines_pitch_below_the_collisionality_threshold(mon
     with pytest.warns(UserWarning, match="Nxi >= 80"):
         rows = representative.monoenergetic_scan(deck, nu_prime=[1.0e-3], e_star=[0.0], resolution=small)
     assert rows[0]["n_xi"] == 6
+
+
+# --- axisymmetric fields: no root to search ------------------------------------------------------
+
+def _one_surface(monkeypatch, name, scale=1.0, **kwargs):
+    """``radial_profiles`` on a shipped wout with the kinetic solve replaced; returns record, fields and text."""
+    from types import SimpleNamespace
+
+    from dkx import api
+    from dkx import representative as rep
+
+    fields, text = [], []
+
+    def scan(_deck, er, **_kwargs):
+        er = np.asarray(er, dtype=float)
+        fields.append(er.tolist())
+        flux = scale * np.stack([2.0 + 0.0 * er, 1.93 - 0.1 * er], axis=1)
+        return SimpleNamespace(radial_current=flux[:, 0] - flux[:, 1], moments={
+            "FSABjHat": -1.0 + 0.0 * er, "particleFlux_vm_psiHat": flux, "heatFlux_vm_psiHat": 10.0 * flux})
+
+    monkeypatch.setattr(api, "batched_er_scan", scan)
+    record, = rep.radial_profiles(REF / name, surfaces=[0.7], quick=True, emit=text.append, **kwargs)
+    return record, fields, "\n".join(text)
+
+
+_TOKAMAK, _SEED = "wout_up_down_asymmetric_tokamak.nc", "wout_vmex_seed_nfp2_ns13.nc"
+
+
+def test_an_axisymmetric_field_is_evaluated_at_zero_field_without_a_root_search(monkeypatch, tmp_path):
+    """Full trajectories and momentum-conserving collisions give ``J_r = 0`` for every ``E_r`` in
+    axisymmetry (Landreman et al., Phys. Plasmas 21, 042503 (2014), eq. 35): a root is numerical error."""
+    from dkx import representative as rep
+
+    record, fields, text = _one_surface(monkeypatch, _TOKAMAK)
+    assert fields == [[0.0]]
+    assert record["evaluation_status"] == "axisymmetric_reference"
+    assert record["evaluation_is_root"] is False
+    assert record["er_evaluated"] == 0.0
+    assert record["radial_current_evaluated"] == pytest.approx(0.07)  # signed and kept, not set to zero
+    assert "er_ambipolar" not in record and "er_prescribed" not in record
+    assert "axisymmetric field: no ambipolar root is searched; evaluated at Er = 0" in text
+    assert "J_r / particle flux of species 1 = +3.5e-02" in text
+    assert "NOT an ambipolar root" not in text
+
+    fig, (boot_ax, flux_ax) = plt.subplots(1, 2)
+    try:
+        assert rep._panel_radial_bootstrap(boot_ax, [record]) and rep._panel_radial_fluxes(flux_ax, [record])
+        for ax in (boot_ax, flux_ax):
+            assert "axisymmetric" in ax.get_title() and "root" not in ax.get_title()
+    finally:
+        plt.close(fig)
+
+    import h5py
+
+    with h5py.File(rep.write_representative_output(tmp_path / "a.h5", profiles=[record]), "r") as handle:
+        assert handle["profiles/evaluation_status"].asstr()[0] == "axisymmetric_reference"
+        assert handle["profiles/er_evaluated"][0] == 0.0 and handle["profiles/evaluation_is_root"][0] == 0.0
+        assert np.isnan(handle["profiles/er_ambipolar"][0])
+        assert handle["profiles/radial_current_evaluated"][0] == pytest.approx(0.07)
+
+
+@pytest.mark.parametrize(("name", "kwargs"), [
+    (_SEED, {}),  # not axisymmetric
+    (_TOKAMAK, {"collision_operator": "pas"}),  # no momentum conservation: J_r need not vanish
+    (_TOKAMAK, {"er_values": [-4.0, -1.0, 2.0]}),  # a requested scan keeps its data
+])
+def test_the_root_search_stays_where_a_root_can_exist_or_a_scan_is_requested(monkeypatch, name, kwargs):
+    record, fields, _ = _one_surface(monkeypatch, name, **kwargs)
+    assert record["evaluation_status"] == "bracketed_root" and len(fields[0]) > 1
+    assert len(record["er_scan"]) >= len(fields[0])
+
+
+def test_a_vanishing_particle_flux_does_not_stop_the_axisymmetric_run(monkeypatch):
+    record, _, text = _one_surface(monkeypatch, _TOKAMAK, scale=0.0)
+    assert record["evaluation_status"] == "axisymmetric_reference" and record["radial_current_evaluated"] == 0.0
+    assert "J_r / particle flux of species 1 = nan" in text
+
+
+def test_a_prescribed_field_is_not_replaced_in_axisymmetry(monkeypatch):
+    record, fields, _ = _one_surface(monkeypatch, _TOKAMAK, er=-3.0)
+    assert fields == [[-3.0]] and record["er_prescribed"] == record["er_evaluated"] == -3.0
+    assert record["evaluation_status"] == "prescribed_er"
+
+
+def test_the_run_names_the_harmonics_its_angle_grid_cannot_hold(monkeypatch):
+    """11 poloidal points hold m <= 5; this wout has |B| harmonics up to m = 8, which made a false root."""
+    from dkx import representative as rep
+
+    text = _one_surface(monkeypatch, _TOKAMAK)[2]
+    assert "|B| harmonics above 1e-04 of B00 do not fit the 11 x 15 angle grid" in text
+    count, largest = rep._harmonics_beyond_grid(REF / _TOKAMAK, 0.7, 11, 15)
+    assert count >= 1 and 1e-4 < largest < 1e-2
+    assert rep._harmonics_beyond_grid(REF / _TOKAMAK, 0.7, 17, 1) == (0, 0.0)
+
+
+@pytest.mark.parametrize("n_x", [4, 5, 6, 8])
+def test_the_speed_derivative_keeps_the_momentum_moment_from_five_points(n_x):
+    """``int x^3 (x df/dx) dx = -4 int x^3 f dx`` ties the ``E_r`` terms to the momentum balance.
+
+    Checked for the centred derivative of the default speed grid (``xGridScheme = 5``, ``xGrid_k = 0``).
+    """
+    from dkx.phase_space import make_grids
+
+    grids = make_grids(n_theta=5, n_zeta=1, n_xi=4, n_x=n_x, n_l=2, n_periods=1)
+    x, w = np.asarray(grids.x), np.asarray(grids.x_weights) * np.asarray(grids.x) ** 3
+    defect = np.abs((w * x) @ np.asarray(grids.ddx) + 4.0 * w).max() / (4.0 * w.max())
+    assert (defect < 1e-9) if n_x >= 5 else (defect > 1e-2)
+
+
+def test_every_profile_preset_has_five_speed_points():
+    from dkx import representative as rep
+
+    for preset in (rep.QUICK_RESOLUTION_PROFILE, rep.DEFAULT_RESOLUTION_PROFILE, rep.FULL_RESOLUTION_PROFILE):
+        assert preset["n_x"] >= 5
