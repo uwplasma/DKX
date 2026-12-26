@@ -746,7 +746,7 @@ def test_the_profile_deck_asks_for_the_gradient_coordinate_it_supplies():
     assert len(parsed.species.d_t_hat_d_r_hats) == 2
     assert all(v < 0.0 for v in parsed.species.d_t_hat_d_r_hats)
     # The bootstrap current is the parallel-momentum moment; PAS has no
-    # momentum-restoring term and runs 35-47% high against Redl.
+    # momentum-restoring term.
     assert int(parsed.physics.collision_operator) == 0
 
 
