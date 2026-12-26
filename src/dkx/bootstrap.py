@@ -689,7 +689,7 @@ class KineticBootstrapMismatch:
     term, and ``<j.B>`` is a parallel-momentum moment: it overestimates Redl
     by 1.35-1.47x on the precise-QA ``beta = 2.5 %`` equilibrium at the host
     term's resolution (``DEFAULT_COLLISION_OPERATOR``) and by 1.5-1.6x on the
-    optimized QA equilibrium at the coarse ``11 x 11 x 16 x 4`` traced grid of
+    optimized QA equilibrium at the coarse ``11 x 11 x 16 x 5`` traced grid of
     ``examples/advanced`` -- the same bias on a different equilibrium and grid.
     ``collision_model="pas+momentum_correction"`` keeps the structured PAS route
     and restores momentum by the Sugama-Nishimura moment method
