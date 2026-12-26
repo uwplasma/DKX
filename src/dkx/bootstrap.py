@@ -339,7 +339,7 @@ class KineticBootstrapCurrent:
         from dkx.run import run_profile  # noqa: PLC0415
 
         deck = work / f"in_{s:.6f}.namelist"
-        a_hat = _minor_radius(equilibrium)
+        a_hat, width = _minor_radius(equilibrium), 0.0
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
@@ -363,7 +363,7 @@ class KineticBootstrapCurrent:
                     root = self._ion_root(er, current)
                     if root is None:
                         return float("nan")
-                    value = self._refined_root_current(deck, er, current, j_par, root)
+                    value, width = self._refined_root_current(deck, er, current, j_par, root)
                 else:
                     deck.write_text(
                         self.namelist(equilibrium, s, er=self.er_kV_per_m, a_hat=a_hat))
@@ -375,17 +375,20 @@ class KineticBootstrapCurrent:
             if self.verbose:
                 print(f"  {self.name}: s={s:.3f} unavailable ({type(exc).__name__}: {exc})")
             return float("nan")
+        if width:
+            warnings.warn(f"{self.name}: ambipolar E_r at s={s:.3f} not converged after the refinement solves; "
+                          f"J_r changes sign within {width:.2g} kV/m", UserWarning, stacklevel=2)
         return value * PARALLEL_CURRENT
 
     @staticmethod
     def _refined_root_current(deck: Path, er: np.ndarray, current: np.ndarray,
-                              j_par: np.ndarray, root: float) -> float:
-        """``FSABjHat`` solved at the Brent-refined root, not interpolated in a wide bracket.
+                              j_par: np.ndarray, root: float) -> tuple[float, float]:
+        """``FSABjHat`` solved at the Brent-refined root, and the width in kV/m of an unconverged root, else 0.
 
         The bracket root is refined by :func:`dkx.representative._refine_root`
         (the radial scan's refinement, same budget and tolerances).  The
-        current is read from the refining solve closest to ``J_r = 0``; when
-        no refining solve was needed or admitted, it is interpolated.
+        current is read from the solve at the returned field; when no refining
+        solve was needed or admitted, it is interpolated.
         """
         from dkx.api import batched_er_scan  # noqa: PLC0415
         from dkx.representative import _refine_root  # noqa: PLC0415
@@ -398,12 +401,12 @@ class KineticBootstrapCurrent:
             admitted = ok.dtype == np.dtype(bool) and bool(np.all(ok)) and np.isfinite(jx)
             return (fx if admitted else float("nan")), jx
 
-        refined, evals = _refine_root(one, er, current, root)
+        refined, evals, width = _refine_root(one, er, current, root)
         for x, fx, jx in evals:
             if x == refined and np.isfinite(fx):
-                return float(jx)
+                return float(jx), width
         order = np.argsort(er)
-        return float(np.interp(refined, er[order], j_par[order]))
+        return float(np.interp(refined, er[order], j_par[order])), width
 
     @staticmethod
     def _ion_root(er: np.ndarray, radial_current: np.ndarray) -> float | None:
