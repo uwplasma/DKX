@@ -927,6 +927,7 @@ def test_the_quick_preset_cuts_the_angular_and_pitch_axes():
 
     for axis in ("n_theta", "n_zeta", "n_xi"):
         assert rep.QUICK_RESOLUTION_PROFILE[axis] < rep.DEFAULT_RESOLUTION_PROFILE[axis], axis
+        assert rep.DEFAULT_RESOLUTION_PROFILE[axis] <= rep.FULL_RESOLUTION_PROFILE[axis], axis
 
 
 def test_quick_keeps_enough_points_for_every_panel_to_be_a_curve():
@@ -1405,7 +1406,7 @@ def test_monoenergetic_scan_refines_pitch_below_the_collisionality_threshold(mon
 
 # --- axisymmetric fields: no root to search ------------------------------------------------------
 
-def _one_surface(monkeypatch, name, scale=1.0, line=(0.07, 0.1), **kwargs):
+def _one_surface(monkeypatch, name, scale=1.0, line=(0.07, 0.1), current=None, **kwargs):
     """``radial_profiles`` on a shipped wout with the kinetic solve replaced; returns record, fields and text."""
     from types import SimpleNamespace
 
@@ -1417,7 +1418,8 @@ def _one_surface(monkeypatch, name, scale=1.0, line=(0.07, 0.1), **kwargs):
     def scan(_deck, er, **_kwargs):
         er = np.asarray(er, dtype=float)
         fields.append(er.tolist())
-        flux = scale * np.stack([2.0 + 0.0 * er, 2.0 - line[0] - line[1] * er], axis=1)
+        j_r = line[0] + line[1] * er if current is None else np.interp(er, np.arange(1, len(current) + 1), current)
+        flux = scale * np.stack([2.0 + 0.0 * er, 2.0 - j_r], axis=1)
         return SimpleNamespace(radial_current=flux[:, 0] - flux[:, 1], moments={
             "FSABjHat": -1.0 + 0.0 * er, "particleFlux_vm_psiHat": flux, "heatFlux_vm_psiHat": 10.0 * flux})
 
@@ -1489,14 +1491,30 @@ def test_a_prescribed_field_is_not_replaced_in_axisymmetry(monkeypatch):
 
 
 def test_the_run_names_the_harmonics_its_angle_grid_cannot_hold(monkeypatch):
-    """11 poloidal points hold m <= 5; this wout has |B| harmonics up to m = 8, which made a false root."""
+    """11 poloidal points hold m <= 5; the tokamak has |B| harmonics up to m = 8."""
     from dkx import representative as rep
 
-    text = _one_surface(monkeypatch, _TOKAMAK)[2]
-    assert "|B| harmonics above 1e-04 of B00 do not fit the 11 x 15 angle grid" in text
     count, largest = rep._harmonics_beyond_grid(REF / _TOKAMAK, 0.7, 11, 15)
     assert count >= 1 and 1e-4 < largest < 1e-2
     assert rep._harmonics_beyond_grid(REF / _TOKAMAK, 0.7, 17, 1) == (0, 0.0)
+    assert "do not fit" not in _one_surface(monkeypatch, _SEED)[2]
+    monkeypatch.setattr(rep, "UNRESOLVED_HARMONIC", 1e-8)
+    assert "|B| harmonics above 1e-08 of B00 do not fit the 11 x 15 angle grid" in _one_surface(monkeypatch, _SEED)[2]
+
+
+@pytest.mark.parametrize("preset", [{}, {"quick": True}, {"full": True}])
+def test_an_axisymmetric_field_takes_one_toroidal_plane(monkeypatch, preset):
+    """``d/dzeta = 0`` exactly, so every point goes to the poloidal angle, for any preset and operator."""
+    from dkx import representative as rep
+
+    grid = rep._profile_resolution(**preset)
+    axisymmetric = rep._profile_resolution(**preset, equilibrium=REF / _TOKAMAK)
+    assert axisymmetric == {**grid, **rep.AXISYMMETRIC_ANGLES} and axisymmetric["n_zeta"] == 1
+    assert axisymmetric["n_theta"] > grid["n_theta"]
+    assert rep._profile_resolution(**preset, equilibrium=REF / _SEED) == grid
+    if "quick" in preset:
+        for kwargs in ({}, {"er": -3.0}, {"collision_operator": "pas"}):
+            assert _one_surface(monkeypatch, _TOKAMAK, **kwargs)[0]["resolution"] == axisymmetric
 
 
 @pytest.mark.parametrize("n_x", [4, 5, 6, 8])
@@ -1513,11 +1531,11 @@ def test_the_speed_derivative_keeps_the_momentum_moment_from_five_points(n_x):
     assert (defect < 1e-9) if n_x >= 5 else (defect > 1e-2)
 
 
-def test_every_profile_preset_has_five_speed_points():
+def test_every_profile_preset_has_five_speed_points_and_24_pitch_modes():
     from dkx import representative as rep
 
     for preset in (rep.QUICK_RESOLUTION_PROFILE, rep.DEFAULT_RESOLUTION_PROFILE, rep.FULL_RESOLUTION_PROFILE):
-        assert preset["n_x"] >= 5
+        assert preset["n_x"] >= 5 and preset["n_xi"] >= 24
 
 
 # --- how flat the radial current is around the selected root -------------------------------------
@@ -1559,7 +1577,7 @@ def test_a_flat_radial_current_is_reported_beside_the_root(monkeypatch, tmp_path
     assert np.isfinite(ends).all() == bool(rows) and (not rows or ends[0] < record["er_ambipolar"] < ends[1])
 
 
-_TOUCH = dict(line=(-0.03125, 0.0078125))  # J_r / flux of 2 is exactly zero at E_r = 4
+_TOUCH = {"line": (-0.03125, 0.0078125)}  # J_r / flux of 2 is exactly zero at E_r = 4
 
 
 @pytest.mark.parametrize("er", [[1, 2, 3, 4, 5, 6], [6, 4, 2, 5, 3, 1], [4, 5, 6], [1, 2, 4]])
@@ -1572,7 +1590,7 @@ def test_a_sampled_zero_of_the_radial_current_is_a_root(monkeypatch, er):
 def test_a_plateau_of_zero_current_has_no_determined_root(monkeypatch):
     record, _, text = _one_surface(monkeypatch, _SEED, er_values=[-3, -1, 1, 3], line=(0.0, 0.0))
     assert record["roots"] == [] and record["evaluation_status"] == "no_bracketed_root"
-    assert "J_r = 0 at several fields: the root is undetermined" in text and "J_r != 0" not in text
+    assert "J_r = 0 here; the scan does not isolate a root" in text and "J_r != 0" not in text
 
 
 def test_a_repeated_field_is_solved_and_counted_once(monkeypatch):
@@ -1603,3 +1621,18 @@ def test_a_touching_zero_is_one_marginal_root():
     er, j_r = [1.0, 2.0, 3.0], [0.01, 0.0, 0.03]
     assert _ambipolar_roots([{"er": e, "J_r": j} for e, j in zip(er, j_r)]) == [2.0]
     assert _root_types(er, j_r) == ["marginal"]
+
+
+@pytest.mark.parametrize(("current", "roots", "chosen"), [
+    ([0.25, 0.0, 0.25, 0.0, 0.25], [2.0, 4.0], 2.0),  # two touching zeros, no sign change
+    ([0.0, 0.25, 0.5, -0.25, 0.25], [1.0, 3.0 + 2.0 / 3.0, 4.5], 4.5),  # a zero at the end has one side only
+])
+def test_a_zero_without_two_sides_is_not_preferred(monkeypatch, current, roots, chosen):
+    record, _, text = _one_surface(monkeypatch, _SEED, er_values=[1, 2, 3, 4, 5], current=current)
+    assert record["roots"] == pytest.approx(roots) and record["er_ambipolar"] == pytest.approx(chosen)
+    assert f"{len(roots)} roots found in the sampled scan" in text and "sign changes" not in text
+
+
+def test_a_single_field_with_zero_current_does_not_claim_a_root(monkeypatch):
+    record, _, text = _one_surface(monkeypatch, _SEED, er_values=[1], current=[0.0, 0.25])
+    assert record["evaluation_is_root"] is False and "J_r = 0 here; the scan does not isolate a root" in text

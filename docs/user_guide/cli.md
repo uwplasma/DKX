@@ -248,10 +248,25 @@ the remaining $J_r$ divided by the particle flux of species 1. An `er` or `er_va
 given from Python is used as it is. The run also names $|B|$ harmonics above
 $10^{-4} B_{00}$ that the angle grid of the preset cannot hold.
 
-At low collisionality no preset resolves the particle fluxes, and so the root.
-For those numbers write a case file for the equilibrium and run `dkx converge CASE`
-on it. `--quick` is a smoke
-test of the installation, not a source of numbers.
+An axisymmetric field uses 25 poloidal points and one toroidal plane in every preset.
+
+When the radial current is small around the root, or in the whole scan if there is no
+root, the run adds a line such as "|J_r| below 5% of the larger species particle flux at
+6 consecutive samples from -8 to 1 kV/m; check on a finer grid". The root is then poorly
+determined, which is common close to quasisymmetry: treat $E_r$ as unknown, compare the
+root with a `--full` run, or take fluxes at a field you prescribe (`er` from Python).
+The HDF5 file has the same information in `profiles/small_current_status` (`found`,
+`none`, `no_search` or `solve_failure`), `small_current_er_min`, `small_current_er_max`
+and `small_current_samples`.
+
+The default grid is $13 \times 19$ angles, 32 pitch modes and 5 speed points. The radial
+scan of the nfp = 2 test equilibrium peaks at 4.3 GiB with it, and one surface of
+`--full` at 8 GiB on a 16 GB machine. The number of fields
+solved together is limited to 80% of the installed memory; memory already in use by
+other programs is not subtracted. The grid was checked at 1 keV and $10^{20}$ m$^{-3}$.
+A lower collisionality can need more pitch modes: write a case file for the equilibrium
+and run `dkx converge CASE` on it. `--quick` is a smoke test of the installation, not a
+source of numbers.
 
 From Python, `dkx.representative.run_representative` takes the plasma
 directly instead of assuming one. This is how VMEX's `vmex --neoclassical`

@@ -61,16 +61,21 @@ from .representative_plots import (  # noqa: F401
 #: show.  25/25/41 on the collaborator's advice from a full-range test.
 DEFAULT_RESOLUTION = {"n_theta": 25, "n_zeta": 25, "n_xi": 41}
 
-#: Resolution for the single RHSMode=1 solve behind the bootstrap/flux panels.
-#: Smaller than the monoenergetic grid because it runs once, not 21 times.
-DEFAULT_RESOLUTION_PROFILE = {"n_theta": 13, "n_zeta": 19, "n_xi": 13, "n_x": 5}
+#: Resolution of the RHSMode=1 solves behind the bootstrap and flux panels.  At
+#: ``E_r = -1`` kV/m and ``r/a`` = 0.4 and 0.7, both particle fluxes and
+#: ``<j.B>`` are within 3% of ``15 x 23 x 40 x 9`` on ``wout_vmex_seed_nfp2_ns13.nc``
+#: (1 keV, low collisionality) and on the reactor-scale quasi-helical file in
+#: ``tests/ref``.  With 24 pitch modes the electron flux of the first is 6% off.
+DEFAULT_RESOLUTION_PROFILE = {"n_theta": 13, "n_zeta": 19, "n_xi": 32, "n_x": 5}
 
-#: ``--full`` resolution for the same solves.  At low collisionality no preset
-#: resolves the particle fluxes, and with them the ambipolar root: on
-#: ``tests/ref/wout_vmex_seed_nfp2_ns13.nc`` at 1 keV, ``r/a = 0.7`` and
-#: ``E_r = -1`` kV/m the ion particle flux is 1.45e-6 on the default grid, 0.54e-6
-#: on this one and 0.90e-6 on ``11 x 15 x 40 x 5``, while ``<j.B>`` differs by 3%.
-FULL_RESOLUTION_PROFILE = {"n_theta": 15, "n_zeta": 23, "n_xi": 16, "n_x": 5}
+#: ``--full`` resolution for the same solves: within 1% of nine speed points on
+#: both files, where five leave the quasi-helical ion flux 3% off.
+FULL_RESOLUTION_PROFILE = {"n_theta": 15, "n_zeta": 23, "n_xi": 40, "n_x": 7}
+
+#: Angles of every preset in an axisymmetric field, where one toroidal plane is
+#: exact.  On ``wout_up_down_asymmetric_tokamak.nc`` 13 poloidal points leave
+#: ``J_r`` at 12% of the particle flux at ``r/a = 0.7``, 17 and more at 2.5%.
+AXISYMMETRIC_ANGLES = {"n_theta": 25, "n_zeta": 1}
 
 #: ``--quick`` resolution and scan sizes: the smallest run that still exercises
 #: every stage of :func:`run_representative`.
@@ -84,7 +89,7 @@ FULL_RESOLUTION_PROFILE = {"n_theta": 15, "n_zeta": 23, "n_xi": 16, "n_x": 5}
 #:   :data:`DEFAULT_NU_PRIME` exists to show;
 #: * ``QUICK_ER_BRACKET`` stops at -8 kV/m, so a device whose ion root sits
 #:   below that reports no root at all rather than a wrong one;
-#: * every angular axis is below the convergence floor in the module docstring.
+#: * the angular axes are coarser than those of the default.
 #:
 #: What it does keep is the shape of the run: an RHSMode=3 scan with more than
 #: one ``EStar`` curve and more than two ``nuPrime`` points per curve, one
@@ -96,7 +101,7 @@ FULL_RESOLUTION_PROFILE = {"n_theta": 15, "n_zeta": 23, "n_xi": 16, "n_x": 5}
 #: keeps ``int x^3 (x df/dx) dx = -4 int x^3 f dx``, which the ``E_r`` terms need
 #: for the parallel-momentum balance; with four points it misses by 4%.
 QUICK_RESOLUTION = {"n_theta": 11, "n_zeta": 13, "n_xi": 16}
-QUICK_RESOLUTION_PROFILE = {"n_theta": 11, "n_zeta": 15, "n_xi": 10, "n_x": 5}
+QUICK_RESOLUTION_PROFILE = {"n_theta": 11, "n_zeta": 15, "n_xi": 24, "n_x": 5}
 QUICK_NU_PRIME = (1.0e-2, 1.0e0, 1.0e2)
 QUICK_E_STAR = (0.0, 1.0e-1)
 QUICK_SURFACES = (0.4, 0.7)
@@ -226,7 +231,8 @@ DEFAULT_NU_PRIME = (1.0e-4, 1.0e-3, 1.0e-2, 1.0e-1, 1.0e0, 1.0e1, 1.0e2)
 DEFAULT_E_STAR = (0.0, 1.0e-3, 1.0e-1)
 
 
-def _profile_resolution(*, full: bool = False, quick: bool = False) -> dict[str, int]:
+def _profile_resolution(*, full: bool = False, quick: bool = False,
+                        equilibrium: Path | None = None) -> dict[str, int]:  # fmt: skip
     """The RHSMode=1 grid for one preset, and the one place the presets collide.
 
     ``full`` and ``quick`` pull in opposite directions, so taking both is a
@@ -236,9 +242,10 @@ def _profile_resolution(*, full: bool = False, quick: bool = False) -> dict[str,
     """
     if full and quick:
         raise ValueError("full and quick are opposite presets; pass at most one.")
-    if quick:
-        return QUICK_RESOLUTION_PROFILE
-    return FULL_RESOLUTION_PROFILE if full else DEFAULT_RESOLUTION_PROFILE
+    preset = QUICK_RESOLUTION_PROFILE if quick else FULL_RESOLUTION_PROFILE if full else DEFAULT_RESOLUTION_PROFILE
+    if equilibrium is not None and _is_axisymmetric(equilibrium):
+        return {**preset, **AXISYMMETRIC_ANGLES}
+    return preset
 
 
 def _quiet(fn: Callable[[], Any]) -> Any:
@@ -385,7 +392,7 @@ def run_representative(
             emit(f"    ({time.perf_counter() - mark:.1f} s)") if emit else None
         )
 
-    profile_resolution = _profile_resolution(full=full, quick=quick)
+    profile_resolution = _profile_resolution(full=full, quick=quick, equilibrium=equilibrium)
     mono_resolution = QUICK_RESOLUTION if quick else DEFAULT_RESOLUTION
     done = stage(f"  monoenergetic scan at {mono_resolution}")
     if quick:
@@ -884,7 +891,7 @@ def _profile_data(equilibrium: Path, *, full: bool = False, quick: bool = False,
     )
     from dkx.run import run_profile  # noqa: PLC0415
 
-    resolution = _profile_resolution(full=full, quick=quick)
+    resolution = _profile_resolution(full=full, quick=quick, equilibrium=equilibrium)
     plasma, derived = plasma or resolve_plasma(equilibrium)
     if emit:
         emit(f"    plasma: {plasma_summary(plasma, derived)}")
@@ -959,16 +966,17 @@ DEFAULT_ER_SCAN = (-8.0, -5.0, -3.0, -2.0, -1.0, -0.5, 0.5, 1.0, 2.0, 4.0)
 def _zeros(er: Sequence[float], j_r: Sequence[float]) -> list[tuple[float, float]]:
     """``(root, slope)`` of each sign change of ``J_r(E_r)`` and each isolated sampled zero.
 
-    Consecutive sampled zeros determine no root.  A zero without a sign change has slope 0.
+    Consecutive sampled zeros determine no root.  A zero at the end of the scan or without a
+    sign change has slope 0.
     """
     found = []
     for i, (e, j) in enumerate(zip(er, j_r)):
         if j == 0.0:
             near = [k for k in (i - 1, i + 1) if 0 <= k < len(er)]
             if near and all(np.isfinite(j_r[k]) and j_r[k] != 0.0 for k in near):
-                a, b = (near[0], near[-1]) if len(near) == 2 else sorted((i, near[0]))
-                slope = (j_r[b] - j_r[a]) / (er[b] - er[a])
-                found.append((float(e), 0.0 if len(near) == 2 and j_r[a] * j_r[b] > 0.0 else float(slope)))
+                a, b = near[0], near[-1]
+                crosses = j_r[a] * j_r[b] < 0.0
+                found.append((float(e), float((j_r[b] - j_r[a]) / (er[b] - er[a])) if crosses else 0.0))
         elif i + 1 < len(er) and np.isfinite(j) and np.isfinite(j_r[i + 1]) and j * j_r[i + 1] < 0.0:
             width, rise = er[i + 1] - e, j_r[i + 1] - j
             found.append((float(e - width * j / rise), float(rise / width)))
@@ -1259,7 +1267,7 @@ def _b_harmonics(equilibrium: Path, radius: float) -> tuple[np.ndarray, np.ndarr
 
     try:
         w = read_vmec_wout(equilibrium)
-    except (OSError, KeyError, ValueError, AttributeError):
+    except (OSError, LookupError, ValueError, AttributeError):
         return None
     at = vmec_radial_interpolation(w=w, psi_n_wish=radius**2, vmec_radial_option=0)
     squared = 0.0
@@ -1286,7 +1294,7 @@ def _is_axisymmetric(equilibrium: Path) -> bool:
 
     try:
         w = read_vmec_wout(equilibrium)
-    except (OSError, KeyError, ValueError, AttributeError):
+    except (OSError, LookupError, ValueError, AttributeError):
         return False
     toroidal = np.asarray(w.xn_nyq) != 0
     return not any(np.any(np.asarray(t)[toroidal]) for t in (w.bmnc, w.bmns if w.lasym else None) if t is not None)
@@ -1335,7 +1343,7 @@ def radial_profiles(
         flux_psi_hat_to_r_hat,  # noqa: PLC0415
     )
 
-    resolution = _profile_resolution(full=full, quick=quick)
+    resolution = _profile_resolution(full=full, quick=quick, equilibrium=equilibrium)
     # Defaulted through ``None`` rather than in the signature: ``quick`` has to
     # be able to pick the smaller surface list and bracket, and a signature
     # default would already have chosen for it.
@@ -1577,7 +1585,7 @@ def radial_profiles(
                     ratio = f"{current / flux:+.1e}" if flux else "nan"
                     line += f"  J_r / particle flux of species 1 = {ratio}"
                 elif status == "no_bracketed_root" and record["radial_current_evaluated"] == 0.0:
-                    line += "  [J_r = 0 at several fields: the root is undetermined]"
+                    line += "  [J_r = 0 here; the scan does not isolate a root]"
                 elif not record.get("evaluation_is_root", False):
                     # Without this the number reads as a transport result. It is
                     # not: with no sign change in the sampled interval the scan
@@ -1596,7 +1604,7 @@ def radial_profiles(
                          f"{record['small_current_er_min']:.3g} to {record['small_current_er_max']:.3g} kV/m; "
                          f"check on a finer grid")  # fmt: skip
                 if len(record["roots"]) > 1:
-                    emit(f"      {len(record['roots'])} sign changes of J_r in this scan")
+                    emit(f"      {len(record['roots'])} roots found in the sampled scan")
             out.append(record)
     return out
 
