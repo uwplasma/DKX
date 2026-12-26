@@ -116,7 +116,11 @@ def test_installed_wheel_runs_for_solver_changes() -> None:
     match = re.search(r"""grep -qE '([^']+)'.*\n +echo "packaging=true""", changes)
     assert match
     pattern = match.group(1)
+    code = re.search(r"""grep -qE '([^']+)'.*\n +echo "code=true""", changes)
+    assert code
     for path in (
+        "tests/ref/wout_up_down_asymmetric_tokamak.nc.xz",
+        "tests/ref/wout_vmex_seed_nfp2_ns13.nc.xz",
         "src/dkx/representative.py",
         "src/dkx/_version.py",
         "src/dkx/validation/data.json",
@@ -125,4 +129,5 @@ def test_installed_wheel_runs_for_solver_changes() -> None:
         ".github/workflows/ci.yml",
     ):
         assert re.search(pattern, path), path
+        assert re.search(code.group(1), path), path
     assert not re.search(pattern, "docs/index.rst")

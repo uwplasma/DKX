@@ -6,8 +6,8 @@ on:
       - main
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  # The coverage shards, the wheel build and the smoke runs are too heavy to
-  # repeat on every pull-request push. They run on main, nightly and on demand.
+  # Source PRs exercise the installed wheel. The examples and external-data
+  # smoke jobs run on main, nightly and on demand.
   schedule:
     - cron: "17 7 * * *"
   workflow_dispatch:
@@ -60,7 +60,7 @@ jobs:
           echo "${changed}"
           # Source changes can break the installed wout command even when
           # package data is unchanged. Exercise the real CLI before merging.
-          if grep -qE '^(src/.*|\.github/workflows/ci\.yml|pyproject\.toml|MANIFEST\.in|validation/package_size_contract\.toml|tools/(release_contracts|installed_scientific_smoke)\.py)$' <<< "${changed}"; then
+          if grep -qE '^(src/.*|tests/ref/wout_.*\.nc\.xz|\.github/workflows/ci\.yml|pyproject\.toml|MANIFEST\.in|validation/package_size_contract\.toml|tools/(release_contracts|installed_scientific_smoke)\.py)$' <<< "${changed}"; then
             echo "packaging=true" >> "${GITHUB_OUTPUT}"
           else
             echo "packaging=false" >> "${GITHUB_OUTPUT}"
