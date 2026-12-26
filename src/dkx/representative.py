@@ -1609,6 +1609,9 @@ def radial_profiles(
                     # occupies, and quoting it beside genuine roots invites
                     # exactly the comparison it cannot support.
                     line += "  [NOT an ambipolar root: J_r != 0 here]"
+                else:
+                    grid = " x ".join(str(resolution[k]) for k in ("n_theta", "n_zeta", "n_xi", "n_x"))
+                    line += f"  [root on the {grid} grid only; compare a finer one]"
                 if record.get("er_root_uncertainty_kv_m"):
                     line += ("  [root NOT converged: J_r changes sign within "
                              f"{record['er_root_uncertainty_kv_m']:.2g} kV/m]")

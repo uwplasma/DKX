@@ -57,6 +57,7 @@ def test_an_unconverged_root_is_named_in_the_warning_the_line_and_the_record(mon
     with pytest.warns(UserWarning, match="not converged.*kV/m at r/a=0.50"):
         (p,) = rep.radial_profiles(Path("w.nc"), surfaces=(0.5,), er_values=(-28.35, -18.9), emit=lines.append)
     assert p["er_root_uncertainty_kv_m"] > 0.0 and any("root NOT converged" in line for line in lines)
+    assert any("root on the 13 x 19 x 32 x 5 grid only" in line for line in lines)
     assert p["root_types"] == ["ion"] and p["er_evaluated"] == p["roots"][0] == p["bootstrap"]
 
 
