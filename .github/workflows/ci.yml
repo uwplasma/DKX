@@ -596,10 +596,8 @@ jobs:
     # virtualenv holding nothing else, and runs the console script from a
     # directory with no repository above it.
     #
-    # It runs the `--quick` preset: measured cold-cache on a 10-core M4, that
-    # is 16.1 s against 64.9 s for the default, and it still drives all three
-    # solve stages. The failures this job exists to catch happen while the deck
-    # is being built, before the grid is read at all.
+    # Run the installed CLI with `--quick` on a tokamak and a stellarator.
+    # Check the reference field on the first and bracketed roots on the second.
     needs: changes
     if: needs.changes.outputs.code == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.packaging == 'true')
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.CI_RUNS_ON || '"ubuntu-22.04"') || 'ubuntu-22.04' }}
