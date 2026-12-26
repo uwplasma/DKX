@@ -3,8 +3,10 @@
 ## Why $E_r$ is a solution, not an input
 
 In an axisymmetric (or quasisymmetric) field the neoclassical particle fluxes are
-intrinsically ambipolar: $\sum_s Z_s\Gamma_s = 0$ for any $E_r$. In a general stellarator
-field they are not. The ion and electron fluxes depend on $E_r$ separately, and a steady
+intrinsically ambipolar: $\sum_s Z_s\Gamma_s = 0$ for any $E_r$. In the drift-kinetic
+equation this needs full trajectories and collisions that conserve momentum; the DKES and
+partial trajectory models lose it at $E_r \ne 0$ (Landreman et al., Phys. Plasmas 21,
+042503, 2014). In a general stellarator field the fluxes are not ambipolar. The ion and electron fluxes depend on $E_r$ separately, and a steady
 state requires the radial current to vanish:
 
 $$

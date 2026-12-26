@@ -47,7 +47,10 @@ Run (from the repo root):
 
 import json
 import lzma
+import platform
+import subprocess
 import time
+from importlib.metadata import version
 from pathlib import Path
 
 import matplotlib
@@ -83,10 +86,8 @@ IMP_DN_DR, IMP_DT_DR = -0.006, -1.0  # matched impurity density log-gradient
 NU_N_SCAN = [8.4774e-3, 2.4e-2, 6.8e-2, 1.6e-1, 3.0e-1]
 
 # Modest kinetic resolution (a decomposition/scaling demo, not a converged
-# transport number -- recorded in the JSON provenance).  Kept below the
-# sparse direct dense-fallback size so every point solves even if the Krylov
-# route is exhausted.
-N_THETA, N_ZETA, N_XI, N_X = 7, 13, 8, 5
+# transport number -- recorded in the JSON provenance).
+N_THETA, N_ZETA, N_XI, N_X = 13, 17, 24, 5
 SOLVER_TOLERANCE = 1e-8
 DELTA = 4.5694e-3
 
@@ -350,6 +351,17 @@ print(f"  d Gamma_z / d(dT_i/dpsiHat): AD = {ad:.6e}, FD = {fd:.6e}, rel dev = {
 # ----------------------------------------------------------------------------
 # 5) JSON provenance
 # ----------------------------------------------------------------------------
+def git(*args):
+    """Output of a git command in this checkout, or None without git."""
+    try:
+        return subprocess.run(
+            ["git", *args], cwd=Path(__file__).parent, capture_output=True, text=True, check=True
+        ).stdout.strip()  # fmt: skip
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+changed_files = git("status", "--porcelain", "--untracked-files=no")
 scan_sorted = [cache["scan"][f"{nu_n:.6e}"] for nu_n in NU_N_SCAN]
 record = {
     "case": "classical_and_neoclassical_impurity_transport",
@@ -385,6 +397,15 @@ record = {
         "K.-D. Wenzel & D.J. Sigmar, Nucl. Fusion 30, 1117 (1990)",
         "P. Helander & D.J. Sigmar, Collisional Transport in Magnetized Plasmas, CUP (2002)",
     ],
+    "provenance": {
+        "command": "python tools/paper_benchmarks/impurity_transport.py",
+        "dkx_commit": git("rev-parse", "HEAD"),
+        "uncommitted_changes": None if changed_files is None else bool(changed_files),
+        "hardware": f"{platform.system()} {platform.machine()}",
+        "jax_backend": jax.default_backend(),
+        "jax": jax.__version__,
+        "solvax": version("solvax"),
+    },
 }
 JSON_PATH.write_text(json.dumps(record, indent=1))
 print(f"\nStep 5: wrote {JSON_PATH}")
@@ -429,6 +450,8 @@ ax1.legend(frameon=False, loc="upper left")
 z = np.asarray(Z_SCAN)
 ax2.loglog(z, np.abs(pf_z), "-o", ms=4, color=colors[2], label=r"$|\Gamma_z^{\rm cl}|$")
 ax2.set_xlabel(r"impurity charge $Z$")
+ax2.set_xticks(z, [f"{charge:g}" for charge in z], minor=False)
+ax2.set_xticks([], minor=True)
 ax2.set_ylabel(r"$|\Gamma_z^{\rm cl}|$  (v3 units)")
 ax2.set_title("Classical Z-scaling and screening")
 axr = ax2.twinx()

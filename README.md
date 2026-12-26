@@ -159,8 +159,8 @@ Phi1 adds the in-surface potential and its quasineutrality equation, with an adj
 
 VMEX's QA bootstrap example plus `dkx.bootstrap.KineticBootstrapMismatch` (equilibrium `⟨j·B⟩`
 against DKX's), traced VMEX → `booz_xform_jax` → DKX (finite differences
-agree to 5.7e-5–1.8e-3). On a laptop CPU (30 min, 4.6 GB) the objective falls
-from 1.78 to 0.0061 and the DKX mismatch from 1.2e-3 to 1.2e-4
+agree to 5.7e-5–1.8e-3). On four CPU threads (14 min, 4.5 GB) the optimizer's objective
+falls from 1.70 to 0.0029. The DKX mismatch is 8.2e-3 initially and 8.1e-5 on the `ns=101` re-solve
 ([`QA_optimization_bootstrap_dkx.py`](examples/advanced/QA_optimization_bootstrap_dkx.py)).
 `KineticBootstrapMismatch(ambipolar=True)` evaluates the row at the ambipolar `E_r`, differentiated
 through the root ([`ambipolar_bootstrap_dkx.py`](examples/advanced/ambipolar_bootstrap_dkx.py)).
