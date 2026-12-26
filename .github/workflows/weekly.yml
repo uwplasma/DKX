@@ -55,6 +55,10 @@ jobs:
           python -c 'import importlib.metadata as m; print("jax==" + m.version("jax") + "\njaxlib==" + m.version("jaxlib"))' > "${RUNNER_TEMP}/constraints.txt"
           uv pip install -c "${RUNNER_TEMP}/constraints.txt" vmex==0.18.2 booz_xform_jax==0.8.2
           python -m dkx.validation.data_fetch --quiet
+          # The vmex wheel leaves out its examples; the bootstrap loop test reads this input.
+          deck="${RUNNER_TEMP}/input.LandremanPaul2021_QA_reactorScale_lowres"
+          curl -sSfL --retry 3 -o "${deck}" https://raw.githubusercontent.com/uwplasma/vmex/v0.18.2/examples/data/input.LandremanPaul2021_QA_reactorScale_lowres
+          echo "4e87bf657155ef103864ff99c9ee98e25f6828a8c4e55c6a83790172f0e480cf  ${deck}" | sha256sum -c -
           echo "DKX_COMPILATION_CACHE_DIR=${RUNNER_TEMP}/jax_compilation_cache" >> "${GITHUB_ENV}"
           echo "MPLCONFIGDIR=${RUNNER_TEMP}/matplotlib" >> "${GITHUB_ENV}"
       - name: Slow tests
@@ -63,6 +67,7 @@ jobs:
         # for 15 minutes prints its name and its stack.
         env:
           TESTS: ${{ matrix.tests }}
+          DKX_BOOT_LOOP_DECK: ${{ runner.temp }}/input.LandremanPaul2021_QA_reactorScale_lowres
         run: |
           # shellcheck disable=SC2086 # TESTS holds several arguments
           python -m pytest -v -m slow -p no:cacheprovider --durations=0 -o faulthandler_timeout=900 ${TESTS}
