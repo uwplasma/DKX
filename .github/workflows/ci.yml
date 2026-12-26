@@ -6,8 +6,8 @@ on:
       - main
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  # The coverage shards, the wheel build and the smoke runs are too heavy to
-  # repeat on every pull-request push. They run on main, nightly and on demand.
+  # Source PRs exercise the installed wheel. The examples and external-data
+  # smoke jobs run on main, nightly and on demand.
   schedule:
     - cron: "17 7 * * *"
   workflow_dispatch:
@@ -55,19 +55,19 @@ jobs:
             exit 0
           fi
           git fetch --quiet origin "${BASE_REF}"
-          changed=$(git diff --name-only "origin/${BASE_REF}...HEAD")
+          changed=$(git diff --no-renames --name-only "origin/${BASE_REF}...HEAD")
           echo "changed files:"
           echo "${changed}"
-          # The wheel build is the one heavy lane a pull request still takes,
-          # and only when it touches what a wheel ships.
-          if printf '%s\n' "${changed}" | grep -qE '^(pyproject\.toml|MANIFEST\.in|validation/package_size_contract\.toml|tools/(release_contracts|installed_scientific_smoke)\.py|src/dkx/__init__\.py|src/dkx/.*\.(json|toml|txt|csv|nc|xz|h5|namelist|yml|yaml|md))$'; then
+          # Source changes can break the installed wout command even when
+          # package data is unchanged. Exercise the real CLI before merging.
+          if grep -qE '^(src/.*|tests/ref/wout_.*\.nc\.xz|\.github/workflows/ci\.yml|pyproject\.toml|MANIFEST\.in|validation/package_size_contract\.toml|tools/(release_contracts|installed_scientific_smoke)\.py)$' <<< "${changed}"; then
             echo "packaging=true" >> "${GITHUB_OUTPUT}"
           else
             echo "packaging=false" >> "${GITHUB_OUTPUT}"
           fi
           # Anything that can change what the code computes, how it is packaged
           # or how it is tested takes the full suite. Everything else is prose.
-          if printf '%s\n' "${changed}" | grep -qE '^(src/|tests/|tools/|validation/|examples/|\.github/|pyproject\.toml|\.test_durations)'; then
+          if grep -qE '^(src/|MANIFEST\.in$|tests/|tools/|validation/|examples/|\.github/|pyproject\.toml|\.test_durations)' <<< "${changed}"; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
             echo "code paths touched: taking the full suite"
           else
@@ -596,10 +596,8 @@ jobs:
     # virtualenv holding nothing else, and runs the console script from a
     # directory with no repository above it.
     #
-    # It runs the `--quick` preset: measured cold-cache on a 10-core M4, that
-    # is 16.1 s against 64.9 s for the default, and it still drives all three
-    # solve stages. The failures this job exists to catch happen while the deck
-    # is being built, before the grid is read at all.
+    # Run the installed CLI with `--quick` on a tokamak and a stellarator.
+    # Check the reference field on the first and bracketed roots on the second.
     needs: changes
     if: needs.changes.outputs.code == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.packaging == 'true')
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.CI_RUNS_ON || '"ubuntu-22.04"') || 'ubuntu-22.04' }}
