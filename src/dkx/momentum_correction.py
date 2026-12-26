@@ -239,6 +239,14 @@ def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int, tol: float
         residual = cols - jax.vmap(op.apply, in_axes=1, out_axes=1)(x)
         x = x + solve(op, residual, **kw, **reuse).x.reshape(cols.shape)
     if result.method == "block_tridiagonal_truncated":
+        ok = jnp.all(jnp.isfinite(x), axis=0)
+        if not _is_traced(ok) and not bool(jnp.all(ok)):
+            b_norm = jnp.maximum(jnp.linalg.norm(cols, axis=0), 1.0e-30)
+            rel = (jnp.asarray(result.residual_norms).reshape(-1) / b_norm).tolist()
+            raise RuntimeError(
+                f"momentum-corrected PAS solve missed tol={tol:g} on block_tridiagonal_truncated: "
+                f"relative residuals {rel}"
+            )
         return x, factors  # held to tol by solve() on its retained rows
     residual = cols - jax.vmap(op.apply, in_axes=1, out_axes=1)(x)
     ok, (res, b_norm, _) = _admit(x, residual, cols, (tol, 0.0, 1.0))
