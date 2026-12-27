@@ -61,7 +61,7 @@ def test_a_grid_below_the_resolution_rule_is_named_once(monkeypatch, prefix):
             warnings.simplefilter("always")
             term.current_profile("ref/missing.nc")  # unreadable: must not use up the one warning
             term.current_profile(prefix + wout)
-            named = sum("resolution rule" in str(w.message) for w in caught)
+            named = sum("resolution rule" in str(w.message) and "n_theta first" in str(w.message) for w in caught)
             term.current_profile("./" + wout)  # a second equilibrium: no second warning
         assert named == sum("resolution rule" in str(w.message) for w in caught) == expected
 

@@ -44,9 +44,9 @@ __all__ = ["DEFAULT_COLLISION_OPERATOR", "DEFAULT_ER_BRACKET", "DEFAULT_RESOLUTI
            "KineticBootstrapCurrent", "KineticBootstrapMismatch",
            "plot_kinetic_bootstrap_current"]  # fmt: skip
 
-#: Grid for one bootstrap-current solve.  Nxi >= Nzeta because the Legendre
-#: resolution is what limits accuracy at low collisionality; Nx=5 is the
-#: smallest speed grid that keeps the current converged for these profiles.
+#: Grid for one bootstrap-current solve: a starting point, not a converged grid.
+#: At low collisionality and ``E_r = 0`` a precise-QA surface needs more ``n_theta`` and ``n_xi``,
+#: a QH one more ``n_xi`` (docs/physics/reduced_models.md).
 DEFAULT_RESOLUTION: dict[str, int] = {"n_theta": 21, "n_zeta": 31, "n_xi": 32, "n_x": 5}
 
 #: ``E_r`` values (kV/m) bracketing the ion root, used only when the ambipolar
@@ -320,7 +320,9 @@ class KineticBootstrapCurrent:
             warnings.warn(
                 f"KineticBootstrapCurrent solves on {used} (n_theta, n_zeta, n_xi, n_x), below the {grid.sizes} the "
                 f"automatic-resolution rule asks for on these surfaces{wanted}; <j.B> may not be converged. "
-                "Refine `resolution` and compare.", UserWarning, stacklevel=3)
+                "That grid may not be enough either: the rule estimates n_xi from the collisionality, not the n_theta "
+                "that the finite-difference angles of this solve need. Refine `resolution` one direction at a time, "
+                "n_theta first, then n_xi, and compare.", UserWarning, stacklevel=3)
             self._grid_warned = True  # only now: an unreadable file or a warning raised as an error leaves it to do
 
     @staticmethod
