@@ -206,6 +206,22 @@ def test_ambipolar_current_is_solved_at_the_brent_refined_root(monkeypatch, tmp_
     assert value == pytest.approx(3.3**2, rel=5e-3)  # linear interpolation gives ~ 4.5, not 10.9
 
 
+def test_an_unconverged_ambipolar_root_warns_and_reads_the_current_at_the_sign_change(monkeypatch, tmp_path):
+    from dkx import api
+
+    field = np.array([-28.35, -24.901, -21.789, -21.452, -20.662, -18.9])
+    radial = np.array([-18.1, -15.8, 4.25, 1.71, 1.35, 4.14])  # small but positive at -20.7, no sign change there
+    term = KineticBootstrapCurrent(_Profiles(), surfaces=[0.4], ambipolar=True, er_values=[-28.35, -18.9])
+    monkeypatch.setattr(api, "batched_er_scan", lambda deck, er, **kwargs: SimpleNamespace(
+        algebraic_converged=np.ones(np.shape(er), bool), radial_current=np.interp(er, field, radial),
+        moments={"FSABjHat": np.asarray(er, dtype=float)}))
+    monkeypatch.setattr(term, "namelist", lambda *args, **kwargs: "&general\n/\n")
+    monkeypatch.setattr("dkx.bootstrap._minor_radius", lambda path: 1.0)
+    with pytest.warns(UserWarning, match="not converged.*kV/m"):
+        value = term._one_surface(tmp_path / "wout.nc", 0.4, tmp_path) / PARALLEL_CURRENT
+    assert -24.901 <= value <= -21.7
+
+
 @pytest.mark.parametrize(
     ("current", "expected"),
     [

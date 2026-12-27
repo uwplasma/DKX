@@ -1121,13 +1121,15 @@ ER_ROOT_XTOL_KV_M = 0.01
 
 
 def _refine_root(solve: Callable[[float], tuple[float, Any]], er: np.ndarray,
-                 j_r: np.ndarray, root: float) -> tuple[float, list[tuple[float, float, Any]]]:
+                 j_r: np.ndarray, root: float) -> tuple[float, list[tuple[float, float, Any]], float]:
     """Refine a bracketed linear-interpolation root of ``J_r(E_r)``.
 
     A 10-20 kV/m bracket interpolated linearly misplaces a curved ``J_r`` by
     several kV/m, enough to make a radial ``E_r`` profile non-monotone.
     ``solve(er)`` returns ``(J_r, scan)`` for one field; every evaluation is
-    returned so the caller reads moments *at* the root, not interpolated.
+    returned so the caller reads moments *at* the root, not interpolated. The last
+    item is 0 for a converged root; otherwise the solves ran out, or one failed, and it is
+    the width in kV/m of the sign change that the returned field belongs to.
     """
     from scipy.optimize import brentq  # noqa: PLC0415
 
@@ -1153,10 +1155,21 @@ def _refine_root(solve: Callable[[float], tuple[float, Any]], er: np.ndarray,
 
     try:
         x = brentq(f, e[i], e[i + 1], xtol=ER_ROOT_XTOL_KV_M, maxiter=ER_ROOT_MAX_SOLVES + 1, disp=False)
+        settled = True
     except _Done:
-        x = root
-    finite = [(abs(fx), x_) for x_, fx, _ in evals if np.isfinite(fx)]
-    return (min(finite)[1] if finite else x), evals
+        if abs(evals[-1][1]) <= ftol:
+            return evals[-1][0], evals, 0.0
+        x, settled = root, False
+    finite = {x_: fx for x_, fx, _ in evals if np.isfinite(fx)}
+    if not finite:
+        return x, evals, 0.0 if settled else float(e[i + 1] - e[i])
+    # Keep an end of the narrowest crossing in the direction of the first bracket, which gave the root its type;
+    # the smallest |J_r| of all solves can lie outside every sign change.
+    ends = sorted({e[i]: known[e[i]], e[i + 1]: known[e[i + 1]], **finite}.items())
+    up = known[e[i + 1]] - known[e[i]]
+    a, b = min((p for p in zip(ends, ends[1:]) if p[0][1] * up <= 0.0 <= p[1][1] * up),
+               key=lambda p: p[1][0] - p[0][0])
+    return float(min(a, b, key=lambda p: abs(p[1]))[0]), evals, 0.0 if settled else float(b[0] - a[0])
 
 
 def _next_er_probe(er: np.ndarray, j_r: np.ndarray) -> float:
@@ -1490,12 +1503,13 @@ def radial_profiles(
                         return (float(point[1][0]) if point[1].size else float("nan")), point
 
                     selected = root
-                    bracketed, (root, evals) = root, _refine_root(one, er_grid, j_r, root)
+                    bracketed, (root, evals, width) = root, _refine_root(one, er_grid, j_r, root)
                     record["roots"] = [root if r == bracketed else r for r in roots]
                     for _x, _f, point in evals:
                         er_grid, j_r, moments, _ = merge((er_grid, j_r, moments, []), point)
                     record["er_scan"], record["J_r"] = er_grid.tolist(), j_r.tolist()
                     record["er_root_refine_solves"] = len(evals)
+                    record["er_root_uncertainty_kv_m"] = width
                     record["er_ambipolar"] = seed = root
                     record["evaluation_status"] = "bracketed_root"
                     record["evaluation_is_root"] = True
@@ -1595,6 +1609,9 @@ def radial_profiles(
                     # occupies, and quoting it beside genuine roots invites
                     # exactly the comparison it cannot support.
                     line += "  [NOT an ambipolar root: J_r != 0 here]"
+                if record.get("er_root_uncertainty_kv_m"):
+                    line += ("  [root NOT converged: J_r changes sign within "
+                             f"{record['er_root_uncertainty_kv_m']:.2g} kV/m]")
                 if record["uncertified_er"]:
                     line += f"  [{len(record['uncertified_er'])} uncertified fields excluded]"
                 emit(line)
@@ -1606,6 +1623,11 @@ def radial_profiles(
                 if len(record["roots"]) > 1:
                     emit(f"      {len(record['roots'])} roots found in the sampled scan")
             out.append(record)
+    if loose := [p for p in out if p.get("er_root_uncertainty_kv_m")]:
+        import warnings  # noqa: PLC0415
+
+        warnings.warn("ambipolar E_r not converged after the refinement solves; J_r changes sign within " + ", ".join(
+            f"{p['er_root_uncertainty_kv_m']:.2g} kV/m at r/a={p['r']:.2f}" for p in loose), UserWarning, stacklevel=2)
     return out
 
 
@@ -1650,7 +1672,7 @@ def write_representative_output(
         payload["profiles/r"] = [p["r"] for p in profiles]
         for key in ("er_ambipolar", "radial_current_evaluated", "bootstrap",
                     "bootstrap_kA_m2", "jdotb_vmec_kA_m2", "jdotb_redl_kA_m2",
-                    "root_fsab2", "er_prescribed", "small_current_er_min",
+                    "root_fsab2", "er_prescribed", "er_root_uncertainty_kv_m", "small_current_er_min",
                     "small_current_er_max"):  # fmt: skip
             payload[f"profiles/{key}"] = [p.get(key, float("nan")) for p in profiles]
         # ``er_evaluated`` was added after ``er_ambipolar``.  Preserve older

@@ -13,8 +13,51 @@ def test_refine_root_converges_on_a_curved_fake_jr():
     er = np.array([-60.0, -40.0, -20.0, 0.0])
     lin = -40.0 + 20.0 * jr(-40.0) / (jr(-40.0) - jr(-20.0))
     assert abs(lin + 33.0) > 0.5  # the linear bracket root is off by ~1 kV/m
-    root, evals = _refine_root(lambda e: (float(jr(e)), None), er, jr(er), lin)
+    root, evals, width = _refine_root(lambda e: (float(jr(e)), None), er, jr(er), lin)
+    assert width == 0.0
     assert root == pytest.approx(-33.0, abs=1e-3) and 0 < len(evals) <= ER_ROOT_MAX_SOLVES
+
+
+#: J_r of a precise-QA surface: small but positive at -20.7 kV/m, its sign changes near -22.4.
+FLAT_FIELD = np.array([-28.35, -24.901, -21.789, -21.452, -20.662, -18.9])
+FLAT_CURRENT = np.array([-18.1, -15.8, 4.25, 1.71, 1.35, 4.14])
+
+
+def test_refine_root_stays_at_the_sign_change_when_the_solves_run_out():
+    from dkx.representative import ER_ROOT_MAX_SOLVES, _refine_root
+
+    root, evals, width = _refine_root(lambda e: (float(np.interp(e, FLAT_FIELD, FLAT_CURRENT)), None),
+                                      FLAT_FIELD[[0, -1]], FLAT_CURRENT[[0, -1]], -20.662)
+    assert len(evals) == ER_ROOT_MAX_SOLVES
+    assert -24.901 <= root <= -21.7 and 0.0 < width < 4.0
+
+
+def test_refine_root_keeps_the_direction_of_the_first_bracket():
+    """Of three crossings the narrowest falls; the returned one rises, as the bracket that named the type."""
+    from dkx.representative import _refine_root
+
+    values = iter([1.0, -1.0, 1.0, -0.5])
+    seen = {-10.0: -1.0, 10.0: 1.0}
+
+    def solve(e):
+        seen[e] = next(values)
+        return seen[e], None
+
+    root, _, width = _refine_root(solve, np.array([-10.0, 10.0]), np.array([-1.0, 1.0]), 0.0)
+    fields = sorted(seen)
+    rising = [(a, b) for a, b in zip(fields, fields[1:]) if seen[a] < 0.0 < seen[b]]
+    assert any(root in pair and width == pytest.approx(pair[1] - pair[0]) for pair in rising)
+
+
+def test_an_unconverged_root_is_named_in_the_warning_the_line_and_the_record(monkeypatch):
+    def scan(deck, er, **_kwargs):
+        er = np.asarray(er, float)
+        return SimpleNamespace(radial_current=np.interp(er, FLAT_FIELD, FLAT_CURRENT), moments={"FSABjHat": er})
+    rep, lines = _patch(monkeypatch, scan), []
+    with pytest.warns(UserWarning, match="not converged.*kV/m at r/a=0.50"):
+        (p,) = rep.radial_profiles(Path("w.nc"), surfaces=(0.5,), er_values=(-28.35, -18.9), emit=lines.append)
+    assert p["er_root_uncertainty_kv_m"] > 0.0 and any("root NOT converged" in line for line in lines)
+    assert p["root_types"] == ["ion"] and p["er_evaluated"] == p["roots"][0] == p["bootstrap"]
 
 
 def test_radial_profiles_read_moments_at_the_refined_root(monkeypatch):

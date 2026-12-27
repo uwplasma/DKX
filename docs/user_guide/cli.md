@@ -260,6 +260,11 @@ The HDF5 file has the same information in `profiles/small_current_status` (`foun
 `none`, `no_search` or `solve_failure`), `small_current_er_min`, `small_current_er_max`
 and `small_current_samples`.
 
+The root is refined with at most four more solves. If they end before $J_r$ is small enough, the line says
+`root NOT converged` with the width in kV/m of the interval in which $J_r$ changes sign, and DKX warns. The
+field reported is the end of that interval with the smaller $|J_r|$. The width is in
+`profiles/er_root_uncertainty_kv_m`, 0 for a converged root.
+
 The default grid is $13 \times 19$ angles, 32 pitch modes and 5 speed points. The radial
 scan of the nfp = 2 test equilibrium peaks at 4.3 GiB with it, and one surface of
 `--full` at 8 GiB on a 16 GB machine. The number of fields
