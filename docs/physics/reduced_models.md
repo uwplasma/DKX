@@ -358,7 +358,26 @@ $N_\theta = 21$. With spectral angles, whose $N_\theta$ error is below 2 % there
 currents by +13, +4.7 and +13 %. Repeat the $N_\xi$ step after $N_\theta$ has settled. The objective warns when its grid is below the one of the
 automatic-resolution rule ({doc}`../user_guide/convergence`). That rule was made for native cases, whose angles
 are spectral by default, and estimates only $N_\xi$ from the collisionality. This objective uses fourth-order
-finite differences in the angles, so the grid named in the warning can still have too few poloidal points.
+finite differences in the angles by default, so the grid named in the warning can still have too few poloidal points.
+
+`spectral_angles=True` uses Fourier derivatives in both angles. Together with $N_\xi = 48$ it is better than the
+default, not converged:
+
+```python
+KineticBootstrapCurrent(profiles, spectral_angles=True, resolution={**DEFAULT_RESOLUTION, "n_xi": 48})
+```
+
+Current against spectral angles on $29 \times 47 \times 64 \times 7$ at $E_r = 0$, with time and peak memory of one
+solve on four CPU threads:
+
+| grid | precise QA, $s = 0.5$ | precise QA, $s = 0.75$ | precise QH, $s = 0.5$ | time | memory |
+|---|---|---|---|---|---|
+| default | +55.6 % | −2.0 % | −10.4 % | 27 to 35 s | 3.2 GiB |
+| $21 \times 31 \times 48 \times 5$, spectral angles | +0.9 % | +0.1 % | +2.1 % | 39 to 44 s | 4.6 GiB |
+
+The reference is not converged either: on the QH surface $N_\xi = 64$ is 2.5 % from $N_\xi = 96$. The comparison holds
+at $E_r = 0$ only. On the QA surface at $s = 0.5$ and $N_\xi = 32$, spectral angles with $N_\theta = 21$ and 29 give
+different ambipolar $E_r$.
 
 The default grid of `KineticBootstrapMismatch(ambipolar=True)`, 9 x 9 angles and $N_\xi = 32$, can give a
 wrong current. `term.check_grid(state, rt)` solves on this grid and on two finer ones at the same prescribed

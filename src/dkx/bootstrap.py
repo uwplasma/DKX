@@ -116,7 +116,7 @@ _TEMPLATE = """&general
   Nx = {n_x}
   solverTolerance = 1d-8
 /
-&otherNumericalParameters
+&otherNumericalParameters{angles}
 /
 &preconditionerOptions
 /
@@ -167,6 +167,10 @@ class KineticBootstrapCurrent:
     weakly than the radial fluxes do.  Set ``ambipolar=True`` to solve for the
     ambipolar root at every surface instead --- physically the better answer
     for regular stellarator roots, and ``len(er_values)`` times the cost.
+
+    ``spectral_angles=True`` solves with Fourier derivatives in both angles instead of
+    fourth-order finite differences.  With ``n_xi = 48`` this is more accurate than the
+    default grid, not a converged one (docs/physics/reduced_models.md).
     """
 
     profiles: Any
@@ -178,6 +182,7 @@ class KineticBootstrapCurrent:
     reference_current: float = DEFAULT_REFERENCE_CURRENT
     collision_operator: int = DEFAULT_COLLISION_OPERATOR
     verbose: bool = False
+    spectral_angles: bool = False
 
     name = "j_boot_dkx"
 
@@ -226,6 +231,7 @@ class KineticBootstrapCurrent:
         return _TEMPLATE.format(
             equilibrium=str(equilibrium), r_n=float(np.sqrt(max(s, 0.0))), er=float(er),
             collision_operator=int(self.collision_operator),
+            angles="\n  thetaDerivativeScheme = 0\n  zetaDerivativeScheme = 0" if self.spectral_angles else "",
             **self.plasma_at(float(s), a_hat=a_hat), **self.resolution,
         )  # fmt: skip
 
@@ -321,7 +327,7 @@ class KineticBootstrapCurrent:
                 f"KineticBootstrapCurrent solves on {used} (n_theta, n_zeta, n_xi, n_x), below the {grid.sizes} the "
                 f"automatic-resolution rule asks for on these surfaces{wanted}; <j.B> may not be converged. "
                 "That grid may not be enough either: the rule estimates n_xi from the collisionality, not the n_theta "
-                "that the finite-difference angles of this solve need. Refine `resolution` one direction at a time, "
+                "that finite-difference angles need (see `spectral_angles`). Refine `resolution` one direction at a time, "
                 "n_theta first, then n_xi, and compare.", UserWarning, stacklevel=3)
             self._grid_warned = True  # only now: an unreadable file or a warning raised as an error leaves it to do
 
