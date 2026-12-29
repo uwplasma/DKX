@@ -422,3 +422,55 @@ def test_projection_reads_nu_d_without_the_radial_electric_field() -> None:
     test = np.asarray(_projection(with_er, 3))
     np.testing.assert_allclose(test, np.asarray(_projection(no_er, 3)), rtol=1e-13, atol=0.0)
     assert np.all(test[:, 0] > 0.0)
+
+
+def test_truncated_refined_solve_raises_eager_on_nan_column(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An eager truncated solve with a NaN column raises; traced and AD paths propagate NaN."""
+    import jax
+    import jax.numpy as jnp
+
+    import dkx.solve as solve_mod
+    from dkx.momentum_correction import _refined_solve
+
+    cols = jnp.ones((4, 2))
+    kw = dict(method="auto", tol=1.0e-10, differentiable=True, emit=None)
+    loss = lambda c: _refined_solve(None, c, kw, refine=0, tol=1.0e-10)[0].sum()  # noqa: E731
+
+    def linear_fake(op, cols, **kw):
+        x = cols * jnp.array([1.0, jnp.nan])
+        return SimpleNamespace(
+            x=x,
+            factors=None,
+            method="block_tridiagonal_truncated",
+            residual_norms=jnp.array([1.0e-14, 1.0e-4]),
+        )
+
+    monkeypatch.setattr(solve_mod, "solve", linear_fake)
+    with pytest.raises(RuntimeError, match="block_tridiagonal_truncated"):
+        _refined_solve(None, cols, kw, refine=0, tol=1.0e-10)
+
+    for grad_fn in (jax.grad(loss), jax.jit(jax.grad(loss))):
+        grad = grad_fn(cols)
+        np.testing.assert_allclose(np.asarray(grad[:, 0]), 1.0)
+        assert bool(jnp.all(jnp.isnan(grad[:, 1])))
+
+    def constant_fake(op, cols, **kw):
+        x = jnp.ones_like(cols).at[:, 1].set(jnp.nan)
+        return SimpleNamespace(
+            x=x,
+            factors=None,
+            method="block_tridiagonal_truncated",
+            residual_norms=jnp.array([1.0e-14, 1.0e-4]),
+        )
+
+    monkeypatch.setattr(solve_mod, "solve", constant_fake)
+    with pytest.raises(RuntimeError, match="block_tridiagonal_truncated"):
+        _refined_solve(None, cols, kw, refine=0, tol=1.0e-10)
+
+    traced_x, _ = jax.jit(lambda c: _refined_solve(None, c, kw, refine=0, tol=1.0e-10))(cols)
+    assert bool(jnp.all(jnp.isfinite(traced_x[:, 0])))
+    assert bool(jnp.all(jnp.isnan(traced_x[:, 1])))
+
+    for grad_fn in (jax.grad(loss), jax.jit(jax.grad(loss))):
+        grad = grad_fn(cols)
+        np.testing.assert_array_equal(np.asarray(grad), np.zeros((4, 2)))
