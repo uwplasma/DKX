@@ -87,12 +87,12 @@ def test_namelist_is_a_valid_sfincs_deck(tmp_path):
     assert all(value < 0.0 for value in parsed.species.d_n_hat_d_r_hats)
 
 
-@pytest.mark.parametrize("spectral, scheme", [(False, 2), (True, 0)])
-def test_spectral_angles_select_the_fourier_derivatives_in_both_angles(spectral, scheme):
+@pytest.mark.parametrize("options, scheme", [({}, 0), ({"spectral_angles": False}, 2)])
+def test_the_angles_are_spectral_unless_switched_off(options, scheme):
     from dkx.inputs import sfincs_input_from_raw
     from dkx.namelist import parse_sfincs_input_text
 
-    term = KineticBootstrapCurrent(_Profiles(), surfaces=[0.36], spectral_angles=spectral)
+    term = KineticBootstrapCurrent(_Profiles(), surfaces=[0.36], **options)
     other = sfincs_input_from_raw(parse_sfincs_input_text(term.namelist("wout.nc", 0.36, er=0.0, a_hat=0.5))).other
     assert (other.theta_derivative_scheme, other.zeta_derivative_scheme) == (scheme, scheme)
 

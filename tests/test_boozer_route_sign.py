@@ -145,10 +145,9 @@ def test_skipping_the_conversion_flips_the_current(vmec_route: float) -> None:
 def test_traced_row_matches_the_vmec_file_route_at_finite_er() -> None:
     """Both routes on one grid (9 x 9 x 16 x 4) at ``E_r = -5`` kV/m on an ``nfp = 2`` solve.
 
-    Measured: traced / file = 0.978 (+5.40 against +5.52 MA T/m^2) at ``s = 0.458``.  A
-    traced toroidal grid built for 10 field periods gives -0.89 MA T/m^2, the opposite sign.
-    The grid is not converged (11 x 11 x 16 x 4 gives 8.9 against 6.5), so this checks that
-    the two routes discretize one surface alike, not the converged current.
+    Measured: traced / file = 0.933 (+2.73 against +2.93 MA T/m^2) at ``s = 0.458``.  A
+    traced toroidal grid built for 10 field periods gave -0.89 MA T/m^2 with finite differences, the opposite sign.
+    This checks that the two routes discretize one surface alike.
     """
     vj = pytest.importorskip("vmex")
     pytest.importorskip("booz_xform_jax.jax_api", reason="needs booz_xform_jax >= 0.4")

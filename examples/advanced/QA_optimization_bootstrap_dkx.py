@@ -186,7 +186,7 @@ stability_weights = np.where(stability_s >= STABILITY_MIN_S,
 bootstrap = RedlBootstrapMismatch(profiles, helicity_n=0, surfaces=SURFACES,
                                   n_lambda=REDL_N_LAMBDA)
 kinetic = KineticBootstrapMismatch(profiles, surfaces=KINETIC_SURFACES,
-                                   resolution=KINETIC_RESOLUTION,
+                                   resolution=KINETIC_RESOLUTION, spectral_angles=False,
                                    collision_operator=COLLISION_OPERATOR)
 bootstrap_terms = {"redl": [(bootstrap, 0.0, BOOTSTRAP_WEIGHT)],
                    "dkx": [(kinetic, 0.0, BOOTSTRAP_WEIGHT)]}
