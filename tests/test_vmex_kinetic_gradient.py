@@ -189,7 +189,7 @@ def test_the_objective_agrees_with_redl_in_sign_and_its_jacobian_with_difference
     j_redl = float(j_dot_B_redl(profiles, geometry, 0)[0][0])
     assert j_redl > 0.0 and float(j_dkx[0]) > 0.0, (j_redl, j_dkx)
     # Pitch-angle scattering on a non-quasisymmetric seed: same sign, same
-    # order.  Measured: DKX/Redl = 1.018 at this grid.
+    # order.  Measured: DKX/Redl = 0.847 at this grid.
     assert 0.7 < float(j_dkx[0]) / j_redl < 1.5
     assert abs(float(j_vmex[0])) < 1e-3 * j_redl
     np.testing.assert_allclose(term.residuals_state(equilibrium.state, equilibrium.runtime), [-1.0])

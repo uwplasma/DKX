@@ -339,55 +339,63 @@ term for `vmex.optimize`, the kinetic counterpart of the Redl analytic formula (
 Phys. Plasmas 28, 022502, 2021). `KineticBootstrapMismatch` is traced through the
 equilibrium and differentiated with the VMEX implicit Jacobian;
 `KineticBootstrapCurrent` evaluates a written `wout`, optionally at the ambipolar root.
-The default grid is $N_\theta = 21$, $N_\zeta = 31$, $N_\xi = 32$, $N_x = 5$
-(`DEFAULT_RESOLUTION`). See {doc}`../tutorials/08_phi1_bootstrap_gradients`.
+The default grid of `KineticBootstrapCurrent` is $N_\theta = 21$, $N_\zeta = 31$, $N_\xi = 48$, $N_x = 5$
+(`DEFAULT_RESOLUTION`) with Fourier derivatives in both angles. See {doc}`../tutorials/08_phi1_bootstrap_gradients`.
 
-This grid is a starting point. Refine $N_\theta$ first, then $N_\xi$, one at a time, and compare. Change of the
-Fokker–Planck current when one direction of the default grid is refined, at $E_r = 0$ and low collisionality:
-
-| refined | precise QA, $s = 0.5$ | precise QA, $s = 0.75$ | precise QH, $s = 0.5$ |
-|---|---|---|---|
-| $N_\theta$ 21 to 25, 29, 31, 37 | −39, −37, −41, −43 % | +4.0, −0.6, −1.4, +3.5 % | +0.4, +0.5, +0.6, +0.7 % |
-| $N_\xi$ 32 to 64 | +2.7 % | +4.2 % | +14 % |
-| $N_\zeta$ 31 to 47 | +1.3 % | 0.0 % | −0.5 % |
-| $N_x$ 5 to 8 | +0.6 % | +0.1 % | 0.0 % |
-
-QA is the $\beta = 2.5\,\%$ equilibrium with $n_0 = 2\times10^{20}\,\mathrm{m^{-3}}$ and $T_0 = 11.25$ keV, QH the
-reactor-scale one with $3.5\times10^{19}\,\mathrm{m^{-3}}$ and 9.45 keV; $n \propto 1 - s^5$, $T \propto 1 - s$. Single
-steps do not show joint convergence, and an error in one direction can hide another: the $N_\xi$ row is taken at
-$N_\theta = 21$. With spectral angles, whose $N_\theta$ error is below 2 % there, $N_\xi$ 32 to 64 changes the three
-currents by +13, +4.7 and +13 %. Repeat the $N_\xi$ step after $N_\theta$ has settled.
-
-The errors are not limited to $E_r = 0$. On the QA surface at $s = 0.5$ the current of the default grid is 74 % too
-large at $E_r = 0$ and 3 to 19 % too large at eleven fields from −2.5 to −60 kV/m, against $N_\theta = 29$ with spectral
-angles and the same $N_\xi = 32$. With spectral angles $N_\theta = 21$ and 29 agree within 2 % at all twelve fields. The
-radial current of these two grids does not agree, so an ambipolar $E_r$ on this surface is not resolved. On the QH
-surface $N_\xi = 32$ is 12 to 13 % below $N_\xi = 64$ at every field from 0 to −60 kV/m; at $E_r = 0$ and with spectral
-angles $N_\xi = 64$ is itself 2.5 % from $N_\xi = 96$.
-
-The objective warns when its grid is below the one of the
-automatic-resolution rule ({doc}`../user_guide/convergence`). That rule was made for native cases, whose angles
-are spectral by default, and estimates only $N_\xi$ from the collisionality. This objective uses fourth-order
-finite differences in the angles by default, so the grid named in the warning can still have too few poloidal points.
-
-`spectral_angles=True` uses Fourier derivatives in both angles. Together with $N_\xi = 48$ it is better than the
-default, not converged:
-
-```python
-KineticBootstrapCurrent(profiles, spectral_angles=True, resolution={**DEFAULT_RESOLUTION, "n_xi": 48})
-```
-
-Current against spectral angles on $29 \times 47 \times 64 \times 7$ at $E_r = 0$, with time and peak memory of one
-solve on four CPU threads:
+Fokker–Planck current against spectral angles on $29 \times 47 \times 64 \times 7$ at $E_r = 0$ and low
+collisionality, with time and peak memory of one solve on four CPU threads:
 
 | grid | precise QA, $s = 0.5$ | precise QA, $s = 0.75$ | precise QH, $s = 0.5$ | time | memory |
 |---|---|---|---|---|---|
-| default | +55.6 % | −2.0 % | −10.4 % | 27 to 35 s | 3.2 GiB |
-| $21 \times 31 \times 48 \times 5$, spectral angles | +0.9 % | +0.1 % | +2.1 % | 39 to 44 s | 4.6 GiB |
+| default | +0.9 % | +0.1 % | +2.1 % | 39 to 44 s | 4.6 GiB |
+| finite differences, $21 \times 31 \times 32 \times 5$ | +55.6 % | −2.0 % | −10.3 % | 27 to 35 s | 3.2 GiB |
 
-The reference is not converged either: on the QH surface $N_\xi = 64$ is 2.5 % from $N_\xi = 96$. The comparison holds
-at $E_r = 0$ only. On the QA surface at $s = 0.5$ and $N_\xi = 32$, spectral angles with $N_\theta = 21$ and 29 give
-different ambipolar $E_r$.
+At $E_r \ne 0$, the solver builds the `coarse_triangle` preconditioner instead of `coupled`, so peak memory is
+higher for both grids. On the QH surface at $s = 0.5$ on four CPU threads (macOS), single prescribed fields and
+an ambipolar search over seven fields plus four refinement solves give:
+
+| case on QH, $s = 0.5$ | default ($21 \times 31 \times 48 \times 5$, spectral) | finite differences ($21 \times 31 \times 32 \times 5$) |
+|---|---|---|
+| $E_r = -1, -8, -60$ kV/m | 11 to 17 s, 7.6 to 8.8 GiB | 8 to 12 s, 7.1 GiB (current 11 to 13 % smaller in magnitude) |
+| `ambipolar=True` (7 fields + 4 refinements) | 104 s, 9.5 GiB | 74 s, 8.7 GiB (current 12 % smaller in magnitude) |
+
+The seven-field scan used a custom bracket (the default has eight fields). After four refinements the sign-change
+intervals were 0.044 kV/m with finite differences and 0.18 kV/m with the default grid, so both ambipolar runs warned
+that the root had not converged.
+Allow about 10 GiB of memory for `KineticBootstrapCurrent` at $E_r \ne 0$ or with `ambipolar=True`. An 8 GB
+memory cap stops or slows these solves.
+
+QA is the $\beta = 2.5\,\%$ equilibrium with $n_0 = 2\times10^{20}\,\mathrm{m^{-3}}$ and $T_0 = 11.25$ keV, QH the
+reactor-scale one with $3.5\times10^{19}\,\mathrm{m^{-3}}$ and 9.45 keV. The profiles are $n \propto 1 - s^5$ and
+$T \propto 1 - s$. On the QH surface, a separate pitch check on $21 \times 31 \times \{64, 96\} \times 5$ with
+spectral angles differs by 2.5 %, above a 2 % convergence target. On the QA surface at $s = 0.5$ and $N_\xi = 32$,
+$N_\theta = 21$ and 29 give different ambipolar $E_r$.
+
+For another plasma, refine one direction at a time and compare, $N_\theta$ first, then $N_\xi$. The grid of
+DKX 3.1.0 is still available:
+
+```python
+from dkx.bootstrap import DEFAULT_RESOLUTION, KineticBootstrapCurrent
+
+KineticBootstrapCurrent(profiles, spectral_angles=False, resolution={**DEFAULT_RESOLUTION, "n_xi": 32})
+```
+
+Finite differences need more poloidal points. At $s = 0.5$ on QA, going from $N_\theta = 21$ to 25 changes the
+current by −39 %. The objective warns when its grid is below the one of the automatic-resolution rule
+({doc}`../user_guide/convergence`), which estimates $N_\xi$ from the collisionality.
+
+`KineticBootstrapMismatch` also uses spectral angles, on $11 \times 11 \times 48 \times 4$ (and on
+$9 \times 9 \times 32 \times 7$ with `ambipolar=True`). With `spectral_angles=False` it uses finite differences on
+the same grid. Pitch-angle-scattering current against spectral angles on $19 \times 19 \times 64 \times 4$ with
+`mboz = nboz = 18` (`10` on the default), lowest and highest over the surfaces:
+
+| angles | QA, $E_r = 0$ | QA, $-5$ kV/m | QH, $E_r = 0$ | QH, $-5$ kV/m |
+|---|---|---|---|---|
+| spectral, default | 0.0 to +0.5 % | −0.3 to +0.1 % | +6.7 to +7.4 % | +9.7 to +10.2 % |
+| finite differences | −0.8 to +4.7 % | +5.8 to +18.7 % | +81 to +98 % | +66 to +67 % |
+
+On a QI field at $E_r = 0$, the current $\langle j_\parallel B\rangle$ on the default grid is 6 and 12 % smaller
+than on $19 \times 19 \times 64 \times 4$ (`mboz = nboz = 18`) at the two surfaces.
 
 The default grid of `KineticBootstrapMismatch(ambipolar=True)`, 9 x 9 angles and $N_\xi = 32$, can give a
 wrong current. `term.check_grid(state, rt)` solves on this grid and on two finer ones at the same prescribed
