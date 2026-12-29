@@ -263,7 +263,8 @@ and `small_current_samples`.
 The root is refined with at most four more solves. If they end before $J_r$ is small enough, the line says
 `root NOT converged` with the width in kV/m of the interval in which $J_r$ changes sign, and DKX warns. The
 field reported is the end of that interval with the smaller $|J_r|$. The width is in
-`profiles/er_root_uncertainty_kv_m`, 0 for a converged root.
+`profiles/er_root_uncertainty_kv_m`, 0 for a converged root. It holds for the grid used and does not contain the
+grid error.
 
 The default grid is $13 \times 19$ angles, 32 pitch modes and 5 speed points. The radial
 scan of the nfp = 2 test equilibrium peaks at 4.3 GiB with it, and one surface of

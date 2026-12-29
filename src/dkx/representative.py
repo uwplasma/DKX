@@ -126,9 +126,7 @@ FALLBACK_PLASMA = {"n_hat": 1.0, "t_hat": 1.0, "dn_drhat": -0.5, "dt_drhat": -1.
 #: ``collisionOperator = 0`` is the full linearized Fokker-Planck operator.
 #: Pitch-angle scattering is cheaper and fine for ``D11``, but the bootstrap
 #: current is the parallel-momentum moment and PAS has no momentum-restoring
-#: term: measured against Redl on a finite-beta precise-QA equilibrium it runs
-#: 35-47% high, where Fokker-Planck lands within 2-7%
-#: (:data:`dkx.bootstrap.DEFAULT_COLLISION_OPERATOR`).
+#: term (:data:`dkx.bootstrap.DEFAULT_COLLISION_OPERATOR`).
 #: The monoenergetic base for :func:`run_representative`.
 #:
 #: This is a module-level string on purpose.  It used to be read from

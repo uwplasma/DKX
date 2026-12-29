@@ -251,7 +251,7 @@ and the validation in the pull request that introduced it):
 | H + C$^{6+}$ tokamak, test deck (1–5 Sonine) | −84 % | −2.4 to −3.1 % |
 | p + e tokamak, $\epsilon_t = 0.05$, Maassberg gradients, $15\times1\times48\times10$; $\nu_n = 8.3\times10^{-5}, 10^{-4}, 10^{-3}, 10^{-2}$ (×8.33) | +55, +45, +64, +146 % | −9.1, −7.2, −5.3, +2.6 % |
 | W7-X standard (geometryScheme 4), same plasma, $15\times25\times48\times8$; $\nu_n = 8.3\times10^{-5}, 10^{-4}, 10^{-3}$ (×8.33) | +9.2, +39, +264 % | −9.4, −2.7, +18 % |
-| precise QA, $\beta = 2.5\,\%$ (VMEC), $21\times31\times32\times5$, $s = 0.25, 0.75$ | +85, +28 % | −11, −7.0 % |
+| precise QA, $\beta = 2.5\,\%$ (VMEC), $21\times31\times32\times5$, $s = 0.75$ | +28 % | −7.0 % |
 | circular tokamak of the Redl test, $25\times1\times64\times7$; $\nu_{e*} = 0.009$ to $0.8$ (seven densities) | +13 to +24 % | −6.0 to −6.3 % |
 | W7-X standard (geometryScheme 4), $dn/dr = -0.5$, $dT/dr = -2$, $15\times25\times64\times6$; $\nu_n = 2.6\times10^{-4}, 8.3\times10^{-4}, 2.6\times10^{-3}$ | +35, +41, +68 % | −6.5, −3.9, −1.3 % |
 | precise QH (Landreman & Paul 2022), $s = 0.5$, $25\times25\times48\times5$; density ×1, ×3, ×10 | +43, +42, +39 % | −12, −11, −9.0 % |
@@ -281,8 +281,9 @@ improved Sugama operator (`collisionOperator = 3`), which keeps the full test-pa
 
 The W7-X row at $\nu_n = 8.3\times10^{-3}$ sits next to the sign change of the current, so
 its relative error is of a small number. On the QA equilibrium the same grid puts full
-Fokker–Planck at 0.895 and 0.915 of Redl; the $s = 0.5$ surface is not resolved on it
-(Fokker–Planck at 2.1 times Redl) and is left out. The high- and low-mirror W7-X
+Fokker–Planck at 0.915 of Redl at $s = 0.75$. The other two surfaces are not resolved on it
+and are left out: at $s = 0.5$ Fokker–Planck is 2.1 times Redl, and at $s = 0.25$ the error of the corrected route
+changes sign on the next finer grid. The high- and low-mirror W7-X
 configurations of Maassberg et al. are not among DKX's decks, so their 88/104 kA and
 19.5/28.4 kA totals were not reproduced. The published admission is 5 % in the banana
 and plateau regimes; the tokamak and QA banana rows miss it by a few percent, so full
@@ -355,7 +356,16 @@ QA is the $\beta = 2.5\,\%$ equilibrium with $n_0 = 2\times10^{20}\,\mathrm{m^{-
 reactor-scale one with $3.5\times10^{19}\,\mathrm{m^{-3}}$ and 9.45 keV; $n \propto 1 - s^5$, $T \propto 1 - s$. Single
 steps do not show joint convergence, and an error in one direction can hide another: the $N_\xi$ row is taken at
 $N_\theta = 21$. With spectral angles, whose $N_\theta$ error is below 2 % there, $N_\xi$ 32 to 64 changes the three
-currents by +13, +4.7 and +13 %. Repeat the $N_\xi$ step after $N_\theta$ has settled. The objective warns when its grid is below the one of the
+currents by +13, +4.7 and +13 %. Repeat the $N_\xi$ step after $N_\theta$ has settled.
+
+The errors are not limited to $E_r = 0$. On the QA surface at $s = 0.5$ the current of the default grid is 74 % too
+large at $E_r = 0$ and 3 to 19 % too large at eleven fields from −2.5 to −60 kV/m, against $N_\theta = 29$ with spectral
+angles and the same $N_\xi = 32$. With spectral angles $N_\theta = 21$ and 29 agree within 2 % at all twelve fields. The
+radial current of these two grids does not agree, so an ambipolar $E_r$ on this surface is not resolved. On the QH
+surface $N_\xi = 32$ is 12 to 13 % below $N_\xi = 64$ at every field from 0 to −60 kV/m; at $E_r = 0$ and with spectral
+angles $N_\xi = 64$ is itself 2.5 % from $N_\xi = 96$.
+
+The objective warns when its grid is below the one of the
 automatic-resolution rule ({doc}`../user_guide/convergence`). That rule was made for native cases, whose angles
 are spectral by default, and estimates only $N_\xi$ from the collisionality. This objective uses fourth-order
 finite differences in the angles, so the grid named in the warning can still have too few poloidal points.

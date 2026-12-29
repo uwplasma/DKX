@@ -56,25 +56,12 @@ DEFAULT_ER_BRACKET: tuple[float, ...] = (-8.0, -4.0, -2.0, -1.0, -0.4, 0.4, 1.0,
 #: The full linearized Fokker-Planck operator, and not a cheaper one.  The
 #: bootstrap current *is* the parallel-momentum moment, which is exactly what
 #: pitch-angle scattering gets wrong: it has no momentum-restoring term.
-#: Measured against Redl on the finite-beta precise-QA equilibrium
-#: ``wout_LandremanPaul2021_QA_beta2p5_bootstrap`` at s = 0.25/0.5/0.75, with
-#: profiles fixed by that equilibrium's own p(0):
-#:
-#: ===========================  ======================  =======
-#: ``collisionOperator``        ratio to Redl           cost
-#: ===========================  ======================  =======
-#: 1 (pitch-angle scattering)   1.47, 1.42, 1.35        29 s
-#: 3 (Sugama)                   0.74, 0.77, 0.80        62 s
-#: **0 (Fokker-Planck)**        **0.93, 0.95, 0.98**    56 s
-#: ===========================  ======================  =======
-#:
-#: Redl is a fit to Fokker-Planck calculations, so 2-7% is the agreement to
-#: expect and 35-47% is a bias, not a physical difference.  Under 2x the cost
-#: buys it.  The traced term's "1.5-1.6x Redl" (``examples/advanced``) is the
-#: same bias on the optimized equilibrium at its coarse traced grid.  With
-#: n0 = 2e20 m^-3 and the equilibrium's own p(0) (T0 = 11 keV), at this
-#: resolution, PAS is 1.85x and 1.28x full Fokker-Planck at s = 0.25 and 0.75 and
-#: the momentum-corrected PAS route (``dkx.momentum_correction``) 0.89x and 0.93x.
+#: On ``wout_LandremanPaul2021_QA_beta2p5_bootstrap`` at s = 0.75, with n0 =
+#: 2e20 m^-3, T0 = 11.25 keV, E_r = 0 and ``21 x 31 x 32 x 5``, pitch-angle
+#: scattering gives 1.28x the full Fokker-Planck current and the
+#: momentum-corrected route (``dkx.momentum_correction``) 0.93x. The traced
+#: pitch-angle row in ``examples/advanced`` is 1.5-1.6x Redl on its own
+#: equilibrium and coarser grid.
 DEFAULT_COLLISION_OPERATOR: int = 0
 
 #: A fixed scale of 1 MA T/m^2 keeps each residual in VMEX plotting units
@@ -164,7 +151,8 @@ class KineticBootstrapCurrent:
     ``er_kV_per_m`` is the prescribed radial electric field; the default of zero
     is the standard choice for a bootstrap-current objective, because
     :math:`\\langle j_\\parallel B\\rangle` depends on :math:`E_r` far more
-    weakly than the radial fluxes do.  Set ``ambipolar=True`` to solve for the
+    weakly than the radial fluxes do.  The grid error is not smaller there: on a
+    precise-QA surface it is largest at zero field.  Set ``ambipolar=True`` to solve for the
     ambipolar root at every surface instead --- physically the better answer
     for regular stellarator roots, and ``len(er_values)`` times the cost.
     """
