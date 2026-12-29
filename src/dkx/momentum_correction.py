@@ -240,7 +240,7 @@ def _refined_solve(op: Any, cols: jnp.ndarray, kw: dict, refine: int, tol: float
         x = x + solve(op, residual, **kw, **reuse).x.reshape(cols.shape)
     if result.method == "block_tridiagonal_truncated":
         ok = jnp.all(jnp.isfinite(x), axis=0)
-        if not _is_traced(ok) and not bool(jnp.all(ok)):
+        if not _is_traced(ok, x, cols, result.residual_norms) and not bool(jnp.all(ok)):
             b_norm = jnp.maximum(jnp.linalg.norm(cols, axis=0), 1.0e-30)
             rel = (jnp.asarray(result.residual_norms).reshape(-1) / b_norm).tolist()
             raise RuntimeError(
