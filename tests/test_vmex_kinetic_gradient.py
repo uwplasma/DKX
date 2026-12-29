@@ -287,7 +287,10 @@ def test_objects_share_the_row_programs_and_are_freed() -> None:
     from vmex import optimize as opt
     from vmex.core.bootstrap import KineticProfiles
 
-    inp = vj.VmecInput.from_file(SEED).change_resolution(mpol=3, ntor=2, ntheta=10, nzeta=8)
+    inp = vj.VmecInput.from_file(SEED)
+    rbc, zbs = inp.rbc.copy(), inp.zbs.copy()
+    rbc[inp.ntor - 1, 1], zbs[inp.ntor - 1, 1] = -0.05, 0.05
+    inp = replace(inp, rbc=rbc, zbs=zbs, delt=0.5).change_resolution(mpol=3, ntor=2, ntheta=10, nzeta=8)
     inp = replace(inp, ns_array=np.array([13]), ftol_array=np.array([1e-10]), niter_array=np.array([5000]))
     equilibrium = opt.solve_equilibrium(inp)
     state, rt = equilibrium.state, equilibrium.runtime
