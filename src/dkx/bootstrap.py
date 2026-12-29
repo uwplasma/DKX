@@ -44,10 +44,9 @@ __all__ = ["DEFAULT_COLLISION_OPERATOR", "DEFAULT_ER_BRACKET", "DEFAULT_RESOLUTI
            "KineticBootstrapCurrent", "KineticBootstrapMismatch",
            "plot_kinetic_bootstrap_current"]  # fmt: skip
 
-#: Grid for one bootstrap-current solve: a starting point, not a converged grid.
-#: At low collisionality and ``E_r = 0`` a precise-QA surface needs more ``n_theta`` and ``n_xi``,
-#: a QH one more ``n_xi`` (docs/physics/reduced_models.md).
-DEFAULT_RESOLUTION: dict[str, int] = {"n_theta": 21, "n_zeta": 31, "n_xi": 32, "n_x": 5}
+#: Grid for one bootstrap-current solve with spectral angles. On two precise-QA surfaces and a QH one it
+#: is within about 2.1 % of 29 x 47 x 64 x 7 at ``E_r = 0`` (docs/physics/reduced_models.md).
+DEFAULT_RESOLUTION: dict[str, int] = {"n_theta": 21, "n_zeta": 31, "n_xi": 48, "n_x": 5}
 
 #: ``E_r`` values (kV/m) bracketing the ion root, used only when the ambipolar
 #: root is requested.
@@ -156,9 +155,8 @@ class KineticBootstrapCurrent:
     ambipolar root at every surface instead --- physically the better answer
     for regular stellarator roots, and ``len(er_values)`` times the cost.
 
-    ``spectral_angles=True`` solves with Fourier derivatives in both angles instead of
-    fourth-order finite differences.  With ``n_xi = 48`` this is more accurate than the
-    default grid, not a converged one (docs/physics/reduced_models.md).
+    ``spectral_angles=False`` solves with fourth-order finite differences in both angles
+    instead of Fourier derivatives.  They need more ``n_theta`` (docs/physics/reduced_models.md).
     """
 
     profiles: Any
@@ -170,7 +168,7 @@ class KineticBootstrapCurrent:
     reference_current: float = DEFAULT_REFERENCE_CURRENT
     collision_operator: int = DEFAULT_COLLISION_OPERATOR
     verbose: bool = False
-    spectral_angles: bool = False
+    spectral_angles: bool = True
 
     name = "j_boot_dkx"
 
@@ -313,9 +311,7 @@ class KineticBootstrapCurrent:
             wanted = f" (about {grid.pitch_wanted:.0f} pitch modes)" if grid.beyond_ladder else ""
             warnings.warn(
                 f"KineticBootstrapCurrent solves on {used} (n_theta, n_zeta, n_xi, n_x), below the {grid.sizes} the "
-                f"automatic-resolution rule asks for on these surfaces{wanted}; <j.B> may not be converged. "
-                "That grid may not be enough either: the rule estimates n_xi from the collisionality, not the n_theta "
-                "that finite-difference angles need (see `spectral_angles`). Refine `resolution` one direction at a time, "
+                f"automatic-resolution rule asks for on these surfaces{wanted}. Refine `resolution` one direction at a time, "
                 "n_theta first, then n_xi, and compare.", UserWarning, stacklevel=3)
             self._grid_warned = True  # only now: an unreadable file or a warning raised as an error leaves it to do
 
@@ -421,8 +417,9 @@ class KineticBootstrapCurrent:
 #: Kinetic grid of :class:`KineticBootstrapMismatch`.  ``Nxi = 48``: on the VMEX
 #: QA beta = 2.5% deck (published profiles, 13 x 19 angles, PAS) ``<j.B>`` is
 #: within 1.1% of ``Nxi = 96-128`` at ``|E_r| >= 5`` kV/m and 3% at
-#: ``|E_r| <= 1`` kV/m, where ``Nxi = 16`` was 16-44% low (plan.md 16.7).  The
-#: angular grid is not converged here: refine ``Ntheta``/``Nzeta`` next.
+#: ``|E_r| <= 1`` kV/m, where ``Nxi = 16`` was 16-44% low (plan.md 16.7).  With
+#: spectral angles ``<j.B>`` is within 12% of 19 x 19 x 64 x 4 on a QA, a QH and a QI field
+#: (docs/physics/reduced_models.md).
 DEFAULT_TRACED_RESOLUTION: dict[str, int] = {"Ntheta": 11, "Nzeta": 11, "Nxi": 48, "NL": 4, "Nx": 4}
 #: Grid of the ambipolar row (spectral angles).  At a prescribed ``E_r`` of -5 and -1 kV/m
 #: (beta = 1.5%), ``<j.B>`` with ``Nx = 5`` on quasi-axisymmetric, quasi-helical and tokamak
@@ -704,15 +701,17 @@ class KineticBootstrapMismatch:
     evaluated traced from the runtime's flux and the surface's Boozer
     ``G``, ``I`` and ``iota``.
 
+    ``spectral_angles=False`` replaces the Fourier derivatives in both angles by fourth-order
+    finite differences.
+
     ``er_kV_per_m`` is a prescribed radial electric field; ``minor_radius``
     [m] defines the radius it is a derivative with respect to and matters only
     when ``er_kV_per_m != 0``.  ``er_kV_per_m`` may be a callable of ``s``.
 
     **Ambipolar.**  ``ambipolar=True`` replaces the prescribed field by the root
     of the radial current on every surface (``er_initial`` first guess,
-    ``er_tol``, ``er_max_step`` and ``er_iterations`` Newton controls, ``spectral_angles``
-    for Fourier angles).  The search moves at most ``er_iterations * er_max_step``
-    (32 kV/m by default) from its start; a root farther away is reported unconverged.
+    ``er_tol``, ``er_max_step`` and ``er_iterations`` Newton controls).  The search moves at
+    most ``er_iterations * er_max_step`` (32 kV/m by default) from its start; a root farther away is reported unconverged.
     The roots are found by a separate compiled program run
     from the host, warm-started at the previous roots, so a call is not
     reproducible bit for bit across histories when several roots exist;
@@ -743,7 +742,7 @@ class KineticBootstrapMismatch:
         er_tol: float = 0.05,
         er_max_step: float = 2.0,
         er_iterations: int = 16,
-        spectral_angles: bool = False,
+        spectral_angles: bool = True,
         minor_radius: float = 1.0,
         mboz: int = 10,
         nboz: int = 10,
