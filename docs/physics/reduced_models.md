@@ -360,7 +360,8 @@ an ambipolar search over seven fields plus four refinement solves give:
 | `ambipolar=True` (7 fields + 4 refinements) | 104 s, 9.5 GiB | 74 s, 8.7 GiB (current 12 % smaller in magnitude) |
 
 The seven-field scan used a custom bracket (the default has eight fields). After four refinements the sign-change
-intervals were 0.044 kV/m before and 0.18 kV/m now, so both ambipolar runs warned that the root had not converged.
+intervals were 0.044 kV/m with finite differences and 0.18 kV/m with the default grid, so both ambipolar runs warned
+that the root had not converged.
 Allow about 10 GiB of memory for `KineticBootstrapCurrent` at $E_r \ne 0$ or with `ambipolar=True`. An 8 GB
 memory cap stops or slows these solves.
 
