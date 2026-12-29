@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
+import warnings
 
 import numpy as np
 import pytest
 
-from dkx.bootstrap import KineticBootstrapCurrent, _polynomial
+from dkx.bootstrap import DEFAULT_RESOLUTION, KineticBootstrapCurrent, _polynomial
 from dkx.units import PARALLEL_CURRENT
 
 
@@ -45,6 +47,25 @@ def test_plasma_at_uses_sfincs_normalization_and_the_rhat_chain_rule():
     assert plasma["dte_drhat"] == pytest.approx(-12.0 * 2.0 * np.sqrt(0.4) / a_hat)
 
 
+@pytest.mark.parametrize("prefix", ["", "~/"])  # relative and home paths, as the solve would read them
+def test_a_grid_below_the_resolution_rule_is_named_once(monkeypatch, prefix):
+    """The term solves on a fixed grid, so it has to say when the rule asks for more."""
+    monkeypatch.chdir(Path(__file__).parent)
+    monkeypatch.setenv("HOME", str(Path(__file__).parent))
+    wout = "ref/wout_up_down_asymmetric_tokamak.nc"
+    fine = dict(n_theta=101, n_zeta=101, n_xi=4001, n_x=20)
+    for resolution, expected in ((None, 1), (fine, 0)):
+        term = KineticBootstrapCurrent(_Profiles(), surfaces=[0.4], resolution=resolution or DEFAULT_RESOLUTION)
+        monkeypatch.setattr(term, "_one_surface", lambda *_args: 0.0)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            term.current_profile("ref/missing.nc")  # unreadable: must not use up the one warning
+            term.current_profile(prefix + wout)
+            named = sum("resolution rule" in str(w.message) and "n_theta first" in str(w.message) for w in caught)
+            term.current_profile("./" + wout)  # a second equilibrium: no second warning
+        assert named == sum("resolution rule" in str(w.message) for w in caught) == expected
+
+
 def test_namelist_is_a_valid_sfincs_deck(tmp_path):
     """The generated deck must parse as an input, not merely look like one."""
     from dkx.inputs import sfincs_input_from_raw
@@ -64,6 +85,16 @@ def test_namelist_is_a_valid_sfincs_deck(tmp_path):
     assert int(parsed.geometry.input_radial_coordinate_for_gradients) == 4
     assert len(parsed.species.d_n_hat_d_r_hats) == 2
     assert all(value < 0.0 for value in parsed.species.d_n_hat_d_r_hats)
+
+
+@pytest.mark.parametrize("spectral, scheme", [(False, 2), (True, 0)])
+def test_spectral_angles_select_the_fourier_derivatives_in_both_angles(spectral, scheme):
+    from dkx.inputs import sfincs_input_from_raw
+    from dkx.namelist import parse_sfincs_input_text
+
+    term = KineticBootstrapCurrent(_Profiles(), surfaces=[0.36], spectral_angles=spectral)
+    other = sfincs_input_from_raw(parse_sfincs_input_text(term.namelist("wout.nc", 0.36, er=0.0, a_hat=0.5))).other
+    assert (other.theta_derivative_scheme, other.zeta_derivative_scheme) == (scheme, scheme)
 
 
 def test_residuals_scale_by_the_reference_current(monkeypatch):
@@ -185,6 +216,22 @@ def test_ambipolar_current_is_solved_at_the_brent_refined_root(monkeypatch, tmp_
     assert value == pytest.approx(3.3**2, rel=5e-3)  # linear interpolation gives ~ 4.5, not 10.9
 
 
+def test_an_unconverged_ambipolar_root_warns_and_reads_the_current_at_the_sign_change(monkeypatch, tmp_path):
+    from dkx import api
+
+    field = np.array([-28.35, -24.901, -21.789, -21.452, -20.662, -18.9])
+    radial = np.array([-18.1, -15.8, 4.25, 1.71, 1.35, 4.14])  # small but positive at -20.7, no sign change there
+    term = KineticBootstrapCurrent(_Profiles(), surfaces=[0.4], ambipolar=True, er_values=[-28.35, -18.9])
+    monkeypatch.setattr(api, "batched_er_scan", lambda deck, er, **kwargs: SimpleNamespace(
+        algebraic_converged=np.ones(np.shape(er), bool), radial_current=np.interp(er, field, radial),
+        moments={"FSABjHat": np.asarray(er, dtype=float)}))
+    monkeypatch.setattr(term, "namelist", lambda *args, **kwargs: "&general\n/\n")
+    monkeypatch.setattr("dkx.bootstrap._minor_radius", lambda path: 1.0)
+    with pytest.warns(UserWarning, match="not converged.*kV/m"):
+        value = term._one_surface(tmp_path / "wout.nc", 0.4, tmp_path) / PARALLEL_CURRENT
+    assert -24.901 <= value <= -21.7
+
+
 @pytest.mark.parametrize(
     ("current", "expected"),
     [
@@ -235,9 +282,6 @@ def test_evaluate_is_memoized_per_equilibrium_object(monkeypatch, tmp_path):
 def test_the_default_collision_operator_is_fokker_planck():
     """PAS has no momentum-restoring term, and <j.B> IS the momentum moment.
 
-    Measured against Redl on a finite-beta precise-QA equilibrium, pitch-angle
-    scattering overestimates the bootstrap current by 35-47% while the full
-    linearized Fokker-Planck operator agrees to 2-7%, for under twice the cost.
     A cheaper default here would bias every optimization that uses this term.
     """
     from dkx.bootstrap import DEFAULT_COLLISION_OPERATOR
@@ -260,3 +304,16 @@ def test_traced_template_grid_follows_the_field_period_count():
     ddzeta2 = np.asarray(row._template(0.25, nfp=2).ddzeta)
     ddzeta10 = np.asarray(row._template(0.25, nfp=10).ddzeta)
     np.testing.assert_allclose(ddzeta2, ddzeta10 * 2 / 10, rtol=1e-12)
+
+
+def test_the_traced_row_checks_the_field_periods_of_its_templates(monkeypatch):
+    """The row programs receive the template as an argument, so it is checked before that."""
+    from dkx.bootstrap import KineticBootstrapMismatch
+
+    row = KineticBootstrapMismatch(_Profiles(), surfaces=[0.25], resolution=dict(Ntheta=5, Nzeta=5, Nxi=6, NL=4, Nx=3))
+    row.minor_radius = 0.2
+    assert len(row._setup(13, 2)[2]) == 1
+    build = row._template
+    monkeypatch.setattr(row, "_template", lambda s, operator=None, nfp=1: build(s, operator, nfp=10))
+    with pytest.raises(ValueError, match="field periods"):
+        row._setup(15, 2)

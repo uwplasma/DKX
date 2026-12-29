@@ -31,7 +31,7 @@ workflow = "ambipolar_profile"
 
 [electric_field]
 mode = "ambipolar"
-search_kV_m = [-5.0, 5.0]
+search_kV_m = [-10.0, 5.0]
 find_all_roots = true
 continue_branches = true
 search_points = 5
@@ -41,7 +41,7 @@ root_tolerance_kV_m = 0.05
 DKX samples $J_r$ at `search_points` fields across `search_kV_m`, brackets every
 sign change, refines each bracket and classifies the root. In Python it is the
 same case through `dkx.run`; the script first scans nine prescribed fields to
-draw $J_r$, then runs the root search (34 s):
+draw $J_r$, then runs the root search (24 s):
 
 ```console
 python examples/tutorials/08_ambipolar_er.py
@@ -50,8 +50,8 @@ dkx roots er.nc
 ```
 
 ```text
-  psi_N=0.09: 1 root(s): -3.672 kV/m [ion]; selected Er = -3.672 kV/m
-  psi_N=0.16: 1 root(s): -3.516 kV/m [ion]; selected Er = -3.516 kV/m
+  psi_N=0.09: 1 root(s): -6.221 kV/m [ion]; selected Er = -6.221 kV/m
+  psi_N=0.16: 1 root(s): -6.396 kV/m [ion]; selected Er = -6.396 kV/m
   selection rule: continue the selected branch identity; nearest zero on the first surface and nearest prior field after branch loss
   all surfaces bracketed: True
 ```
@@ -60,8 +60,8 @@ dkx roots er.nc
 
 ```text
 ┃ surface ┃ root ┃      E_r ┃ J_r [A/m^2] ┃ type ┃  bracket ┃ selected ┃
-│       0 │    0 │ -3.67188 │   2.716e-03 │ ion  │ 3.91e-02 │ yes      │
-│       1 │    0 │ -3.51562 │   4.691e-03 │ ion  │ 3.91e-02 │ yes      │
+│       0 │    0 │  -6.2207 │  -4.553e-03 │ ion  │ 2.93e-02 │ yes      │
+│       1 │    0 │ -6.39648 │   4.663e-03 │ ion  │ 2.93e-02 │ yes      │
 ```
 
 ```{figure} ../_static/figures/tutorials/ambipolar.png

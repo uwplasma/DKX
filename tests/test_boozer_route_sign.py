@@ -23,6 +23,8 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
@@ -64,7 +66,7 @@ def _jdotb(operator) -> float:
 
 
 def _boozer_route(psi_a_hat: float) -> float:
-    template = dkx.run(geometryScheme=1, psiAHat=psi_a_hat, aHat=0.1, **PLASMA,
+    template = dkx.run(geometryScheme=1, helicity_n=FIXTURE["nfp"], psiAHat=psi_a_hat, aHat=0.1, **PLASMA,
                        emit=None).operator  # fmt: skip
     operator = kinetic_operator_on_boozer_surface(
         template, bmnc_b=np.asarray(FIXTURE["bmnc_b"]), ixm_b=FIXTURE["ixm_b"],
@@ -98,11 +100,40 @@ def test_boozer_route_matches_the_vmec_route_and_redl_in_sign(vmec_route: float)
     assert redl > 0.0
     assert vmec_route > 0.0, "the VMEC-file route must agree with Redl in sign"
     assert boozer > 0.0, "the Boozer route must agree with the VMEC-file route in sign"
-    # Two representations of one surface on an 11x11 angular grid.  Measured:
-    # Boozer/VMEC = 1.17 here, 1.08-1.10 at 15x15 and 19x19 on the ns = 31
-    # solve of the same seed.  Coarser than Nx = 4, Nxi = 16 the VMEC route
-    # itself changes sign (-2.1e6 at Nxi = 10, Nx = 3), so this grid is the floor.
-    assert abs(boozer / vmec_route - 1.0) < 0.3
+    # One surface in two coordinate systems.  Measured: Boozer/VMEC - 1 = -1.1e-3.
+    # Coarser than Nx = 4, Nxi = 16 the VMEC route itself changes sign (-2.1e6 at
+    # Nxi = 10, Nx = 3), so this grid is the floor.
+    assert abs(boozer / vmec_route - 1.0) < 3e-3
+
+
+def _template(periods: int, **more):
+    return dkx.run(geometryScheme=1, helicity_n=periods, psiAHat=0.005, aHat=0.1,
+                   **{**PLASMA, **more}, emit=None).operator  # fmt: skip
+
+
+def _surface(template, nfp=FIXTURE["nfp"], bmnc=FIXTURE["bmnc_b"]):
+    return kinetic_operator_on_boozer_surface(
+        template, bmnc_b=jnp.asarray(bmnc), ixm_b=FIXTURE["ixm_b"], ixn_b=FIXTURE["ixn_b"], nfp=nfp,
+        iota=FIXTURE["iota_b"], g_hat=FIXTURE["bvco_b"], i_hat=FIXTURE["buco_b"])  # fmt: skip
+
+
+def test_a_template_with_other_field_periods_is_refused() -> None:
+    wrong, right = _template(10), _template(FIXTURE["nfp"])
+    with pytest.raises(ValueError, match="field periods"):
+        _surface(wrong)
+    for template in (wrong, right):  # a traced template cannot be checked, so it is refused too
+        with pytest.raises(ValueError, match="close over it"):
+            jax.eval_shape(_surface, template)
+    for nfp in (0, -2, 2.0, True):
+        with pytest.raises(ValueError, match="positive integer"):
+            _surface(right, nfp=nfp)
+
+
+def test_a_checked_template_serves_a_traced_spectrum_and_one_plane_fits_any_nfp() -> None:
+    right = _template(FIXTURE["nfp"])
+    traced = jax.jit(lambda b: _surface(right, bmnc=b).b_hat)(jnp.asarray(FIXTURE["bmnc_b"]))
+    np.testing.assert_allclose(traced, _surface(right).b_hat, rtol=1e-14)
+    assert _surface(_template(10, Nzeta=1, epsilon_h=0.0)).n_zeta == 1
 
 
 def test_skipping_the_conversion_flips_the_current(vmec_route: float) -> None:
@@ -121,7 +152,6 @@ def test_traced_row_matches_the_vmec_file_route_at_finite_er() -> None:
     """
     vj = pytest.importorskip("vmex")
     pytest.importorskip("booz_xform_jax.jax_api", reason="needs booz_xform_jax >= 0.4")
-    import jax
     from vmex import optimize as opt
     from vmex.core.bootstrap import KineticProfiles
 

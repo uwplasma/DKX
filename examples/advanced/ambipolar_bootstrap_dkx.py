@@ -24,6 +24,8 @@ formula leaving its range, not a sign error: with SEED_PERTURBATION = 0.01 (near
 iota = -0.2) the same code gives DKX 0.68 / 0.84 and Redl 0.63 / 0.52 MA T/m^2 at E_r = 0,
 the same sign (tests/test_examples_bootstrap_dkx.py pins this).
 
+For the ambipolar root alone, from the command line, see ../tutorials/08_ambipolar_er.toml.
+
 Needs vmex and booz_xform_jax >= 0.4.
 
 Run:              python examples/advanced/ambipolar_bootstrap_dkx.py
@@ -58,7 +60,8 @@ INPUT_FILE = Path(__file__).resolve().parents[1] / "data" / f"input.minimal_seed
 SEED_PERTURBATION = 0.12
 TARGET_BETA = 0.015
 
-# Kinetic surfaces and grid (None keeps the ambipolar default), the first guess
+# Kinetic surfaces and grid (None keeps the ambipolar default: across finer grids
+# E_r varies by 3 to 5 % and the current by about 10 %), the first guess
 # of the ion-root E_r [kV/m], the Newton tolerance on E_r [kV/m], and the smallest
 # |dJ_r/dE_r| (slope of the radial current at the root) accepted as a real root; a
 # nearly omnigenous field has J_r flat in E_r and no reliable root:

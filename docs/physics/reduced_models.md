@@ -25,6 +25,11 @@ normalization (Beidler et al., Nucl. Fusion 51, 076001, 2011): $D_{11}$ against 
 equivalent-tokamak plateau value, $D_{31}$ and $D_{13}$ against the banana-regime bootstrap
 value, and $D^*_{33} \to 1$ in the collisional limit. `energy_convolution` integrates the
 database over a Maxwellian to give the thermal transport matrix per species.
+The lookup clamps a finite $\nu'$ outside the grid to its edge without a message, and NaN gives NaN. To check your
+own nodes, call `dkx.monoenergetic.warn_if_nu_prime_outside(db, nu_prime)` before the compiled part: it returns
+the fraction outside the grid, including NaN, and warns above 1 %. Then extend `nu_prime_grid` for finite nodes, and repair
+nodes that are not finite.
+`nu_prime_outside_fraction` is the same without the warning, for use inside `jax.jit`.
 Unless the deck sets `thetaDerivativeScheme`/`zetaDerivativeScheme`, the
 database uses spectral (Fourier) angular derivatives, the discretization MONKES
 uses; it converges like MONKES (HSX to 3% at $19\times41\times64$ instead of
@@ -207,9 +212,35 @@ coordinates. At coarse grids each swings by tens of percent between neighbouring
 grids, so a coarse traced current is good to roughly 20%. They agree within 3% from
 about $17 \times 25 \times 40$ ($N_\theta$, $N_\zeta$, $N_\xi$) up: the ratio of the two is
 1.018 and 0.995 at $21 \times 31 \times 48$ for the quasi-helical reactor scale, and 1.03
-and 1.00 for the quasi-axisymmetric one. The Boozer resolution is not the cause:
-`mboz` = 6, 10 and 14 are identical to 1e-10 at $9 \times 9 \times 12$, and 6 to 20
-moves the result by 0.05% at $21 \times 31 \times 48$; the default stays 6.
+and 1.00 for the quasi-axisymmetric one. The Boozer resolution is not the cause of
+that spread: on these two fields 6 to 20 moves the result by 0.05% at
+$21 \times 31 \times 48$. It matters for a quasi-isodynamic field, whose current is a
+small remainder: on one at $15 \times 45 \times 40$, going from `mboz = nboz = 6` to
+10 changed $|\langle j \cdot B \rangle|$ by 13% at $s = 0.18$ and 4% at $s = 0.78$, and
+16 agrees with 10 to 0.5%. The default is 10.
+
+A finer Boozer cutoff does not repair a coarse equilibrium. The table is for one surface, $s = 0.183$, of one
+quasi-isodynamic equilibrium, $\langle j \cdot B \rangle$ in kA T/m$^2$ at the ambipolar root:
+
+| VMEX equilibrium | `mboz = nboz = 6` | `mboz = nboz = 10` |
+|---|---|---|
+| `mpol = ntor = 5`, `ns = 31`, `ftol = 1e-10` | $-3.47$ | $-3.68$ |
+| `mpol = ntor = 9`, `ns = 31`, `ftol = 1e-10` | not run | $+1.21$ |
+| `mpol = ntor = 9`, `ns = 91`, `ftol = 1e-16` | $-10.99$ | $-12.54$ |
+
+Increasing the Fourier and angular resolution while retaining `ns = 31` and `ftol = 1e-10` gave a sign opposite
+to VMEX and the finer DKX calculation here. Refine the equilibrium including radial resolution and force
+tolerance, then check the current against further equilibrium and Boozer refinement separately. The effects of
+`ns` and `ftol` were not separated, and the finest equilibrium of the table is not shown to be converged.
+
+The transform keeps $m <$ `mboz` and $|n| \le$ `nboz` ($n$ per field period), and the
+angle grid then drops what it cannot hold ($m > \lfloor N_\theta / 2 \rfloor$,
+$|n| > \lfloor N_\zeta / 2 \rfloor$; nothing is dropped when $N_\zeta = 1$). A harmonic
+above the reach of 6 therefore enters only with $N_\theta \ge 12$ or $N_\zeta \ge 14$
+(13 or 15 for odd sizes). Smaller grids keep the same harmonics, but their values can
+still change, because the transform's own quadrature grows with `mboz`: on the
+quasi-isodynamic field measured here $\langle j \cdot B \rangle$ agreed to six decimals
+at $9 \times 9$ and $11 \times 11$, other fields can differ.
 
 Measured against full Fokker–Planck on the same grid (`tests/test_momentum_correction.py`
 and the validation in the pull request that introduced it):
@@ -220,7 +251,7 @@ and the validation in the pull request that introduced it):
 | H + C$^{6+}$ tokamak, test deck (1–5 Sonine) | −84 % | −2.4 to −3.1 % |
 | p + e tokamak, $\epsilon_t = 0.05$, Maassberg gradients, $15\times1\times48\times10$; $\nu_n = 8.3\times10^{-5}, 10^{-4}, 10^{-3}, 10^{-2}$ (×8.33) | +55, +45, +64, +146 % | −9.1, −7.2, −5.3, +2.6 % |
 | W7-X standard (geometryScheme 4), same plasma, $15\times25\times48\times8$; $\nu_n = 8.3\times10^{-5}, 10^{-4}, 10^{-3}$ (×8.33) | +9.2, +39, +264 % | −9.4, −2.7, +18 % |
-| precise QA, $\beta = 2.5\,\%$ (VMEC), $21\times31\times32\times5$, $s = 0.25, 0.75$ | +85, +28 % | −11, −7.0 % |
+| precise QA, $\beta = 2.5\,\%$ (VMEC), $21\times31\times32\times5$, $s = 0.75$ | +28 % | −7.0 % |
 | circular tokamak of the Redl test, $25\times1\times64\times7$; $\nu_{e*} = 0.009$ to $0.8$ (seven densities) | +13 to +24 % | −6.0 to −6.3 % |
 | W7-X standard (geometryScheme 4), $dn/dr = -0.5$, $dT/dr = -2$, $15\times25\times64\times6$; $\nu_n = 2.6\times10^{-4}, 8.3\times10^{-4}, 2.6\times10^{-3}$ | +35, +41, +68 % | −6.5, −3.9, −1.3 % |
 | precise QH (Landreman & Paul 2022), $s = 0.5$, $25\times25\times48\times5$; density ×1, ×3, ×10 | +43, +42, +39 % | −12, −11, −9.0 % |
@@ -250,8 +281,9 @@ improved Sugama operator (`collisionOperator = 3`), which keeps the full test-pa
 
 The W7-X row at $\nu_n = 8.3\times10^{-3}$ sits next to the sign change of the current, so
 its relative error is of a small number. On the QA equilibrium the same grid puts full
-Fokker–Planck at 0.895 and 0.915 of Redl; the $s = 0.5$ surface is not resolved on it
-(Fokker–Planck at 2.1 times Redl) and is left out. The high- and low-mirror W7-X
+Fokker–Planck at 0.915 of Redl at $s = 0.75$. The other two surfaces are not resolved on it
+and are left out: at $s = 0.5$ Fokker–Planck is 2.1 times Redl, and at $s = 0.25$ the error of the corrected route
+changes sign on the next finer grid. The high- and low-mirror W7-X
 configurations of Maassberg et al. are not among DKX's decks, so their 88/104 kA and
 19.5/28.4 kA totals were not reproduced. The published admission is 5 % in the banana
 and plateau regimes; the tokamak and QA banana rows miss it by a few percent, so full
@@ -310,9 +342,58 @@ equilibrium and differentiated with the VMEX implicit Jacobian;
 The default grid is $N_\theta = 21$, $N_\zeta = 31$, $N_\xi = 32$, $N_x = 5$
 (`DEFAULT_RESOLUTION`). See {doc}`../tutorials/08_phi1_bootstrap_gradients`.
 
+This grid is a starting point. Refine $N_\theta$ first, then $N_\xi$, one at a time, and compare. Change of the
+Fokker–Planck current when one direction of the default grid is refined, at $E_r = 0$ and low collisionality:
+
+| refined | precise QA, $s = 0.5$ | precise QA, $s = 0.75$ | precise QH, $s = 0.5$ |
+|---|---|---|---|
+| $N_\theta$ 21 to 25, 29, 31, 37 | −39, −37, −41, −43 % | +4.0, −0.6, −1.4, +3.5 % | +0.4, +0.5, +0.6, +0.7 % |
+| $N_\xi$ 32 to 64 | +2.7 % | +4.2 % | +14 % |
+| $N_\zeta$ 31 to 47 | +1.3 % | 0.0 % | −0.5 % |
+| $N_x$ 5 to 8 | +0.6 % | +0.1 % | 0.0 % |
+
+QA is the $\beta = 2.5\,\%$ equilibrium with $n_0 = 2\times10^{20}\,\mathrm{m^{-3}}$ and $T_0 = 11.25$ keV, QH the
+reactor-scale one with $3.5\times10^{19}\,\mathrm{m^{-3}}$ and 9.45 keV; $n \propto 1 - s^5$, $T \propto 1 - s$. Single
+steps do not show joint convergence, and an error in one direction can hide another: the $N_\xi$ row is taken at
+$N_\theta = 21$. With spectral angles, whose $N_\theta$ error is below 2 % there, $N_\xi$ 32 to 64 changes the three
+currents by +13, +4.7 and +13 %. Repeat the $N_\xi$ step after $N_\theta$ has settled.
+
+The errors are not limited to $E_r = 0$. On the QA surface at $s = 0.5$ the current of the default grid is 74 % too
+large at $E_r = 0$ and 3 to 19 % too large at eleven fields from −2.5 to −60 kV/m, against $N_\theta = 29$ with spectral
+angles and the same $N_\xi = 32$. With spectral angles $N_\theta = 21$ and 29 agree within 2 % at all twelve fields. The
+radial current of these two grids does not agree, so an ambipolar $E_r$ on this surface is not resolved. On the QH
+surface $N_\xi = 32$ is 12 to 13 % below $N_\xi = 64$ at every field from 0 to −60 kV/m; at $E_r = 0$ and with spectral
+angles $N_\xi = 64$ is itself 2.5 % from $N_\xi = 96$.
+
+The objective warns when its grid is below the one of the
+automatic-resolution rule ({doc}`../user_guide/convergence`). That rule was made for native cases, whose angles
+are spectral by default, and estimates only $N_\xi$ from the collisionality. This objective uses fourth-order
+finite differences in the angles by default, so the grid named in the warning can still have too few poloidal points.
+
+`spectral_angles=True` uses Fourier derivatives in both angles. Together with $N_\xi = 48$ it is better than the
+default, not converged:
+
+```python
+KineticBootstrapCurrent(profiles, spectral_angles=True, resolution={**DEFAULT_RESOLUTION, "n_xi": 48})
+```
+
+Current against spectral angles on $29 \times 47 \times 64 \times 7$ at $E_r = 0$, with time and peak memory of one
+solve on four CPU threads:
+
+| grid | precise QA, $s = 0.5$ | precise QA, $s = 0.75$ | precise QH, $s = 0.5$ | time | memory |
+|---|---|---|---|---|---|
+| default | +55.6 % | −2.0 % | −10.4 % | 27 to 35 s | 3.2 GiB |
+| $21 \times 31 \times 48 \times 5$, spectral angles | +0.9 % | +0.1 % | +2.1 % | 39 to 44 s | 4.6 GiB |
+
+The reference is not converged either: on the QH surface $N_\xi = 64$ is 2.5 % from $N_\xi = 96$. The comparison holds
+at $E_r = 0$ only. On the QA surface at $s = 0.5$ and $N_\xi = 32$, spectral angles with $N_\theta = 21$ and 29 give
+different ambipolar $E_r$.
+
 The default grid of `KineticBootstrapMismatch(ambipolar=True)`, 9 x 9 angles and $N_\xi = 32$, can give a
 wrong current. `term.check_grid(state, rt)` solves on this grid and on two finer ones at the same prescribed
-$E_r$, with 4 and with 8 more points in each angle and at least 64 Legendre modes. It warns where one of the
+$E_r$, with 4 and with 8 more points in each angle and as many more `mboz` and `nboz`, and at least 64 Legendre
+modes. This probes the sensitivity to the angle grid and the Boozer orders together and is no proof of
+convergence: from $9 \times 9$ the finest of the three grids still drops $|n| = 9$. It warns where one of the
 two steps changes the current by more than 10 %, and raises if a root or a solve failed. The table replays
 stored solves from the 9 x 9 x 32 grid, pitch-angle scattering, $N_x = 6$:
 

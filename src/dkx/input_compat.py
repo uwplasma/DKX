@@ -719,16 +719,6 @@ def _file_geometry(
                 "modified spectrum, so the converted case would use a different "
                 "magnetic field from the deck.",
             )
-    nyquist = config_int(nml, ("geometryParameters",), "VMEC_Nyquist_option", 1)
-    if nyquist != 1:
-        _refuse(
-            "geometryParameters",
-            "VMEC_Nyquist_option",
-            nyquist,
-            "1, the globalVariables.F90 default",
-            "The native VMEC route reads the Nyquist spectrum with the default "
-            "option and a case cannot record another choice.",
-        )
     wout = read_vmec_wout(path)
     psi_a_hat = float(psi_a_hat_from_wout(wout))
     a_hat = float(wout.aminor_p)
@@ -1338,6 +1328,9 @@ def case_from_sfincs_namelist(
         },
         "geometry": {
             "format": geometry_format,
+            # v3 reads 0 as 1; the converted case keeps the deck's spectrum
+            **({"vmec_nyquist_option": config_int(nml, ("geometryParameters",), "VMEC_Nyquist_option", 1) or 1}
+               if geometry_format == "vmec" else {}),
             "file": str(geometry_file),
             "surfaces": list(surfaces),
         },
