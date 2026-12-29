@@ -78,7 +78,7 @@
     "docs/_static/figures/readme/canonical_parity.png": {
       "generator": "tools/benchmarks/readme_figures.py"
     },
-    "docs/_static/figures/readme/cross_code_validation.png": {
+    "docs/_static/figures/readme/cross_code_validation.webp": {
       "generator": "tools/benchmarks/cross_code_readme_figure.py"
     },
     "docs/_static/figures/readme/ambipolar_rung_gates.png": {
@@ -87,7 +87,7 @@
     "docs/_static/figures/readme/factor_reuse.png": {
       "generator": "tools/publication_figures/generate_readme_showcase.py"
     },
-    "docs/_static/figures/readme/sfincs_reference_limits.png": {
+    "docs/_static/figures/readme/sfincs_reference_limits.webp": {
       "generator": "tools/publication_figures/generate_readme_showcase.py"
     },
     "docs/_static/figures/readme/tier1_hsx_runtime_memory.png": {
@@ -155,7 +155,7 @@
     "docs/_static/figures/utils/sfincsScanPlot_1.png": {
       "generator": "src/dkx/cli.py"
     },
-    "docs/_static/figures/readme/batched_scaling.png": {
+    "docs/_static/figures/readme/batched_scaling.webp": {
       "generator": "tools/benchmarks/batched_scaling.py"
     }
   }

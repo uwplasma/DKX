@@ -5,7 +5,7 @@ script runs no solve, so it regenerates the figures in seconds on any machine::
 
     python tools/publication_figures/generate_readme_showcase.py
 
-``sfincs_reference_limits.png``
+``sfincs_reference_limits.webp``
     Left: the HSX bootstrap-current gap between released SFINCS v3 and DKX, and
     what is left of it once SFINCS's ``1d-12`` matrix-entry cutoff is set to
     zero (2026-09-13 sfincs-sparsify-threshold study).  Right:
@@ -94,7 +94,8 @@ def _style(ax) -> None:
 def _save(fig, name: str, out_dir: Path) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / name
-    fig.savefig(path, dpi=110, facecolor=SURFACE, metadata={"Software": None})
+    kwargs = {"pil_kwargs": {"lossless": True, "method": 6}} if path.suffix == ".webp" else {"metadata": {"Software": None}}
+    fig.savefig(path, dpi=110, facecolor=SURFACE, **kwargs)
     plt.close(fig)
     return path
 
@@ -152,7 +153,7 @@ def reference_limits(out_dir: Path) -> Path:
     right.set_title("HSX-like gap deck, 633,604 unknowns",
                     fontsize=9, color=INK, loc="left")
     fig.tight_layout()
-    return _save(fig, "sfincs_reference_limits.png", out_dir)
+    return _save(fig, "sfincs_reference_limits.webp", out_dir)
 
 
 def factor_reuse(out_dir: Path) -> Path:
