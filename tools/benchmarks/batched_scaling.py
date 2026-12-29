@@ -122,5 +122,5 @@ else:
     r = rows[0]
     fig.suptitle(f"Batched $E_r$ scan, {r['unknowns']:,} unknowns per point, {r['device_kind']}", fontsize=10)
     fig.tight_layout()
-    fig.savefig(FIGURE, dpi=150)
+    fig.savefig(FIGURE, dpi=150, pil_kwargs={"lossless": True, "method": 6})
     print(f"wrote {FIGURE}")

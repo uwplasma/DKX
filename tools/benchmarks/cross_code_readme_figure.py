@@ -203,7 +203,7 @@ def main() -> None:
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     out = OUT_DIR / "cross_code_validation.webp"
-    fig.savefig(out, dpi=200)
+    fig.savefig(out, dpi=200, pil_kwargs={"lossless": True, "method": 6})
     plt.close(fig)
     print(f"wrote {out.relative_to(REPO_ROOT)}")
 
