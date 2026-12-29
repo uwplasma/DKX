@@ -6,7 +6,7 @@ test something else: whether both are converging to the same continuum answer.
 The overlap between codes is narrower than any one code's feature set, so each
 comparison on this page states the equations it covers.
 
-```{figure} ../_static/figures/readme/cross_code_validation.png
+```{figure} ../_static/figures/readme/cross_code_validation.webp
 :alt: Left, DKX against SFINCS v3 scaled error by case. Right, DKX against MONKES and YANCC relative difference by device and coefficient, with the 6 percent gate.
 :width: 92%
 
