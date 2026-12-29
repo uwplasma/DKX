@@ -356,9 +356,11 @@ an ambipolar search over seven fields plus four refinement solves give:
 
 | case on QH, $s = 0.5$ | default ($21 \times 31 \times 48 \times 5$, spectral) | finite differences ($21 \times 31 \times 32 \times 5$) |
 |---|---|---|
-| $E_r = -1, -8, -60$ kV/m | 11 to 17 s, 7.6 to 8.8 GiB | 8 to 12 s, 7.1 GiB (current 11 to 13 % smaller) |
-| `ambipolar=True` (7 fields + 4 refinements) | 104 s, 9.5 GiB | 74 s, 8.7 GiB (current 12 % smaller) |
+| $E_r = -1, -8, -60$ kV/m | 11 to 17 s, 7.6 to 8.8 GiB | 8 to 12 s, 7.1 GiB (current 11 to 13 % smaller in magnitude) |
+| `ambipolar=True` (7 fields + 4 refinements) | 104 s, 9.5 GiB | 74 s, 8.7 GiB (current 12 % smaller in magnitude) |
 
+The seven-field scan used a custom bracket (the default has eight fields). After four refinements the sign-change
+intervals were 0.044 kV/m before and 0.18 kV/m now, so both ambipolar runs warned that the root had not converged.
 Allow about 10 GiB of memory for `KineticBootstrapCurrent` at $E_r \ne 0$ or with `ambipolar=True`. An 8 GB
 memory cap stops or slows these solves.
 
