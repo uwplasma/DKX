@@ -45,7 +45,7 @@ __all__ = ["DEFAULT_COLLISION_OPERATOR", "DEFAULT_ER_BRACKET", "DEFAULT_RESOLUTI
            "plot_kinetic_bootstrap_current"]  # fmt: skip
 
 #: Grid for one bootstrap-current solve with spectral angles. On two precise-QA surfaces and a QH one it
-#: is within 2.1 % of 29 x 47 x 64 x 7 at ``E_r = 0`` (docs/physics/reduced_models.md).
+#: is within about 2.1 % of 29 x 47 x 64 x 7 at ``E_r = 0`` (docs/physics/reduced_models.md).
 DEFAULT_RESOLUTION: dict[str, int] = {"n_theta": 21, "n_zeta": 31, "n_xi": 48, "n_x": 5}
 
 #: ``E_r`` values (kV/m) bracketing the ion root, used only when the ambipolar

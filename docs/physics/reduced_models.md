@@ -348,17 +348,32 @@ collisionality, with time and peak memory of one solve on four CPU threads:
 | grid | precise QA, $s = 0.5$ | precise QA, $s = 0.75$ | precise QH, $s = 0.5$ | time | memory |
 |---|---|---|---|---|---|
 | default | +0.9 % | +0.1 % | +2.1 % | 39 to 44 s | 4.6 GiB |
-| finite differences, $21 \times 31 \times 32 \times 5$ | +55.6 % | −2.0 % | −10.4 % | 27 to 35 s | 3.2 GiB |
+| finite differences, $21 \times 31 \times 32 \times 5$ | +55.6 % | −2.0 % | −10.3 % | 27 to 35 s | 3.2 GiB |
+
+At $E_r \ne 0$, the solver builds the `coarse_triangle` preconditioner instead of `coupled`, so peak memory is
+higher for both grids. On the QH surface at $s = 0.5$ on four CPU threads (macOS), single prescribed fields and
+an ambipolar search over seven fields plus four refinement solves give:
+
+| case on QH, $s = 0.5$ | default ($21 \times 31 \times 48 \times 5$, spectral) | finite differences ($21 \times 31 \times 32 \times 5$) |
+|---|---|---|
+| $E_r = -1, -8, -60$ kV/m | 11 to 17 s, 7.6 to 8.8 GiB | 8 to 12 s, 7.1 GiB (current 11 to 13 % smaller) |
+| `ambipolar=True` (7 fields + 4 refinements) | 104 s, 9.5 GiB | 74 s, 8.7 GiB (current 12 % smaller) |
+
+Allow about 10 GiB of memory for `KineticBootstrapCurrent` at $E_r \ne 0$ or with `ambipolar=True`. An 8 GB
+memory cap stops or slows these solves.
 
 QA is the $\beta = 2.5\,\%$ equilibrium with $n_0 = 2\times10^{20}\,\mathrm{m^{-3}}$ and $T_0 = 11.25$ keV, QH the
 reactor-scale one with $3.5\times10^{19}\,\mathrm{m^{-3}}$ and 9.45 keV. The profiles are $n \propto 1 - s^5$ and
-$T \propto 1 - s$. On the QH surface $N_\xi = 64$, used in the reference, differs by 2.5 % from $N_\xi = 96$. On the
-QA surface at $s = 0.5$ and $N_\xi = 32$, $N_\theta = 21$ and 29 give different ambipolar $E_r$.
+$T \propto 1 - s$. On the QH surface, a separate pitch check on $21 \times 31 \times \{64, 96\} \times 5$ with
+spectral angles differs by 2.5 %, above a 2 % convergence target. On the QA surface at $s = 0.5$ and $N_\xi = 32$,
+$N_\theta = 21$ and 29 give different ambipolar $E_r$.
 
 For another plasma, refine one direction at a time and compare, $N_\theta$ first, then $N_\xi$. The grid of
 DKX 3.1.0 is still available:
 
 ```python
+from dkx.bootstrap import DEFAULT_RESOLUTION, KineticBootstrapCurrent
+
 KineticBootstrapCurrent(profiles, spectral_angles=False, resolution={**DEFAULT_RESOLUTION, "n_xi": 32})
 ```
 
@@ -366,16 +381,18 @@ Finite differences need more poloidal points. At $s = 0.5$ on QA, going from $N_
 current by −39 %. The objective warns when its grid is below the one of the automatic-resolution rule
 ({doc}`../user_guide/convergence`), which estimates $N_\xi$ from the collisionality.
 
-`KineticBootstrapMismatch` also uses spectral angles, on $11 \times 11 \times 48 \times 4$. With
-`spectral_angles=False` it uses finite differences on the same grid. Pitch-angle-scattering current against
-spectral angles on $19 \times 19 \times 64 \times 4$, lowest and highest over the surfaces:
+`KineticBootstrapMismatch` also uses spectral angles, on $11 \times 11 \times 48 \times 4$ (and on
+$9 \times 9 \times 32 \times 7$ with `ambipolar=True`). With `spectral_angles=False` it uses finite differences on
+the same grid. Pitch-angle-scattering current against spectral angles on $19 \times 19 \times 64 \times 4$ with
+`mboz = nboz = 18` (`10` on the default), lowest and highest over the surfaces:
 
 | angles | QA, $E_r = 0$ | QA, $-5$ kV/m | QH, $E_r = 0$ | QH, $-5$ kV/m |
 |---|---|---|---|---|
 | spectral, default | 0.0 to +0.5 % | −0.3 to +0.1 % | +6.7 to +7.4 % | +9.7 to +10.2 % |
 | finite differences | −0.8 to +4.7 % | +5.8 to +18.7 % | +81 to +98 % | +66 to +67 % |
 
-On a QI field at $E_r = 0$ the default is 6 and 12 % too small.
+On a QI field at $E_r = 0$, the current $\langle j_\parallel B\rangle$ on the default grid is 6 and 12 % smaller
+than on $19 \times 19 \times 64 \times 4$ (`mboz = nboz = 18`) at the two surfaces.
 
 The default grid of `KineticBootstrapMismatch(ambipolar=True)`, 9 x 9 angles and $N_\xi = 32$, can give a
 wrong current. `term.check_grid(state, rt)` solves on this grid and on two finer ones at the same prescribed
