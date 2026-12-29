@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from dkx import bootstrap
-from dkx.bootstrap import KineticBootstrapMismatch
+from dkx.bootstrap import KineticBootstrapMismatch, batched_with_reverse_jvp
 from dkx.drift_kinetic import kinetic_operator_from_namelist
 from dkx.inputs import SfincsInput
 from dkx.namelist import parse_sfincs_input_text
@@ -153,3 +153,53 @@ def test_the_grid_check_refuses_failed_roots_failed_solves_and_bad_limits(monkey
     for limit in (-0.1, np.nan, np.inf):
         with pytest.raises(ValueError, match="limit"):
             term.check_grid(None, rt, limit=limit)
+
+
+def test_a_failed_host_search_raises_and_keeps_the_last_converged_roots(monkeypatch) -> None:
+    term, rt, _ = _grid_check(monkeypatch, [], converged=(True, False, True, True))
+    with pytest.raises(RuntimeError, match=r"no converged ambipolar root at s = \[0.383\] \(Newton started at"):
+        term.roots(None, rt)
+    assert term.unconverged == 1
+    with pytest.raises(RuntimeError, match="failed on 1 surfaces: no E_r"):
+        term.electric_field()
+    np.testing.assert_allclose(term._er, np.where([True, False, True, True], ROOTS, term.er_initial))
+    # An optimizer may swallow what is raised: each failed search warns once, under the default filter too.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("default")
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match="no converged ambipolar root"):
+                term.roots(None, rt)
+    assert [str(w.message).split("search ")[-1] for w in caught] == ["2 of this term)", "3 of this term)"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # -W error
+        with pytest.raises(RuntimeError, match="no converged ambipolar root"):
+            term.roots(None, rt)
+    monkeypatch.setattr(bootstrap, "_row_roots", lambda *_: (ROOTS, np.ones(4), np.ones(4), np.ones(4, bool)))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        term.roots(None, rt)
+    assert not caught
+
+
+def test_a_failed_surface_among_converged_ones_is_not_finite(monkeypatch) -> None:
+    jnp = jax.numpy
+    cases = [
+        (jnp.zeros(3), jnp.ones(3), jnp.ones(3), jnp.array([True, False, True])),
+        (jnp.zeros(3), jnp.array([1.0, jnp.inf, 1.0]), jnp.ones(3), jnp.array([True, True, True])),
+        (jnp.zeros(3), jnp.ones(3), jnp.array([1.0, jnp.inf, 1.0]), jnp.array([True, True, True])),
+    ]
+    rt = SimpleNamespace(setup=SimpleNamespace(s_full=np.linspace(0, 1, 13)), resolution=SimpleNamespace(nfp=2))
+    for roots_tuple in cases:
+        term = KineticBootstrapMismatch(Profiles(), [0.25, 0.5, 0.75], mismatch=False, ambipolar=True)
+        chain = batched_with_reverse_jvp(lambda k, spectrum, psi: 1e6 * (k + 1.0) * spectrum["iota"] * psi,
+                                         np.arange(3.0))  # fmt: skip
+        monkeypatch.setattr(bootstrap, "_row_roots", lambda *_, r=roots_tuple: r)
+        monkeypatch.setattr(bootstrap, "_row_currents", lambda options, stacked, spectra, psi, c=chain: c(spectra, psi))
+        term._stage = lambda state, rt: (None, None, {"iota": state * jnp.ones(3)}, 1.0)
+        row = jax.jit(lambda st, t=term: t.residuals_state(st, rt))
+        value, slope = jax.jvp(row, (jnp.asarray(2.0),), (jnp.asarray(1.0),))
+        np.testing.assert_array_equal(value, [2.0, np.nan, 6.0])
+        np.testing.assert_array_equal(slope, [1.0, np.nan, 3.0])
+        assert np.isnan(jax.grad(lambda st, r=row: jnp.sum(r(st) ** 2))(jnp.asarray(2.0)))
+        _, _, (_, converged) = jax.jit(lambda st, t=term: t._kinetic(st, rt))(jnp.asarray(2.0))
+        np.testing.assert_array_equal(np.asarray(converged), [True, False, True])

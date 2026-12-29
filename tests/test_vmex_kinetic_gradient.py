@@ -251,6 +251,16 @@ def test_ambipolar_traced_row_holds_no_callback() -> None:
     _, via_callback = jax.jvp(lambda st: term.residuals_state(st, rt), (state,), (tangent,))
     np.testing.assert_allclose(jvp, via_callback, rtol=1e-6)
 
+    # One Newton step from +40 kV/m does not converge: the search raises on the host, and inside
+    # a traced program, which cannot raise, the row and its derivative are not finite.
+    far = KineticBootstrapMismatch(profiles, [FIXTURE["s"]], mismatch=False, ambipolar=True, er_initial=40.0,
+                                   er_iterations=1, resolution=dict(Ntheta=7, Nzeta=7, Nxi=8, NL=4, Nx=3))  # fmt: skip
+    with pytest.raises(RuntimeError, match=r"no converged ambipolar root .*started at E_r = \[40\.\]"):
+        far.residuals_state(state, rt)
+    traced = lambda st: far.residuals_state(st, rt)  # noqa: E731
+    value, slope = jax.jvp(jax.jit(traced), (state,), (tangent,))
+    assert not np.isfinite(value).any() and not np.isfinite(slope).any()
+
     f = term.cached_residuals(rt)  # the one-argument form: roots, then the traced program
     term._er[:] = term.er_initial
     np.testing.assert_allclose(f(state), row(state, roots), rtol=1e-9)
@@ -277,7 +287,10 @@ def test_objects_share_the_row_programs_and_are_freed() -> None:
     from vmex import optimize as opt
     from vmex.core.bootstrap import KineticProfiles
 
-    inp = vj.VmecInput.from_file(SEED).change_resolution(mpol=3, ntor=2, ntheta=10, nzeta=8)
+    inp = vj.VmecInput.from_file(SEED)
+    rbc, zbs = inp.rbc.copy(), inp.zbs.copy()
+    rbc[inp.ntor - 1, 1], zbs[inp.ntor - 1, 1] = -0.05, 0.05
+    inp = replace(inp, rbc=rbc, zbs=zbs, delt=0.5).change_resolution(mpol=3, ntor=2, ntheta=10, nzeta=8)
     inp = replace(inp, ns_array=np.array([13]), ftol_array=np.array([1e-10]), niter_array=np.array([5000]))
     equilibrium = opt.solve_equilibrium(inp)
     state, rt = equilibrium.state, equilibrium.runtime
