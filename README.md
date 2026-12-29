@@ -186,7 +186,7 @@ Tests: [`test_physics_limits.py`](tests/test_physics_limits.py), [`test_transpor
 
 ## Verified against SFINCS, MONKES and YANCC
 
-![DKX against SFINCS, MONKES and YANCC](docs/_static/figures/readme/cross_code_validation.png)
+![DKX against SFINCS, MONKES and YANCC](docs/_static/figures/readme/cross_code_validation.webp)
 
 On 38 upstream decks at equal discretization DKX matches SFINCS v3 to solver tolerance:
 median 4e-6, full Fokker–Planck decks 1e-8. The monoenergetic coefficients agree with YANCC
@@ -197,7 +197,7 @@ within 1.7 % and with MONKES within 1e-4
 
 ## Where the reference falls short
 
-![SFINCS reference limits](docs/_static/figures/readme/sfincs_reference_limits.png)
+![SFINCS reference limits](docs/_static/figures/readme/sfincs_reference_limits.webp)
 
 On an HSX deck, released SFINCS v3 and DKX differ by **12–19 %** in bootstrap current. SFINCS
 drops matrix entries below `1e-12`, which removes the ion–electron collision coupling of a
@@ -256,7 +256,7 @@ lighter on 3 of the 32 decks it completed ([performance](docs/benchmarks/perform
 On a GPU, keeping only the Legendre blocks the moments need fits 2.53M unknowns in 2.21 GB on
 one RTX A4000.
 
-![Batched E_r scan scaling, 4x A100-80GB](docs/_static/figures/readme/batched_scaling.png)
+![Batched E_r scan scaling, 4x A100-80GB](docs/_static/figures/readme/batched_scaling.webp)
 
 Batched `E_r` scans use every GPU: on a 4× A100-80GB node, 64 points run 3.2× faster than on one ([parallelism](docs/user_guide/scans_and_parallelism.md)).
 

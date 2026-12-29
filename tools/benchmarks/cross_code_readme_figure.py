@@ -202,8 +202,8 @@ def main() -> None:
              fontsize=8.6, color=INK_2, ha="left")
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    out = OUT_DIR / "cross_code_validation.png"
-    fig.savefig(out, dpi=200)
+    out = OUT_DIR / "cross_code_validation.webp"
+    fig.savefig(out, dpi=200, pil_kwargs={"lossless": True, "method": 6})
     plt.close(fig)
     print(f"wrote {out.relative_to(REPO_ROOT)}")
 
