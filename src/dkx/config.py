@@ -61,6 +61,8 @@ class GeometryConfig:
     format: str
     file: Path
     surfaces: tuple[float, ...]
+    #: VMEC only: 2 reads the full Nyquist tables; 1 is the SFINCS cut to mpol, ntor.
+    vmec_nyquist_option: int = 2
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "file", _semantic_path(self.file))
@@ -278,6 +280,9 @@ class Case:
         data = asdict(self)
         data.pop("source_path", None)
         data.pop("_case_id", None)
+        # A VMEC case always records which spectrum it reads; other formats have no choice to record.
+        if data["geometry"]["format"] != "vmec":
+            data["geometry"].pop("vmec_nyquist_option")
         # Option 1 has always been the case execution default.  Omitting it
         # from canonical content preserves existing schema-v1 case IDs while
         # non-default ramp choices remain explicit semantic input.
@@ -486,6 +491,7 @@ def case_json_schema() -> dict[str, Any]:
                     "uniqueItems": True,
                     "items": {"type": "number", "minimum": 0, "maximum": 1},
                 },
+                vmec_nyquist_option={"enum": [1, 2]},
             ),
             "species": {
                 "type": "array",
@@ -749,11 +755,15 @@ def _parse_run(data: Mapping[str, Any]) -> RunConfig:
 
 def _parse_geometry(data: Mapping[str, Any]) -> GeometryConfig:
     path = "geometry"
-    _reject_unknown(data, path, {"format", "file", "surfaces"})
+    _reject_unknown(data, path, {"format", "file", "surfaces", "vmec_nyquist_option"})
+    if "vmec_nyquist_option" in data and data.get("format") != "vmec":
+        _fail(f"{path}.vmec_nyquist_option", data["vmec_nyquist_option"], "no such key unless format = \"vmec\"",
+              "Remove it; only a VMEC wout has Nyquist tables to choose from.")
     return GeometryConfig(
         format=_string(data, "format", path, required=True),
         file=Path(_string(data, "file", path, required=True)),
         surfaces=_number_tuple(data, "surfaces", path, required=True),
+        vmec_nyquist_option=_integer(data, "vmec_nyquist_option", path, default=2),
     )
 
 
@@ -889,7 +899,8 @@ def auto_resolution(
     """
     from dkx.auto_grid import choose_grid, field_shapes  # noqa: PLC0415
 
-    shapes = field_shapes(geometry.format, geometry.file, geometry.surfaces, base_directory or Path.cwd())
+    shapes = field_shapes(geometry.format, geometry.file, geometry.surfaces, base_directory or Path.cwd(),
+                          geometry.vmec_nyquist_option)
     return choose_grid(species, shapes)
 
 
@@ -1038,6 +1049,8 @@ def _validate_case(case: Case) -> None:
         )
     _is_boolean("run.progress", case.run.progress)
     _choice("geometry.format", case.geometry.format, ("vmec", "boozer", "analytic"))
+    options = (1, 2) if case.geometry.format == "vmec" else (2,)
+    _choice("geometry.vmec_nyquist_option", case.geometry.vmec_nyquist_option, options)
     if not case.geometry.surfaces:
         _fail(
             "geometry.surfaces",

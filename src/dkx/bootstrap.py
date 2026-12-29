@@ -27,12 +27,16 @@ Two terms, one per derivative lane of ``vmex.optimize``:
 
 from __future__ import annotations
 
+import os
 import tempfile
 import warnings
 from dataclasses import dataclass, field, replace
+from functools import lru_cache, partial
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, NamedTuple, Sequence
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 
 from dkx.units import PARALLEL_CURRENT
@@ -41,9 +45,9 @@ __all__ = ["DEFAULT_COLLISION_OPERATOR", "DEFAULT_ER_BRACKET", "DEFAULT_RESOLUTI
            "KineticBootstrapCurrent", "KineticBootstrapMismatch",
            "plot_kinetic_bootstrap_current"]  # fmt: skip
 
-#: Grid for one bootstrap-current solve.  Nxi >= Nzeta because the Legendre
-#: resolution is what limits accuracy at low collisionality; Nx=5 is the
-#: smallest speed grid that keeps the current converged for these profiles.
+#: Grid for one bootstrap-current solve: a starting point, not a converged grid.
+#: At low collisionality and ``E_r = 0`` a precise-QA surface needs more ``n_theta`` and ``n_xi``,
+#: a QH one more ``n_xi`` (docs/physics/reduced_models.md).
 DEFAULT_RESOLUTION: dict[str, int] = {"n_theta": 21, "n_zeta": 31, "n_xi": 32, "n_x": 5}
 
 #: ``E_r`` values (kV/m) bracketing the ion root, used only when the ambipolar
@@ -53,25 +57,12 @@ DEFAULT_ER_BRACKET: tuple[float, ...] = (-8.0, -4.0, -2.0, -1.0, -0.4, 0.4, 1.0,
 #: The full linearized Fokker-Planck operator, and not a cheaper one.  The
 #: bootstrap current *is* the parallel-momentum moment, which is exactly what
 #: pitch-angle scattering gets wrong: it has no momentum-restoring term.
-#: Measured against Redl on the finite-beta precise-QA equilibrium
-#: ``wout_LandremanPaul2021_QA_beta2p5_bootstrap`` at s = 0.25/0.5/0.75, with
-#: profiles fixed by that equilibrium's own p(0):
-#:
-#: ===========================  ======================  =======
-#: ``collisionOperator``        ratio to Redl           cost
-#: ===========================  ======================  =======
-#: 1 (pitch-angle scattering)   1.47, 1.42, 1.35        29 s
-#: 3 (Sugama)                   0.74, 0.77, 0.80        62 s
-#: **0 (Fokker-Planck)**        **0.93, 0.95, 0.98**    56 s
-#: ===========================  ======================  =======
-#:
-#: Redl is a fit to Fokker-Planck calculations, so 2-7% is the agreement to
-#: expect and 35-47% is a bias, not a physical difference.  Under 2x the cost
-#: buys it.  The traced term's "1.5-1.6x Redl" (``examples/advanced``) is the
-#: same bias on the optimized equilibrium at its coarse traced grid.  With
-#: n0 = 2e20 m^-3 and the equilibrium's own p(0) (T0 = 11 keV), at this
-#: resolution, PAS is 1.85x and 1.28x full Fokker-Planck at s = 0.25 and 0.75 and
-#: the momentum-corrected PAS route (``dkx.momentum_correction``) 0.89x and 0.93x.
+#: On ``wout_LandremanPaul2021_QA_beta2p5_bootstrap`` at s = 0.75, with n0 =
+#: 2e20 m^-3, T0 = 11.25 keV, E_r = 0 and ``21 x 31 x 32 x 5``, pitch-angle
+#: scattering gives 1.28x the full Fokker-Planck current and the
+#: momentum-corrected route (``dkx.momentum_correction``) 0.93x. The traced
+#: pitch-angle row in ``examples/advanced`` is 1.5-1.6x Redl on its own
+#: equilibrium and coarser grid.
 DEFAULT_COLLISION_OPERATOR: int = 0
 
 #: A fixed scale of 1 MA T/m^2 keeps each residual in VMEX plotting units
@@ -86,6 +77,7 @@ _TEMPLATE = """&general
   geometryScheme = 5
   equilibriumFile = "{equilibrium}"
   VMECRadialOption = 0
+  VMEC_Nyquist_option = 2
   inputRadialCoordinate = 3
   rN_wish = {r_n:.10g}
 /
@@ -112,7 +104,7 @@ _TEMPLATE = """&general
   Nx = {n_x}
   solverTolerance = 1d-8
 /
-&otherNumericalParameters
+&otherNumericalParameters{angles}
 /
 &preconditionerOptions
 /
@@ -160,9 +152,14 @@ class KineticBootstrapCurrent:
     ``er_kV_per_m`` is the prescribed radial electric field; the default of zero
     is the standard choice for a bootstrap-current objective, because
     :math:`\\langle j_\\parallel B\\rangle` depends on :math:`E_r` far more
-    weakly than the radial fluxes do.  Set ``ambipolar=True`` to solve for the
+    weakly than the radial fluxes do.  The grid error is not smaller there: on a
+    precise-QA surface it is largest at zero field.  Set ``ambipolar=True`` to solve for the
     ambipolar root at every surface instead --- physically the better answer
     for regular stellarator roots, and ``len(er_values)`` times the cost.
+
+    ``spectral_angles=True`` solves with Fourier derivatives in both angles instead of
+    fourth-order finite differences.  With ``n_xi = 48`` this is more accurate than the
+    default grid, not a converged one (docs/physics/reduced_models.md).
     """
 
     profiles: Any
@@ -174,6 +171,7 @@ class KineticBootstrapCurrent:
     reference_current: float = DEFAULT_REFERENCE_CURRENT
     collision_operator: int = DEFAULT_COLLISION_OPERATOR
     verbose: bool = False
+    spectral_angles: bool = False
 
     name = "j_boot_dkx"
 
@@ -183,6 +181,7 @@ class KineticBootstrapCurrent:
         if not np.isfinite(self.reference_current) or self.reference_current <= 0.0:
             raise ValueError("reference_current must be finite and positive.")
         self._cache: tuple[Any, np.ndarray] | None = None
+        self._grid_warned = False
 
     # -- plasma and deck ------------------------------------------------------
 
@@ -221,6 +220,7 @@ class KineticBootstrapCurrent:
         return _TEMPLATE.format(
             equilibrium=str(equilibrium), r_n=float(np.sqrt(max(s, 0.0))), er=float(er),
             collision_operator=int(self.collision_operator),
+            angles="\n  thetaDerivativeScheme = 0\n  zetaDerivativeScheme = 0" if self.spectral_angles else "",
             **self.plasma_at(float(s), a_hat=a_hat), **self.resolution,
         )  # fmt: skip
 
@@ -283,16 +283,48 @@ class KineticBootstrapCurrent:
             return cached[1]
         with tempfile.TemporaryDirectory() as work:
             path = self._wout_path(eq, Path(work))
+            self._warn_if_coarse(path)
             values = np.array([self._one_surface(path, float(s), Path(work))
                                for s in self.surfaces], dtype=float)  # fmt: skip
         self._cache = (eq, values)
         return values
 
+    def _warn_if_coarse(self, equilibrium: Path) -> None:
+        """Warn, once, at the first equilibrium on which the grid is below what the automatic-resolution rule asks for.
+
+        Until then every new equilibrium is read again, about 20 ms for three surfaces.
+        """
+        if self._grid_warned:
+            return
+        import warnings  # noqa: PLC0415
+
+        from dkx.auto_grid import choose_grid, field_shapes  # noqa: PLC0415
+        from dkx.config import SpeciesConfig  # noqa: PLC0415
+
+        shapes = field_shapes("vmec", equilibrium.resolve(), [float(s) for s in self.surfaces], Path.cwd())
+        if shapes is None:  # unreadable: the solve reports that itself
+            return
+        ne, te, ti = ([_polynomial(c, float(s))[0] for s in self.surfaces] for c in
+                      (self.profiles.ne_coeffs, self.profiles.Te_coeffs, self.profiles.Ti_coeffs))
+        density = tuple(ne)
+        grid = choose_grid([SpeciesConfig("ion", 1.0, 1.0, density, tuple(t / 1e3 for t in ti)),
+                            SpeciesConfig("electron", -1.0, 5.4858e-4, density, tuple(t / 1e3 for t in te))], shapes)
+        used = tuple(self.resolution[key] for key in ("n_theta", "n_zeta", "n_xi", "n_x"))
+        if any(have < want for have, want in zip(used, grid.sizes)):
+            wanted = f" (about {grid.pitch_wanted:.0f} pitch modes)" if grid.beyond_ladder else ""
+            warnings.warn(
+                f"KineticBootstrapCurrent solves on {used} (n_theta, n_zeta, n_xi, n_x), below the {grid.sizes} the "
+                f"automatic-resolution rule asks for on these surfaces{wanted}; <j.B> may not be converged. "
+                "That grid may not be enough either: the rule estimates n_xi from the collisionality, not the n_theta "
+                "that finite-difference angles need (see `spectral_angles`). Refine `resolution` one direction at a time, "
+                "n_theta first, then n_xi, and compare.", UserWarning, stacklevel=3)
+            self._grid_warned = True  # only now: an unreadable file or a warning raised as an error leaves it to do
+
     @staticmethod
     def _wout_path(eq: Any, work: Path) -> Path:
         """A wout on disk for ``eq``, written only when it is not already a file."""
         if isinstance(eq, (str, Path)):
-            return Path(eq)
+            return Path(eq).expanduser()
         from vmex import write_wout  # noqa: PLC0415
 
         return Path(write_wout(work / "wout_objective.nc", getattr(eq, "wout", eq)))
@@ -304,7 +336,7 @@ class KineticBootstrapCurrent:
         from dkx.run import run_profile  # noqa: PLC0415
 
         deck = work / f"in_{s:.6f}.namelist"
-        a_hat = _minor_radius(equilibrium)
+        a_hat, width = _minor_radius(equilibrium), 0.0
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
@@ -328,7 +360,7 @@ class KineticBootstrapCurrent:
                     root = self._ion_root(er, current)
                     if root is None:
                         return float("nan")
-                    value = self._refined_root_current(deck, er, current, j_par, root)
+                    value, width = self._refined_root_current(deck, er, current, j_par, root)
                 else:
                     deck.write_text(
                         self.namelist(equilibrium, s, er=self.er_kV_per_m, a_hat=a_hat))
@@ -340,17 +372,20 @@ class KineticBootstrapCurrent:
             if self.verbose:
                 print(f"  {self.name}: s={s:.3f} unavailable ({type(exc).__name__}: {exc})")
             return float("nan")
+        if width:
+            warnings.warn(f"{self.name}: ambipolar E_r at s={s:.3f} not converged after the refinement solves; "
+                          f"J_r changes sign within {width:.2g} kV/m", UserWarning, stacklevel=2)
         return value * PARALLEL_CURRENT
 
     @staticmethod
     def _refined_root_current(deck: Path, er: np.ndarray, current: np.ndarray,
-                              j_par: np.ndarray, root: float) -> float:
-        """``FSABjHat`` solved at the Brent-refined root, not interpolated in a wide bracket.
+                              j_par: np.ndarray, root: float) -> tuple[float, float]:
+        """``FSABjHat`` solved at the Brent-refined root, and the width in kV/m of an unconverged root, else 0.
 
         The bracket root is refined by :func:`dkx.representative._refine_root`
         (the radial scan's refinement, same budget and tolerances).  The
-        current is read from the refining solve closest to ``J_r = 0``; when
-        no refining solve was needed or admitted, it is interpolated.
+        current is read from the solve at the returned field; when no refining
+        solve was needed or admitted, it is interpolated.
         """
         from dkx.api import batched_er_scan  # noqa: PLC0415
         from dkx.representative import _refine_root  # noqa: PLC0415
@@ -363,12 +398,12 @@ class KineticBootstrapCurrent:
             admitted = ok.dtype == np.dtype(bool) and bool(np.all(ok)) and np.isfinite(jx)
             return (fx if admitted else float("nan")), jx
 
-        refined, evals = _refine_root(one, er, current, root)
+        refined, evals, width = _refine_root(one, er, current, root)
         for x, fx, jx in evals:
             if x == refined and np.isfinite(fx):
-                return float(jx)
+                return float(jx), width
         order = np.argsort(er)
-        return float(np.interp(refined, er[order], j_par[order]))
+        return float(np.interp(refined, er[order], j_par[order])), width
 
     @staticmethod
     def _ion_root(er: np.ndarray, radial_current: np.ndarray) -> float | None:
@@ -391,11 +426,12 @@ class KineticBootstrapCurrent:
 #: angular grid is not converged here: refine ``Ntheta``/``Nzeta`` next.
 DEFAULT_TRACED_RESOLUTION: dict[str, int] = {"Ntheta": 11, "Nzeta": 11, "Nxi": 48, "NL": 4, "Nx": 4}
 #: Grid of the ambipolar row (spectral angles).  At a prescribed ``E_r`` of -5 and -1 kV/m
-#: (beta = 1.5%), ``<j.B>`` on quasi-axisymmetric, quasi-helical and tokamak fields is within
-#: 2.3% of finer grids at s = 0.6, 8% at s = 0.3 and 16% at s = 0.19; ``Nx = 7`` brings all
-#: three within 4%.  For fields with a small bootstrap current, such as quasi-isodynamic ones,
-#: pass a finer ``resolution`` until :meth:`KineticBootstrapMismatch.check_grid` no longer warns.
-DEFAULT_AMBIPOLAR_RESOLUTION: dict[str, int] = {"Ntheta": 9, "Nzeta": 9, "Nxi": 32, "NL": 4, "Nx": 5}
+#: (beta = 1.5%), ``<j.B>`` with ``Nx = 5`` on quasi-axisymmetric, quasi-helical and tokamak
+#: fields is within 2.3% of finer grids at s = 0.6, 8% at s = 0.3 and 16% at s = 0.19; the
+#: default ``Nx = 7`` brings all three within 4%.  For fields with a small bootstrap current,
+#: such as quasi-isodynamic ones, pass a finer ``resolution`` until
+#: :meth:`KineticBootstrapMismatch.check_grid` no longer warns.
+DEFAULT_AMBIPOLAR_RESOLUTION: dict[str, int] = {"Ntheta": 9, "Nzeta": 9, "Nxi": 32, "NL": 4, "Nx": 7}
 
 def batched_with_reverse_jvp(function: Any, stacked: Any) -> Any:
     """``jit(vmap(function))(stacked, a, b)`` over axis 0 of ``stacked`` and ``a``, ``b`` shared.
@@ -407,23 +443,207 @@ def batched_with_reverse_jvp(function: Any, stacked: Any) -> Any:
     then pays one adjoint solve per row, not one tangent solve per dof, and
     compiles the reverse pass once instead of a batched forward one.
     """
-    import jax  # noqa: PLC0415
-    import jax.numpy as jnp  # noqa: PLC0415
+    return jax.jit(partial(_reverse_jvp_rows(function), stacked))
 
+
+def _reverse_jvp_rows(function: Any) -> Any:
+    """``rows(stacked, a, b)`` of :func:`batched_with_reverse_jvp`; a tangent on ``stacked`` is ignored."""
     batched = jax.vmap(function, (0, 0, None))
     gradients = jax.vmap(jax.value_and_grad(function, (1, 2)), (0, 0, None))
 
     @jax.custom_jvp
-    def rows(a: Any, b: Any) -> Any:
+    def rows(stacked: Any, a: Any, b: Any) -> Any:
         return batched(stacked, a, b)
 
     @rows.defjvp
     def _(primals: tuple, tangents: tuple) -> tuple:
-        value, derivative = gradients(stacked, *primals)
+        value, derivative = gradients(*primals)
         dot = lambda d, t: jnp.sum((d * t).reshape(value.size, -1), axis=1)  # noqa: E731
-        return value, sum(jax.tree_util.tree_leaves(jax.tree_util.tree_map(dot, derivative, tangents)))
+        return value, sum(jax.tree_util.tree_leaves(jax.tree_util.tree_map(dot, derivative, tangents[1:])))
 
-    return jax.jit(rows)
+    return rows
+
+
+# The compiled programs of the kinetic rows.  They belong to the module, not to an object:
+# templates, spectra and fields are arguments, so every object and surface of the same sizes
+# and options shares one program, and no program keeps an object alive.
+
+
+class _RowOptions(NamedTuple):
+    """What the row programs hold fixed; a change compiles again."""
+
+    nfp: int
+    signgs: int
+    xm: tuple[int, ...]
+    xn: tuple[int, ...]
+    boozer: Any  # BoozerConfig
+    tol: float
+    environment: tuple[str | None, ...]  # settings the solver reads while it is compiled
+
+
+@lru_cache(maxsize=8)
+def _boozer_plan(nfp: int, xm: tuple[int, ...], xn: tuple[int, ...], config: Any) -> Any:
+    from booz_xform_jax.jax_api import prepare_booz_xform_plan  # noqa: PLC0415
+
+    m, n = np.asarray(xm), np.asarray(xn)
+    with jax.ensure_compile_time_eval():  # host constants, even under an outer jit
+        return prepare_booz_xform_plan(nfp=nfp, asym=False, xm=m, xn=n, xm_nyq=m, xn_nyq=n, config=config)
+
+
+_TABLE_MODES: dict[Any, tuple[tuple[int, ...], tuple[int, ...]]] = {}
+
+
+def _table_modes(state: Any, rt: Any) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """Mode numbers of VMEX's field tables, which depend on the resolution only."""
+    if rt.resolution not in _TABLE_MODES:
+        from vmex.core.boozer_tables import boozer_input_tables  # noqa: PLC0415
+
+        def note(st: Any, runtime: Any) -> None:
+            tables = boozer_input_tables(st, runtime, 1)
+            _TABLE_MODES[rt.resolution] = tuple(tuple(np.asarray(tables[k]).tolist()) for k in ("xm", "xn"))
+
+        jax.eval_shape(note, state, rt)
+    return _TABLE_MODES[rt.resolution]
+
+
+@jax.jit
+def _row_tables(state: Any, rt: Any, rows: Any) -> tuple[dict, Any]:
+    """Field spectra of the half-mesh ``rows`` and ``|psi_a|``."""
+    from vmex.core.boozer_tables import boozer_input_tables  # noqa: PLC0415
+
+    # |psi_a| = |phi_edge|/(2 pi) in Wb/rad, as VMEX's bootstrap lane forms it.
+    s_full = jnp.asarray(rt.setup.s_full)
+    psi_a = jnp.abs((s_full[1] - s_full[0]) * jnp.sum(jnp.asarray(rt.setup.phipf)[1:]))
+    tables = [boozer_input_tables(state, rt, row) for row in rows]
+    names = ("rmnc", "zmns", "lmns", "bmnc", "bsubumnc", "bsubvmnc", "iota")
+    return {k: jnp.stack([jnp.asarray(t[k]) for t in tables]) for k in names}, psi_a
+
+
+@jax.jit
+def _vmec_current(state: Any, rt: Any, s_rows: Any) -> Any:
+    """The equilibrium's own ``<j.B>`` on the rows."""
+    from vmex.core.bootstrap import vmec_j_dot_B  # noqa: PLC0415
+
+    return vmec_j_dot_B(state, rt, surfaces=s_rows)
+
+
+def _row_operator(options: _RowOptions, template: Any, spectrum: dict, psi: Any) -> Any:
+    from booz_xform_jax.jax_api import booz_xform_jax_impl  # noqa: PLC0415
+
+    from dkx.workflows.geometry_adapters import (  # noqa: PLC0415
+        PSI_A_HAT_LEAVES,
+        _on_boozer_surface,
+    )
+
+    plan = _boozer_plan(options.nfp, options.xm, options.xn, options.boozer)
+    xm, xn = jnp.asarray(options.xm), jnp.asarray(options.xn)
+    booz = booz_xform_jax_impl(
+        **{k: v[None] for k, v in spectrum.items()},
+        xm=xm, xn=xn, xm_nyq=xm, xn_nyq=xn, constants=plan.constants, grids=plan.grids, plan=plan,
+    )  # fmt: skip
+    g, i, iota = booz["bvco_b"][0], booz["buco_b"][0], booz["iota_b"][0]
+    # The template holds d/ds gradients (psiAHat = 1); dividing by
+    # |psi_a| and converting the handedness gives the signed psiAHat
+    # of boozer_route_psi_a_hat, traced.
+    # _setup checked the template's field periods; here it is traced.
+    return _on_boozer_surface(
+        replace(template, **{leaf: getattr(template, leaf) / psi for leaf in PSI_A_HAT_LEAVES}),
+        bmnc_b=booz["bmnc_b"][0], ixm_b=np.asarray(plan.grids.xm_b),
+        ixn_b=np.asarray(plan.grids.xn_b), nfp=options.nfp, iota=iota, g_hat=g, i_hat=i,
+        signgs=options.signgs)  # fmt: skip
+
+
+def _evaluate(tol: float, op: Any) -> tuple[Any, Any]:
+    """Radial current and ``<j.B>`` of one solve."""
+    from dkx.run import profile_moments_from_operator  # noqa: PLC0415
+    from dkx.solve import solve  # noqa: PLC0415
+
+    # tier1_keep_lowest = Nxi keeps every Legendre block, so the
+    # solution satisfies the original equation, not a truncation.
+    solved = solve(op, op.rhs(), method="auto", tol=tol,
+                   differentiable=True, tier1_keep_lowest=op.n_xi, emit=None)  # fmt: skip
+    moments = profile_moments_from_operator(op, solved.x.reshape(-1))
+    radial = jnp.dot(jnp.asarray(op.z_s), moments["particleFlux_vm_psiHat"])
+    return radial, moments["FSABjHat"].reshape(()) * PARALLEL_CURRENT
+
+
+def _row_current(options: _RowOptions, inputs: tuple, spectrum: dict, psi: Any) -> Any:
+    from dkx.er import operator_at_er  # noqa: PLC0415
+
+    template, friction = inputs
+    spectrum = dict(spectrum)
+    root = spectrum.pop("root", None)
+    operator = _row_operator(options, template, spectrum, psi)
+    if friction is not None:
+        from dkx.momentum_correction import momentum_corrected_solve  # noqa: PLC0415
+
+        # One split: <j.B> moves by under 0.4% with more passes (E* <= 0.27).
+        corrected = momentum_corrected_solve(operator, friction=friction, n_sonine=3,
+                                             tol=options.tol, iterations=0)  # fmt: skip
+        return corrected.fsab_j * PARALLEL_CURRENT
+    if root is None:
+        return _evaluate(options.tol, operator)[1]
+    # Implicit-function theorem at the root E*, with the slopes of the
+    # last Newton step: d<j.B>/dp = j_p - j_E J_p / J_E, one adjoint solve.
+    e, d_r, d_b = root
+    j_r, j_b = _evaluate(options.tol, operator_at_er(
+        operator, e, dphi_per_er=jax.lax.stop_gradient(operator.dphi_hat_dpsi_hat_kinetic)))
+    return j_b - d_b * j_r / d_r
+
+
+@partial(jax.jit, static_argnums=0)
+def _row_currents(options: _RowOptions, stacked: tuple, spectra: dict, psi: Any) -> Any:
+    """``<j.B>`` per row.  The surfaces share their shapes, so they are one batch axis of one
+    compiled program rather than an unrolled loop."""
+    return _reverse_jvp_rows(partial(_row_current, options))(stacked, spectra, psi)
+
+
+@partial(jax.jit, static_argnums=(0, 1))
+def _row_roots(options: _RowOptions, search: tuple, stacked: tuple, spectra: dict, psi: Any, er0: Any) -> tuple:
+    """Ambipolar roots per row.  A program of its own, run from the host: the one VMEX
+    differentiates then holds no iteration, only one solve per surface."""
+
+    def one(inputs: tuple, spectrum: dict, e0: Any) -> tuple:
+        operator = _row_operator(options, inputs[0], spectrum, psi)
+        return _newton(search, partial(_evaluate, options.tol), operator, e0)
+
+    return jax.vmap(one)(stacked, spectra, er0)
+
+
+def _newton(search: tuple, evaluate: Any, operator: Any, er0: Any) -> tuple:
+    r"""Ambipolar ``E_r`` of one surface by damped Newton: ``(E_r, dJ_r/dE, d<j.B>/dE, converged)``.
+
+    ``evaluate(op)`` returns the radial current :math:`J_r` and
+    :math:`\langle j\cdot B\rangle` from one solve.  The electric field
+    enters linearly (:func:`dkx.er.operator_at_er`), so each iteration is one
+    forward-mode solve.  A step that raises :math:`|J_r|` is halved toward
+    the last good point, which keeps the iteration on the root it started
+    from (the previous one) instead of jumping to another branch.  The slopes
+    are those of the last step, less than ``er_tol`` from the returned point.
+    """
+    from dkx.er import operator_at_er  # noqa: PLC0415
+
+    er_tol, er_max_step, er_iterations = search
+    dphi_per_er = operator.dphi_hat_dpsi_hat_kinetic  # built at the reference E_r = 1 kV/m
+
+    def step(carry: tuple) -> tuple:
+        e, e_good, j_good, i, _, _, _ = carry
+        (j_r, _), (d_r, d_b) = jax.jvp(
+            lambda x: evaluate(operator_at_er(operator, x, dphi_per_er=dphi_per_er)),
+            (e,), (jnp.ones_like(e),))
+        newton = jnp.where(jnp.isfinite(j_r / d_r), -j_r / d_r, 0.0)
+        gap = jnp.where(jnp.isfinite(j_r / d_r), jnp.abs(newton), jnp.inf)  # distance to the root
+        worse = (i > 0) & (jnp.abs(j_r) > jnp.abs(j_good))
+        e_new = jnp.where(worse, 0.5 * (e + e_good),
+                          e + jnp.clip(newton, -er_max_step, er_max_step))
+        e_good, j_good = jnp.where(worse, e_good, e), jnp.where(worse, j_good, j_r)
+        return e_new, e_good, j_good, i + 1, gap, d_r, d_b
+
+    zero = jnp.zeros_like(er0)
+    e, _, _, _, gap, d_r, d_b = jax.lax.while_loop(
+        lambda c: (c[4] > er_tol) & (c[3] < er_iterations), step,
+        (er0, er0, zero, 0, jnp.full_like(er0, jnp.inf), zero, zero))
+    return e, d_r, d_b, gap <= er_tol
 
 
 class KineticBootstrapMismatch:
@@ -457,8 +677,10 @@ class KineticBootstrapMismatch:
     equilibrium, where VMEX's field tables live; :meth:`current_profiles`
     reports the row values.  The per-row operator templates and the Boozer
     plan are built on the host the first time a radial grid and mode set are
-    seen and cached, so a traced call is pure arithmetic: one compiled program
-    for all surfaces, whose forward derivative applies the reverse-mode
+    seen and cached, so a traced call is pure arithmetic.  The compiled programs
+    belong to the module and take the surface data as arguments: an object with
+    the same sizes and options runs them without compiling again.  All
+    surfaces go through one program, whose forward derivative applies the reverse-mode
     Jacobian (one adjoint solve per surface) to every tangent.
 
     **Collision operator.**  The default, pitch-angle scattering
@@ -467,7 +689,7 @@ class KineticBootstrapMismatch:
     term, and ``<j.B>`` is a parallel-momentum moment: it overestimates Redl
     by 1.35-1.47x on the precise-QA ``beta = 2.5 %`` equilibrium at the host
     term's resolution (``DEFAULT_COLLISION_OPERATOR``) and by 1.5-1.6x on the
-    optimized QA equilibrium at the coarse ``11 x 11 x 16 x 4`` traced grid of
+    optimized QA equilibrium at the coarse ``11 x 11 x 16 x 5`` traced grid of
     ``examples/advanced`` -- the same bias on a different equilibrium and grid.
     ``collision_model="pas+momentum_correction"`` keeps the structured PAS route
     and restores momentum by the Sugama-Nishimura moment method
@@ -531,8 +753,8 @@ class KineticBootstrapMismatch:
         er_iterations: int = 16,
         spectral_angles: bool = False,
         minor_radius: float = 1.0,
-        mboz: int = 6,
-        nboz: int = 6,
+        mboz: int = 10,
+        nboz: int = 10,
         tol: float = 1.0e-10,
     ) -> None:
         self.profiles = profiles
@@ -565,11 +787,7 @@ class KineticBootstrapMismatch:
         self.tol = float(tol)
         self._templates: dict[tuple[int, int], tuple[np.ndarray, np.ndarray, list[Any]]] = {}
         self._friction: dict[tuple[int, int], list[Any]] = {}
-        self._plans: dict[tuple[Any, ...], Any] = {}
-        self._chains: dict[tuple[Any, ...], Any] = {}
-        self._roots: dict[tuple[Any, ...], Any] = {}
-        self._eager: tuple[Any, Any] = (None, None)
-        self._stager: tuple[Any, ...] = (None, None, None)
+        self._stacked: dict[tuple[int, int], tuple] = {}
 
     def _er_at(self, s: float) -> float:
         """Prescribed ``E_r`` [kV/m] on the row at ``s``: a number or a callable of ``s``."""
@@ -618,32 +836,22 @@ class KineticBootstrapMismatch:
     def _setup(self, ns: int, nfp: int) -> tuple[np.ndarray, np.ndarray, list[Any]]:
         """Host-side rows and operators for an ``ns``-point grid of an ``nfp``-period equilibrium."""
         if (ns, nfp) not in self._templates:
-            import jax  # noqa: PLC0415
+            from dkx.workflows.geometry_adapters import _require_field_periods  # noqa: PLC0415
 
             rows, s_rows = self.rows(ns)
             with jax.ensure_compile_time_eval():  # host constants, even when first seen under a trace
                 templates = [self._template(float(s), nfp=nfp) for s in s_rows]
-            if self.momentum_correction:
-                from dkx.momentum_correction import friction_drives  # noqa: PLC0415
+                for template in templates:
+                    _require_field_periods(template, nfp)
+                if self.momentum_correction:
+                    from dkx.momentum_correction import friction_drives  # noqa: PLC0415
 
-                # Collisions are local: the friction needs species and speed
-                # grid only, so it is computed once per row on the template.
-                self._friction[ns, nfp] = [friction_drives(t, self._template(float(s), 0, nfp), 3)
-                                      for t, s in zip(templates, s_rows)]  # fmt: skip
+                    # Collisions are local: the friction needs species and speed
+                    # grid only, so it is computed once per row on the template.
+                    self._friction[ns, nfp] = [friction_drives(t, self._template(float(s), 0, nfp), 3)
+                                          for t, s in zip(templates, s_rows)]  # fmt: skip
             self._templates[ns, nfp] = (rows, s_rows, templates)
         return self._templates[ns, nfp]
-
-    def _plan(self, xm: np.ndarray, xn: np.ndarray, nfp: int) -> Any:
-        import jax  # noqa: PLC0415
-        from booz_xform_jax.jax_api import BoozerConfig, prepare_booz_xform_plan  # noqa: PLC0415
-
-        key = (nfp, xm.tobytes(), xn.tobytes())
-        if key not in self._plans:
-            with jax.ensure_compile_time_eval():  # host constants, even under an outer jit
-                self._plans[key] = prepare_booz_xform_plan(
-                    nfp=nfp, asym=False, xm=xm, xn=xn, xm_nyq=xm, xn_nyq=xn,
-                    config=BoozerConfig.from_env(mboz=self.mboz, nboz=self.nboz))  # fmt: skip
-        return self._plans[key]
 
     # -- traced evaluation ----------------------------------------------------
 
@@ -654,132 +862,52 @@ class KineticBootstrapMismatch:
         its roots from ``er_initial`` inside the traced program.  The last item is
         ``None`` without ``ambipolar``; supplied roots count as converged where finite.
         """
-        import jax  # noqa: PLC0415
-        import jax.numpy as jnp  # noqa: PLC0415
-
         s_full, found = np.asarray(rt.setup.s_full), None
-        if not any(isinstance(v, jax.core.Tracer) for v in jax.tree_util.tree_leaves(state)):
-            # An eager caller (VMEX's set-up preflight, a reporter) would
-            # dispatch the Boozer tables op by op; compile the whole row once
-            # per runtime instead.  The runtime is held so its id stays unique.
-            if self.ambipolar and roots is None:
-                roots = self.roots(state, rt)  # the host search records E_r and `unconverged`
-                found = (roots[0], self._converged.copy())
-            if self._eager[0] is not rt:
-                self._eager = (rt, jax.jit(lambda st, ro: self._kinetic(st, rt, ro)[1]))
-            s_rows = self._setup(int(s_full.size), int(rt.resolution.nfp))[1]
-            kinetic = self._eager[1](state, roots)
-        else:
-            key, s_rows, spectra, psi_a = self._stage(state, rt)
-            if self.ambipolar:
-                if roots is None:
-                    self._traced_search = True  # it cannot write back: electric_field() refuses
-                    sg = jax.lax.stop_gradient
-                    find, stacked = self._roots[key]
-                    *roots, ok = find(stacked, sg(spectra), sg(psi_a), jnp.full(s_rows.size, self.er_initial))
-                    found = (roots[0], ok & jnp.isfinite(roots[0]))
-                spectra = dict(spectra, root=tuple(jax.lax.stop_gradient(jnp.asarray(r)) for r in roots))
-            kinetic = self._chains[key](spectra, psi_a)
-            if found is not None:  # a search inside the program cannot raise: no value from a failed one
-                kinetic = kinetic * jnp.where(found[1], 1.0, jnp.nan)
+        traced = any(isinstance(v, jax.core.Tracer) for v in jax.tree_util.tree_leaves(state))
+        if self.ambipolar and roots is None and not traced:
+            roots = self.roots(state, rt)  # the host search records E_r and `unconverged`
+            found = (roots[0], self._converged.copy())
+        s_rows = self._setup(int(s_full.size), int(rt.resolution.nfp))[1]
+        options, stacked, spectra, psi_a = self._stage(state, rt)
+        traced_ok = None
+        if self.ambipolar:
+            if roots is None:
+                self._traced_search = True  # it cannot write back: electric_field() refuses
+                sg = jax.lax.stop_gradient
+                *roots, ok = _row_roots(options, self._search(), stacked, sg(spectra), sg(psi_a),
+                                        jnp.full(s_rows.size, self.er_initial))
+                traced_ok = ok & jnp.isfinite(roots[0])
+                found = (roots[0], traced_ok)
+            spectra = dict(spectra, root=tuple(jax.lax.stop_gradient(jnp.asarray(r)) for r in roots))
+        kinetic = _row_currents(options, stacked, spectra, psi_a)
+        if traced_ok is not None:  # a search inside the program cannot raise: no value from a failed one
+            kinetic = kinetic * jnp.where(traced_ok, 1.0, jnp.nan)
         if self.ambipolar and found is None:
             found = (roots[0], jnp.isfinite(jnp.asarray(roots[0])))
         return s_rows, kinetic, found
 
-    def _stage(self, state: Any, rt: Any) -> tuple[Any, np.ndarray, dict, Any]:
-        """``(key, s_rows, Boozer spectra, psi_a)`` of ``state``; builds the row programs of ``key``."""
-        import jax  # noqa: PLC0415
-        import jax.numpy as jnp  # noqa: PLC0415
-        from booz_xform_jax.jax_api import booz_xform_jax_impl  # noqa: PLC0415
-        from vmex.core.boozer_tables import boozer_input_tables  # noqa: PLC0415
+    def _search(self) -> tuple[float, float, int]:
+        return self.er_tol, self.er_max_step, self.er_iterations
 
-        from dkx.er import operator_at_er  # noqa: PLC0415
-        from dkx.run import profile_moments_from_operator  # noqa: PLC0415
-        from dkx.solve import solve  # noqa: PLC0415
-        from dkx.workflows.geometry_adapters import (  # noqa: PLC0415
-            PSI_A_HAT_LEAVES,
-            kinetic_operator_on_boozer_surface,
-        )
+    def _stage(self, state: Any, rt: Any) -> tuple[_RowOptions, tuple, dict, Any]:
+        """``(options, stacked templates, field spectra, psi_a)``: the arguments of the row programs."""
+        from booz_xform_jax.jax_api import BoozerConfig  # noqa: PLC0415
 
-        setup = rt.setup
-        s_full = np.asarray(setup.s_full)
-        nfp, signgs = int(rt.resolution.nfp), int(np.sign(setup.signgs))
-        rows, s_rows, templates = self._setup(int(s_full.size), nfp)
-        # |psi_a| = |phi_edge|/(2 pi) in Wb/rad, as VMEX's bootstrap lane forms it.
-        psi_a = jnp.abs((s_full[1] - s_full[0]) * jnp.sum(jnp.asarray(setup.phipf)[1:]))
-        tables = [boozer_input_tables(state, rt, int(row)) for row in rows]
-        xm, xn = np.asarray(tables[0]["xm"]), np.asarray(tables[0]["xn"])
-        names = ("rmnc", "zmns", "lmns", "bmnc", "bsubumnc", "bsubvmnc", "iota")
-        spectra = {k: jnp.stack([jnp.asarray(t[k]) for t in tables]) for k in names}
-        key = (int(s_full.size), nfp, signgs, xm.tobytes(), xn.tobytes())
-        if key not in self._chains:
-            plan = self._plan(xm, xn, nfp)
-            frictions = self._friction.get((int(s_full.size), nfp), [None] * len(rows))
+        from dkx.solve_common import _KRYLOV_BUDGET_ENV  # noqa: PLC0415
+        from dkx.structured_direct import _TIER1_BUDGET_ENV  # noqa: PLC0415
+
+        ns, nfp = int(np.asarray(rt.setup.s_full).size), int(rt.resolution.nfp)
+        rows, _, templates = self._setup(ns, nfp)
+        if (ns, nfp) not in self._stacked:
+            frictions = self._friction.get((ns, nfp), [None] * len(rows))
             with jax.ensure_compile_time_eval():  # constants, even under an outer trace
-                stacked = jax.tree_util.tree_map(
-                    lambda *v: jnp.stack(v), *zip(templates, frictions, range(len(rows))))
-
-            def operator_of(template: Any, spectrum: dict, psi: Any) -> Any:
-                booz = booz_xform_jax_impl(
-                    **{k: v[None] for k, v in spectrum.items()},
-                    xm=jnp.asarray(xm), xn=jnp.asarray(xn), xm_nyq=jnp.asarray(xm),
-                    xn_nyq=jnp.asarray(xn), constants=plan.constants, grids=plan.grids, plan=plan,
-                )  # fmt: skip
-                g, i, iota = booz["bvco_b"][0], booz["buco_b"][0], booz["iota_b"][0]
-                # The template holds d/ds gradients (psiAHat = 1); dividing by
-                # |psi_a| and converting the handedness gives the signed psiAHat
-                # of boozer_route_psi_a_hat, traced.
-                return kinetic_operator_on_boozer_surface(
-                    replace(template, **{leaf: getattr(template, leaf) / psi
-                                         for leaf in PSI_A_HAT_LEAVES}),
-                    bmnc_b=booz["bmnc_b"][0], ixm_b=np.asarray(plan.grids.xm_b),
-                    ixn_b=np.asarray(plan.grids.xn_b), nfp=nfp, iota=iota, g_hat=g, i_hat=i,
-                    signgs=signgs)  # fmt: skip
-
-            # tier1_keep_lowest = Nxi keeps every Legendre block, so the
-            # solution satisfies the original equation, not a truncation.
-            def evaluate(op: Any) -> tuple[Any, Any]:
-                solved = solve(op, op.rhs(), method="auto", tol=self.tol,
-                               differentiable=True, tier1_keep_lowest=op.n_xi, emit=None)  # fmt: skip
-                moments = profile_moments_from_operator(op, solved.x.reshape(-1))
-                radial = jnp.dot(jnp.asarray(op.z_s), moments["particleFlux_vm_psiHat"])
-                return radial, moments["FSABjHat"].reshape(()) * PARALLEL_CURRENT
-
-            def surface(inputs: tuple, spectrum: dict, psi: Any) -> Any:
-                template, friction, _ = inputs
-                spectrum = dict(spectrum)
-                root = spectrum.pop("root", None)
-                operator = operator_of(template, spectrum, psi)
-                if friction is not None:
-                    from dkx.momentum_correction import momentum_corrected_solve  # noqa: PLC0415
-
-                    # One split: <j.B> moves by under 0.4% with more passes (E* <= 0.27).
-                    corrected = momentum_corrected_solve(operator, friction=friction, n_sonine=3,
-                                                         tol=self.tol, iterations=0)  # fmt: skip
-                    return corrected.fsab_j * PARALLEL_CURRENT
-                if root is None:
-                    return evaluate(operator)[1]
-                # Implicit-function theorem at the root E*, with the slopes of the
-                # last Newton step: d<j.B>/dp = j_p - j_E J_p / J_E, one adjoint solve.
-                e, d_r, d_b = root
-                j_r, j_b = evaluate(operator_at_er(
-                    operator, e, dphi_per_er=jax.lax.stop_gradient(operator.dphi_hat_dpsi_hat_kinetic)))
-                return j_b - d_b * j_r / d_r
-
-            def newton(inputs: tuple, spectrum: dict, psi: Any, er0: Any) -> tuple:
-                template, _, _ = inputs
-                operator = operator_of(template, dict(spectrum), psi)
-                return self._newton(evaluate, operator, er0)
-
-            if self.ambipolar:
-                # The root is found by a separate compiled program run from the host,
-                # so the program VMEX differentiates holds no iteration, only one
-                # solve per surface; the root persists across calls as the warm start.
-                self._roots[key] = (jax.jit(jax.vmap(newton, (0, 0, None, 0))), stacked)
-            # The surfaces share their shapes, so they are one batch axis of one
-            # compiled program rather than an unrolled loop.
-            self._chains[key] = batched_with_reverse_jvp(surface, stacked)
-        return key, s_rows, spectra, psi_a
+                self._stacked[ns, nfp] = jax.tree_util.tree_map(
+                    lambda *v: jnp.stack(v), *zip(templates, frictions))
+        options = _RowOptions(
+            nfp, int(np.sign(rt.setup.signgs)), *_table_modes(state, rt),
+            BoozerConfig.from_env(mboz=self.mboz, nboz=self.nboz), self.tol,
+            tuple(os.environ.get(name) for name in (_TIER1_BUDGET_ENV, _KRYLOV_BUDGET_ENV)))
+        return options, self._stacked[ns, nfp], *_row_tables(state, rt, rows)
 
     def roots(self, state: Any, rt: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Ambipolar roots of ``state`` on the host: ``(E_r, dJ_r/dE, d<j.B>/dE)`` per kinetic row.
@@ -789,43 +917,29 @@ class KineticBootstrapMismatch:
         then runs no root search, and keeps the warm start.  Raises unless the search converges
         on every surface.
         """
-        import jax  # noqa: PLC0415
-
         if not self.ambipolar:
             raise ValueError("roots() needs ambipolar=True")
-        if self._stager[0] is not rt:
-            box: dict = {}
-
-            def stage(st: Any) -> Any:
-                box["key"], _, spectra, psi = self._stage(st, rt)
-                return spectra, psi
-
-            self._stager = (rt, jax.jit(stage), box)
-        spectra, psi = self._stager[1](state)
-        find, stacked = self._roots[self._stager[2]["key"]]
-        return self._find_roots(find, stacked, spectra, psi, rt)
+        options, stacked, spectra, psi = self._stage(state, rt)
+        return self._find_roots(partial(_row_roots, options, self._search()), stacked, spectra, psi, rt)
 
     def cached_residuals(self, rt: Any) -> Any:
-        """``f(state)``: the residual vector, with the roots found on the host (warm-started) before the traced program.
+        """``f(state)``: the residual vector, with the roots found on the host (warm-started) before the row programs.
 
-        The program takes the roots as an argument, so JAX's persistent cache keeps it across
-        processes; ``jax.jvp``, ``jax.jacfwd`` and ``jax.linearize`` of ``f`` run the same program
+        The programs take the roots as an argument, so JAX's persistent cache keeps them across
+        processes; ``jax.jvp``, ``jax.jacfwd`` and ``jax.linearize`` of ``f`` run the same programs
         at the roots of the primal state.  ``f`` needs a concrete ``state``; inside a larger
         ``jit`` use :meth:`residuals_state` with ``roots`` as a traced argument.
         """
-        import jax  # noqa: PLC0415
-
-        program = jax.jit(lambda st, ro: self.residuals_state(st, rt, ro))
         find = (lambda st: self.roots(st, rt)) if self.ambipolar else (lambda st: None)
 
         @jax.custom_jvp
         def residuals(state: Any) -> Any:
-            return program(state, find(state))
+            return self.residuals_state(state, rt, find(state))
 
         @residuals.defjvp
         def _(primals: tuple, tangents: tuple) -> tuple:
             roots = find(primals[0])
-            return jax.jvp(lambda st: program(st, roots), primals, tangents)
+            return jax.jvp(lambda st: self.residuals_state(st, rt, roots), primals, tangents)
 
         return residuals
 
@@ -874,43 +988,6 @@ class KineticBootstrapMismatch:
                 "or run roots(state, rt) on the host")
         return int(np.sum(~self._converged))
 
-    def _newton(self, evaluate: Any, operator: Any, er0: Any) -> tuple:
-        r"""Ambipolar ``E_r`` of one surface by damped Newton: ``(E_r, dJ_r/dE, d<j.B>/dE, converged)``.
-
-        ``evaluate(op)`` returns the radial current :math:`J_r` and
-        :math:`\langle j\cdot B\rangle` from one solve.  The electric field
-        enters linearly (:func:`dkx.er.operator_at_er`), so each iteration is one
-        forward-mode solve.  A step that raises :math:`|J_r|` is halved toward
-        the last good point, which keeps the iteration on the root it started
-        from (the previous one) instead of jumping to another branch.  The slopes
-        are those of the last step, less than ``er_tol`` from the returned point.
-        """
-        import jax  # noqa: PLC0415
-        import jax.numpy as jnp  # noqa: PLC0415
-
-        from dkx.er import operator_at_er  # noqa: PLC0415
-
-        dphi_per_er = operator.dphi_hat_dpsi_hat_kinetic  # built at the reference E_r = 1 kV/m
-
-        def step(carry: tuple) -> tuple:
-            e, e_good, j_good, i, _, _, _ = carry
-            (j_r, _), (d_r, d_b) = jax.jvp(
-                lambda x: evaluate(operator_at_er(operator, x, dphi_per_er=dphi_per_er)),
-                (e,), (jnp.ones_like(e),))
-            newton = jnp.where(jnp.isfinite(j_r / d_r), -j_r / d_r, 0.0)
-            gap = jnp.where(jnp.isfinite(j_r / d_r), jnp.abs(newton), jnp.inf)  # distance to the root
-            worse = (i > 0) & (jnp.abs(j_r) > jnp.abs(j_good))
-            e_new = jnp.where(worse, 0.5 * (e + e_good),
-                              e + jnp.clip(newton, -self.er_max_step, self.er_max_step))
-            e_good, j_good = jnp.where(worse, e_good, e), jnp.where(worse, j_good, j_r)
-            return e_new, e_good, j_good, i + 1, gap, d_r, d_b
-
-        zero = jnp.zeros_like(er0)
-        e, _, _, _, gap, d_r, d_b = jax.lax.while_loop(
-            lambda c: (c[4] > self.er_tol) & (c[3] < self.er_iterations), step,
-            (er0, er0, zero, 0, jnp.full_like(er0, jnp.inf), zero, zero))
-        return e, d_r, d_b, gap <= self.er_tol
-
     def current_profiles(self, state: Any, rt: Any, roots: Any = None, *, with_roots: bool = False) -> tuple:
         """``(s, <j.B>_VMEX, <j.B>_DKX)`` in A T/m^2 on the kinetic rows.
 
@@ -922,16 +999,15 @@ class KineticBootstrapMismatch:
         """
         if with_roots and not self.ambipolar:
             raise ValueError("with_roots needs ambipolar=True")
-        from vmex.core.bootstrap import vmec_j_dot_B  # noqa: PLC0415
-
         s_rows, kinetic, found = self._kinetic(state, rt, roots)
-        return (s_rows, vmec_j_dot_B(state, rt, surfaces=s_rows), kinetic) + (found if with_roots else ())
+        return (s_rows, _vmec_current(state, rt, s_rows), kinetic) + (found if with_roots else ())
 
     def check_grid(self, state: Any, rt: Any, *, limit: float = 0.1) -> tuple[np.ndarray, np.ndarray]:
         """Solve on this grid and two finer ones and warn where ``<j.B>`` changes by more than ``limit``.
 
-        Both angles get 4 and then 8 more points and ``Nxi`` at least 64.  All three solves prescribe the
-        same ``E_r``; with ``ambipolar=True`` it is the root on this grid, without the first-order root
+        Both angles, ``mboz`` and ``nboz`` get 4 and then 8 more and ``Nxi`` at least 64.  The angle grid
+        drops the ``|B|`` harmonics it cannot hold, so a finer grid alone leaves the Boozer truncation in
+        place.  All three solves prescribe the same ``E_r``; with ``ambipolar=True`` it is the root on this grid, without the first-order root
         correction that :meth:`current_profiles` adds.  Returns ``s`` and ``<j.B>`` in A T/m^2, one row per
         grid, coarsest first; each change is relative to the finer value.  An unconverged root or a
         non-finite current raises.  Host only, for a final design: about 100 times the cost of one
@@ -952,7 +1028,7 @@ class KineticBootstrapMismatch:
                 resolution=dict(self.resolution, **dict(zip(("Ntheta", "Nzeta", "Nxi"), size))),
                 collision_operator=self.collision_operator,
                 collision_model="pas+momentum_correction" if self.momentum_correction else None,
-                minor_radius=self.minor_radius, mboz=self.mboz, nboz=self.nboz, tol=self.tol)  # fmt: skip
+                minor_radius=self.minor_radius, mboz=self.mboz + more, nboz=self.nboz + more, tol=self.tol)  # fmt: skip
             current.append(np.asarray(term._kinetic(state, rt)[1]))
             if not np.isfinite(current[-1]).all():
                 raise RuntimeError(f"the kinetic solve on the {size} grid failed at s = "
@@ -963,14 +1039,12 @@ class KineticBootstrapMismatch:
                          for x, column, ok in zip(s, j.T, settled.all(axis=0)) if not ok)
         if rows:
             warnings.warn(f"this grid does not resolve the bootstrap current: <j.B> [MA T/m^2] changes by more than "
-                          f"{limit:.0%} on finer grids ({rows}); refine Ntheta, Nzeta and Nxi until it stops "
+                          f"{limit:.0%} on finer grids ({rows}); refine Ntheta, Nzeta, Nxi, mboz and nboz until it stops "
                           "changing", stacklevel=2)
         return s, j
 
     def residuals_state(self, state: Any, rt: Any, roots: Any = None) -> Any:
         """Traceable residual vector; ``sum(r**2) = total``.  ``roots``: see :meth:`roots`."""
-        import jax.numpy as jnp  # noqa: PLC0415
-
         if not self.mismatch:
             return self._kinetic(state, rt, roots)[1] / DEFAULT_REFERENCE_CURRENT
         _, jv, jk = self.current_profiles(state, rt, roots)
@@ -979,8 +1053,6 @@ class KineticBootstrapMismatch:
 
     def total(self, state: Any, rt: Any, roots: Any = None) -> Any:
         """Scalar objective ``sum(residuals**2)``, for ``EquilibriumReporter``."""
-        import jax.numpy as jnp  # noqa: PLC0415
-
         r = self.residuals_state(state, rt, roots)
         return jnp.sum(r * r)
 

@@ -16,6 +16,7 @@ from ..runtime import configure as _configure_runtime
 
 _configure_runtime()
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -272,6 +273,37 @@ def convert_boozer_route_handedness(
     return replace(operator, **{leaf: getattr(operator, leaf) * sign for leaf in PSI_A_HAT_LEAVES})
 
 
+def _require_field_periods(template: Any, nfp: int) -> None:
+    """Raise unless ``template.ddzeta`` is a toroidal derivative over one of ``nfp`` periods.
+
+    One toroidal plane has no toroidal derivative, so it fits any ``nfp``.
+    """
+    from dkx.phase_space import _ANGLE_DERIVATIVE_SCHEME_MAP, _WIDENED_ANGLE_DERIVATIVE_SCHEME_MAP  # noqa: PLC0415
+    from dkx.phase_space_angles import uniform_periodic_diff_matrices  # noqa: PLC0415
+
+    if isinstance(nfp, bool) or not isinstance(nfp, (int, np.integer)) or nfp < 1:
+        raise ValueError(f"nfp must be a positive integer, got {nfp!r}")
+    if template.n_zeta == 1:
+        return
+    if isinstance(template.ddzeta, jax.core.Tracer):
+        raise ValueError(
+            "the template's field periods cannot be checked on a traced template: build it outside the "
+            "transformed function and close over it; only the spectrum and flux functions may be traced")
+    kept = np.asarray(template.ddzeta)
+    with jax.ensure_compile_time_eval():
+        for scheme in {*_ANGLE_DERIVATIVE_SCHEME_MAP.values(), *_WIDENED_ANGLE_DERIVATIVE_SCHEME_MAP.values()}:
+            try:
+                stencil = uniform_periodic_diff_matrices(
+                    n=template.n_zeta, x_min=0.0, x_max=2.0 * np.pi / nfp, scheme=scheme)[2]  # fmt: skip
+            except ValueError:  # too few points for this stencil
+                continue
+            if np.allclose(kept, np.asarray(stencil), rtol=0.0, atol=1e-9 * np.abs(kept).max()):
+                return
+    raise ValueError(
+        f"the template's toroidal derivative is not the one for nfp = {nfp}: build the template with {nfp} "
+        f"field periods (helicity_n = {nfp} for geometryScheme = 1, whose default is 10)")
+
+
 def kinetic_operator_on_boozer_surface(
     template: Any,
     *,
@@ -293,8 +325,22 @@ def kinetic_operator_on_boozer_surface(
     function, so a gradient flows from the kinetic solve back to the spectrum.
     The template's ``psiAHat`` must come from :func:`boozer_route_psi_a_hat`;
     or, with ``signgs`` given, be ``+|phi_edge|/(2 pi)``, and the handedness
-    is converted here by :func:`convert_boozer_route_handedness`.
+    is converted here by :func:`convert_boozer_route_handedness`.  The template
+    must have ``nfp`` field periods (``helicity_n = nfp`` for ``geometryScheme = 1``):
+    its toroidal derivative is kept, and any other number raises ``ValueError``.  So
+    does a traced template, which cannot be checked: close over a concrete one.  A
+    template with one toroidal plane has no toroidal derivative and fits any ``nfp``.
     """
+    _require_field_periods(template, nfp)
+    return _on_boozer_surface(template, bmnc_b=bmnc_b, ixm_b=ixm_b, ixn_b=ixn_b, nfp=nfp,
+                              iota=iota, g_hat=g_hat, i_hat=i_hat, signgs=signgs)  # fmt: skip
+
+
+def _on_boozer_surface(
+    template: Any, *, bmnc_b: Any, ixm_b: Any, ixn_b: Any, nfp: int,
+    iota: Any, g_hat: Any, i_hat: Any, signgs: int | None = None,
+) -> Any:
+    """:func:`kinetic_operator_on_boozer_surface` for a template whose field periods are already checked."""
     from dataclasses import replace  # noqa: PLC0415
 
     from dkx.magnetic_geometry import FluxSurfaceGeometry  # noqa: PLC0415

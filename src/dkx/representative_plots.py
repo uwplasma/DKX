@@ -482,6 +482,10 @@ def _species_labels(n: int, charges: Sequence[float] | None = None) -> list[str]
     return ["ions", "electrons"][:n] if n <= 2 else [f"species {i}" for i in range(n)]
 
 
+def _axisymmetric_reference(records: list[dict[str, Any]]) -> bool:
+    return all(p.get("evaluation_status") == "axisymmetric_reference" for p in records)
+
+
 def _panel_radial_bootstrap(ax, profiles: list[dict[str, Any]]) -> bool:
     """Bootstrap current and ambipolar E_r against radius, on twin axes.
 
@@ -533,10 +537,11 @@ def _panel_radial_bootstrap(ax, profiles: list[dict[str, Any]]) -> bool:
 
     twin = ax.twinx()
     prescribed = all("er_prescribed" in p for p in pts)
+    reference = _axisymmetric_reference(pts)
     all_roots = prescribed or all(
         bool(p.get("evaluation_is_root", "er_ambipolar" in p)) for p in pts)
     er = [p.get("er_ambipolar", p.get("er_evaluated", float("nan"))) for p in pts]
-    er_label = (r"$E_r$ (prescribed)" if prescribed else r"$E_r$ (ambipolar)" if all_roots
+    er_label = (r"$E_r$ (prescribed)" if prescribed else r"$E_r = 0$ (axisymmetric)" if reference else r"$E_r$ (ambipolar)" if all_roots
                 else r"$E_r$ (root / closest scanned)")  # fmt: skip
     twin.plot(r, er, "s--", ms=4, color="tab:red", label=er_label)
     twin.set_ylabel(r"$E_r$ [kV/m]", color="tab:red")
@@ -550,12 +555,14 @@ def _panel_radial_bootstrap(ax, profiles: list[dict[str, Any]]) -> bool:
         span = max(max(finite) - min(finite), 0.25 * abs(centre), 0.5)
         twin.set_ylim(centre - 0.6 * span, centre + 0.6 * span)
     title = (
-        "bootstrap current and ambipolar $E_r$"
+        "bootstrap current at $E_r = 0$ (axisymmetric field)"
+        if reference
+        else "bootstrap current and ambipolar $E_r$"
         if all_roots
         else ("bootstrap current; open squares use closest scanned $E_r$")
     )
     ax.set_title(title, fontsize=9)
-    if not all_roots:
+    if not all_roots and not reference:
         twin.scatter(
             [p["r"] for p in pts if not p.get("evaluation_is_root", True)],
             [
@@ -638,7 +645,9 @@ def _panel_radial_fluxes(ax, profiles: list[dict[str, Any]],
     twin.set_ylabel(r"$\langle Q_s\cdot\nabla r\rangle$"
                     + (" [kW/m$^2$]" if dimensional else "  [SFINCS units]"))  # fmt: skip
     ax.set_title(
-        "particle and heat flux at the ambipolar root"
+        "particle and heat flux at $E_r = 0$ (axisymmetric field)"
+        if _axisymmetric_reference(pts)
+        else "particle and heat flux at the ambipolar root"
         if all_roots
         else "fluxes at roots / explicitly flagged closest scanned $E_r$",
         fontsize=9,

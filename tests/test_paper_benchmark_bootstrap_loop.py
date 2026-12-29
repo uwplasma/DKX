@@ -41,6 +41,8 @@ pytest.importorskip("vmex")
 pytest.importorskip("vmex.core.bootstrap")
 pytest.importorskip("booz_xform_jax")
 
+pytestmark = pytest.mark.slow
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = REPO_ROOT / "tools" / "paper_benchmarks" / "bootstrap_consistency_kinetic_loop.py"
 

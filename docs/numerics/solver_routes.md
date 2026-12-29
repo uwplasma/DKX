@@ -374,6 +374,14 @@ decks. The decks reach $\kappa = 3.3\times10^6$; production pitch-angle decks
 have been measured near $\kappa = 3\times10^{12}$, where no dense reference
 exists, so the forward error there is not measured.
 
+A monoenergetic solve that is not differentiated gets a second sweep when the
+first one misses the target, which happens at low collisionality. The result is
+kept only if the same convergence test admits it. On refusal the structured
+result retains the first solution and residual. In `auto` mode the existing
+fallback proceeds as before. The second sweep was needed at `nuPrime` 1e-6 on
+two grids with 80 pitch modes, where 1e-7 was refused, and at 1e-5 on a larger
+one with 100, which was not tested below that.
+
 ### Error bounds from the solution
 
 For the monoenergetic transport coefficient the same discrete operator gives a

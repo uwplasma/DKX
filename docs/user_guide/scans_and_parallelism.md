@@ -113,7 +113,10 @@ to the memory-bounded structured kernel is charged its truncated working set,
 not a full-band factorization it never allocates. `memory_budget_gb` overrides
 the budget for both the chunk planner and each element's route choice, so a
 tight budget cannot size a small chunk and then let an element pick a route
-that does not fit; `max_batch` caps the chunk size. The budget is an estimate,
+that does not fit; `max_batch` caps the chunk size. On a CPU, a ten-field scan
+with `max_batch=1` needed about a third of the memory of one full batch on the
+two grids measured (0.94 against 2.85 GiB, 1.19 against 3.81 GiB). The run time
+can go either way, so measure it on your grid. The budget is an estimate,
 not an allocation limit, and reverse-mode differentiation can keep residuals
 across chunks: measure a gradient's peak memory separately.
 

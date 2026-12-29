@@ -64,6 +64,7 @@ from dkx.vmec_wout import (  # noqa: E402,F401  (re-exported: dkx.magnetic_geome
     _vmec_included_modes,
     psi_a_hat_from_wout,
     read_vmec_wout,
+    vmec_nyquist_drop_diagnostics,
     vmec_radial_interpolation,
 )
 
@@ -78,6 +79,7 @@ __all__ = [
     "read_boozer_bc",
     "read_native_boozer",
     "read_vmec_wout",
+    "vmec_nyquist_drop_diagnostics",
     "selected_r_n_from_bc",
     "vmec_radial_interpolation",
 ]

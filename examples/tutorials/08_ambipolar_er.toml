@@ -33,7 +33,7 @@ phi1 = "off"
 
 [electric_field]
 mode = "ambipolar"
-search_kV_m = [-5.0, 5.0]
+search_kV_m = [-10.0, 5.0]
 find_all_roots = true
 continue_branches = true
 search_points = 5
@@ -41,10 +41,10 @@ root_tolerance_kV_m = 0.05
 max_root_iterations = 20
 
 [resolution]
-theta = 5
-zeta = 5
-pitch = 8
-speed = 4
+theta = 9
+zeta = 9
+pitch = 16
+speed = 5
 
 [solver]
 method = "auto"

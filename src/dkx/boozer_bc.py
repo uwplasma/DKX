@@ -82,7 +82,7 @@ def _parse_bc_header_line(line: str) -> tuple[list[int], list[float]]:
         try:
             reals.append(float(token.replace("D", "E").replace("d", "E")))
         except ValueError:
-            break  # trailing free text, e.g. "original: a=1.84957 m" in the IPP hydra files
+            break  # trailing free text, e.g. "original: a=... m" in the IPP hydra files
     if len(reals) < 2:
         raise ValueError(f"Unexpected .bc header line (no psi_a and a): {line!r}")
     return [int(x) for x in parts[:4]], reals
