@@ -876,14 +876,14 @@ class KineticBootstrapMismatch:
                 sg = jax.lax.stop_gradient
                 *roots, ok = _row_roots(options, self._search(), stacked, sg(spectra), sg(psi_a),
                                         jnp.full(s_rows.size, self.er_initial))
-                traced_ok = ok & jnp.isfinite(roots[0])
+                traced_ok = ok & jnp.isfinite(roots[0]) & jnp.isfinite(roots[1]) & jnp.isfinite(roots[2])
                 found = (roots[0], traced_ok)
             spectra = dict(spectra, root=tuple(jax.lax.stop_gradient(jnp.asarray(r)) for r in roots))
         kinetic = _row_currents(options, stacked, spectra, psi_a)
         if traced_ok is not None:  # a search inside the program cannot raise: no value from a failed one
             kinetic = kinetic * jnp.where(traced_ok, 1.0, jnp.nan)
         if self.ambipolar and found is None:
-            found = (roots[0], jnp.isfinite(jnp.asarray(roots[0])))
+            found = (roots[0], jnp.isfinite(jnp.asarray(roots[0])) & jnp.isfinite(jnp.asarray(roots[1])) & jnp.isfinite(jnp.asarray(roots[2])))
         return s_rows, kinetic, found
 
     def _search(self) -> tuple[float, float, int]:

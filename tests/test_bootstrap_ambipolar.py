@@ -182,17 +182,24 @@ def test_a_failed_host_search_raises_and_keeps_the_last_converged_roots(monkeypa
 
 
 def test_a_failed_surface_among_converged_ones_is_not_finite(monkeypatch) -> None:
-    ok = jax.numpy.array([True, False, True])
-    term = KineticBootstrapMismatch(Profiles(), [0.25, 0.5, 0.75], mismatch=False, ambipolar=True)
-    chain = batched_with_reverse_jvp(lambda k, spectrum, psi: 1e6 * (k + 1.0) * spectrum["iota"] * psi,
-                                     np.arange(3.0))  # fmt: skip
-    monkeypatch.setattr(bootstrap, "_row_roots",
-                        lambda *_: (jax.numpy.zeros(3), jax.numpy.ones(3), jax.numpy.ones(3), ok))
-    monkeypatch.setattr(bootstrap, "_row_currents", lambda options, stacked, spectra, psi: chain(spectra, psi))
-    term._stage = lambda state, rt: (None, None, {"iota": state * jax.numpy.ones(3)}, 1.0)
+    jnp = jax.numpy
+    cases = [
+        (jnp.zeros(3), jnp.ones(3), jnp.ones(3), jnp.array([True, False, True])),
+        (jnp.zeros(3), jnp.array([1.0, jnp.inf, 1.0]), jnp.ones(3), jnp.array([True, True, True])),
+        (jnp.zeros(3), jnp.ones(3), jnp.array([1.0, jnp.inf, 1.0]), jnp.array([True, True, True])),
+    ]
     rt = SimpleNamespace(setup=SimpleNamespace(s_full=np.linspace(0, 1, 13)), resolution=SimpleNamespace(nfp=2))
-    row = jax.jit(lambda st: term.residuals_state(st, rt))
-    value, slope = jax.jvp(row, (jax.numpy.asarray(2.0),), (jax.numpy.asarray(1.0),))
-    np.testing.assert_array_equal(value, [2.0, np.nan, 6.0])
-    np.testing.assert_array_equal(slope, [1.0, np.nan, 3.0])
-    assert np.isnan(jax.grad(lambda st: jax.numpy.sum(row(st) ** 2))(jax.numpy.asarray(2.0)))
+    for roots_tuple in cases:
+        term = KineticBootstrapMismatch(Profiles(), [0.25, 0.5, 0.75], mismatch=False, ambipolar=True)
+        chain = batched_with_reverse_jvp(lambda k, spectrum, psi: 1e6 * (k + 1.0) * spectrum["iota"] * psi,
+                                         np.arange(3.0))  # fmt: skip
+        monkeypatch.setattr(bootstrap, "_row_roots", lambda *_, r=roots_tuple: r)
+        monkeypatch.setattr(bootstrap, "_row_currents", lambda options, stacked, spectra, psi, c=chain: c(spectra, psi))
+        term._stage = lambda state, rt: (None, None, {"iota": state * jnp.ones(3)}, 1.0)
+        row = jax.jit(lambda st, t=term: t.residuals_state(st, rt))
+        value, slope = jax.jvp(row, (jnp.asarray(2.0),), (jnp.asarray(1.0),))
+        np.testing.assert_array_equal(value, [2.0, np.nan, 6.0])
+        np.testing.assert_array_equal(slope, [1.0, np.nan, 3.0])
+        assert np.isnan(jax.grad(lambda st, r=row: jnp.sum(r(st) ** 2))(jnp.asarray(2.0)))
+        _, _, (_, converged) = jax.jit(lambda st, t=term: t._kinetic(st, rt))(jnp.asarray(2.0))
+        np.testing.assert_array_equal(np.asarray(converged), [True, False, True])
