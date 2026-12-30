@@ -1261,12 +1261,20 @@ def evaluate_ambipolar_bootstrap(
         emit(f"DKX: compiling and searching for ambipolar roots at s={surfaces} with auto routing")
     clock = time.perf_counter()
     roots = ambipolar.roots(equilibrium.state, equilibrium.runtime)
-    er, root_slope = np.asarray(roots[0]), np.asarray(roots[1])
+    er, root_slope = np.asarray(roots[0], dtype=float), np.asarray(roots[1], dtype=float)
     if emit is not None:
         emit(f"ambipolar roots: {time.perf_counter() - clock:.0f} s (compilation and execution)")
     if ambipolar.unconverged != 0:
         raise AssertionError("the root search did not converge on every surface")
-    if not (np.all(np.isfinite(er)) and np.all(np.abs(root_slope) > min_root_slope)):
+    if er.ndim != 1 or root_slope.ndim != 1 or er.shape != root_slope.shape:
+        raise ValueError(
+            f"ambipolar roots must be matching 1-D arrays, got E_r {er.shape} and slope {root_slope.shape}"
+        )
+    if not (np.all(np.isfinite(er)) and np.all(np.isfinite(root_slope))):
+        raise ValueError(
+            f"non-finite ambipolar root output: E_r = {er} kV/m, dJ_r/dE_r = {root_slope}"
+        )
+    if not np.all(np.abs(root_slope) > min_root_slope):
         raise AssertionError(
             f"no reliable ambipolar root: E_r = {er} kV/m, dJ_r/dE_r = {root_slope}"
         )
@@ -1275,13 +1283,13 @@ def evaluate_ambipolar_bootstrap(
             emit(f"Ambipolar search at s={surface:g}: E_r = {field_val:+.2f} kV/m")
         emit("DKX E_r = 0 row: compiling and solving")
     clock = time.perf_counter()
-    s, _, j_zero = zero_er.current_profiles(equilibrium.state, equilibrium.runtime)
+    s_zero, _, j_zero = zero_er.current_profiles(equilibrium.state, equilibrium.runtime)
     jax.block_until_ready(j_zero)
     if emit is not None:
         emit(f"E_r = 0 row: {time.perf_counter() - clock:.0f} s (compilation and execution)")
         emit("DKX ambipolar row: compiling and solving")
     clock = time.perf_counter()
-    _, _, j_amb = ambipolar.current_profiles(equilibrium.state, equilibrium.runtime, roots)
+    s_amb, _, j_amb = ambipolar.current_profiles(equilibrium.state, equilibrium.runtime, roots)
     jax.block_until_ready(j_amb)
     if emit is not None:
         emit(f"ambipolar row: {time.perf_counter() - clock:.0f} s (compilation and execution)")
@@ -1290,18 +1298,41 @@ def evaluate_ambipolar_bootstrap(
     jax.block_until_ready(ambipolar.current_profiles(equilibrium.state, equilibrium.runtime, roots))
     if emit is not None:
         emit(f"ambipolar row: {time.perf_counter() - clock:.1f} s (warm)")
+    s_arr = np.asarray(s_zero, dtype=float)
+    s_amb_arr = np.asarray(s_amb, dtype=float)
+    if s_arr.ndim != 1 or s_amb_arr.ndim != 1 or s_arr.shape != s_amb_arr.shape:
+        raise ValueError(
+            f"radial grids must be matching 1-D arrays, got zero_er {s_arr.shape} and ambipolar {s_amb_arr.shape}"
+        )
+    if not (np.all(np.isfinite(s_arr)) and np.all(np.isfinite(s_amb_arr))):
+        raise ValueError(
+            f"non-finite radial grid values: zero_er s={s_arr.tolist()}, ambipolar s={s_amb_arr.tolist()}"
+        )
+    if not np.allclose(s_arr, s_amb_arr, rtol=1.0e-12, atol=1.0e-12):
+        raise ValueError(
+            f"zero_er and ambipolar radial grids do not match: {s_arr.tolist()} vs {s_amb_arr.tolist()}"
+        )
     if redl_eval is None:
         from vmex.core.bootstrap import j_dot_B_redl, redl_geometry_from_state  # noqa: PLC0415
 
-        geometry = redl_geometry_from_state(
-            equilibrium.state, equilibrium.runtime, surfaces=np.asarray(s)
-        )
+        geometry = redl_geometry_from_state(equilibrium.state, equilibrium.runtime, surfaces=s_arr)
         j_redl = j_dot_B_redl(profiles, geometry, 0)[0]
     else:
-        j_redl = redl_eval(equilibrium, np.asarray(s), profiles)
-    s_arr, j_zero_arr, j_amb_arr, j_redl_arr = (
-        np.asarray(v) for v in (s, j_zero, j_amb, j_redl)
+        j_redl = redl_eval(equilibrium, s_arr, profiles)
+    j_zero_arr, j_amb_arr, j_redl_arr = (
+        np.asarray(v, dtype=float) for v in (j_zero, j_amb, j_redl)
     )
+    for name, arr in (
+        ("er", er),
+        ("root_slope", root_slope),
+        ("j_zero", j_zero_arr),
+        ("j_ambipolar", j_amb_arr),
+        ("j_redl", j_redl_arr),
+    ):
+        if arr.ndim != 1 or arr.shape != s_arr.shape:
+            raise ValueError(f"{name} shape {arr.shape} does not match radial grid shape {s_arr.shape}")
+        if not np.all(np.isfinite(arr)):
+            raise ValueError(f"{name} contains non-finite values: {arr.tolist()}")
     if emit is not None:
         for row in zip(
             s_arr, er, root_slope, j_zero_arr / 1.0e6, j_amb_arr / 1.0e6, j_redl_arr / 1.0e6

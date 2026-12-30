@@ -346,3 +346,89 @@ def test_cross_code_conversion_helpers_cover_artifact_and_estar(tmp_path) -> Non
         },
     )
     assert conv["v_e"] > 0.0 and conv["e_r_kV_per_m"] > 0.0 and conv["dphi_hat_dpsi_hat"] > 0.0
+
+
+def test_evaluate_ambipolar_bootstrap_rejects_grid_mismatch_and_non_finite() -> None:
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from dkx.bootstrap import evaluate_ambipolar_bootstrap
+
+    eq = SimpleNamespace(state="st", runtime="rt")
+
+    # Same-length radial grid mismatch: [0.25] vs [0.75]
+    zero_er = SimpleNamespace(
+        surfaces=np.array([0.25]),
+        current_profiles=lambda s, r: (np.array([0.25]), np.zeros(1), np.array([1.0e6])),
+    )
+    ambipolar = SimpleNamespace(
+        surfaces=np.array([0.75]),
+        unconverged=0,
+        roots=lambda s, r: (np.array([-1.5]), np.array([-2.0e-5]), np.zeros(1)),
+        current_profiles=lambda s, r, roots=None: (
+            np.array([0.75]),
+            np.zeros(1),
+            np.array([1.1e6]),
+        ),
+    )
+    with pytest.raises(ValueError, match="radial grids do not match"):
+        evaluate_ambipolar_bootstrap(
+            eq,
+            zero_er,
+            ambipolar,
+            profiles=None,
+            redl_eval=lambda _eq, s, _p: np.array([0.9e6]),
+            emit=None,
+        )
+
+    # Non-finite current output must raise ValueError
+    zero_er_nan = SimpleNamespace(
+        surfaces=np.array([0.25]),
+        current_profiles=lambda s, r: (np.array([0.25]), np.zeros(1), np.array([np.nan])),
+    )
+    ambipolar_ok = SimpleNamespace(
+        surfaces=np.array([0.25]),
+        unconverged=0,
+        roots=lambda s, r: (np.array([-1.5]), np.array([-2.0e-5]), np.zeros(1)),
+        current_profiles=lambda s, r, roots=None: (
+            np.array([0.25]),
+            np.zeros(1),
+            np.array([1.1e6]),
+        ),
+    )
+    with pytest.raises(ValueError, match="non-finite"):
+        evaluate_ambipolar_bootstrap(
+            eq,
+            zero_er_nan,
+            ambipolar_ok,
+            profiles=None,
+            redl_eval=lambda _eq, s, _p: np.array([0.9e6]),
+            emit=None,
+        )
+
+
+def test_cross_code_gate_fails_on_nan_and_zero_reference_denominator() -> None:
+    import numpy as np
+
+    from dkx.monoenergetic import (
+        CrossCodeRow,
+        cross_code_gate_passed,
+        format_cross_code_table,
+    )
+
+    passed, max_err = cross_code_gate_passed([0.01, np.nan], gate=0.02)
+    assert passed is False
+    assert np.isnan(max_err)
+
+    rows = [
+        CrossCodeRow(case="caseA", coefficient="D11*", dkx=1.01, reference=1.0, converted=1.0),
+        CrossCodeRow(case="caseB", coefficient="D31*", dkx=0.5, reference=0.0, converted=0.0),
+    ]
+    lines, errors = format_cross_code_table(rows, gate=0.02)
+    assert lines[0].endswith("ok")
+    assert lines[1].endswith("FAIL")
+    assert np.isnan(errors[1])
+    gate_ok, worst = cross_code_gate_passed(errors, gate=0.02)
+    assert gate_ok is False
+    assert np.isnan(worst)

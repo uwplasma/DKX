@@ -1137,7 +1137,13 @@ class CrossCodeRow(NamedTuple):
 
     @property
     def relative_error(self) -> float:
-        return abs(self.dkx - self.converted) / abs(self.converted)
+        import math  # noqa: PLC0415
+
+        dkx_val = float(self.dkx)
+        conv_val = float(self.converted)
+        if not (math.isfinite(dkx_val) and math.isfinite(conv_val)) or conv_val == 0.0:
+            return float("nan")
+        return abs(dkx_val - conv_val) / abs(conv_val)
 
 
 def dkes_to_beidler_dstar(
@@ -1340,18 +1346,35 @@ def convert_e_star(e_star: float, constants: dict[str, float]) -> dict[str, floa
     }
 
 
+def cross_code_gate_passed(
+    errors: Iterable[float],
+    *,
+    gate: float = 0.02,
+) -> tuple[bool, float]:
+    """Return ``(passed, max_error)``, requiring every error to be finite and ``<= gate``."""
+    import math  # noqa: PLC0415
+
+    err_list = [float(e) for e in errors]
+    if not err_list or any(not math.isfinite(e) for e in err_list):
+        return False, float("nan")
+    max_error = max(err_list)
+    return max_error <= gate, max_error
+
+
 def format_cross_code_table(
     rows: Iterable[CrossCodeRow],
     *,
     gate: float = 0.02,
 ) -> tuple[list[str], list[float]]:
     """Format cross-code ``D*`` rows and return ``(lines, relative_errors)``."""
+    import math  # noqa: PLC0415
+
     row_list = list(rows)
     errors = [row.relative_error for row in row_list]
     lines = [
         f"{row.case:<14} {row.coefficient:<5} {row.dkx:>13.6e} "
         f"{row.reference:>13.6e} {row.converted:>13.6e} {err:>9.2e}  "
-        f"{'ok' if err <= gate else 'FAIL'}"
+        f"{'ok' if (math.isfinite(err) and err <= gate) else 'FAIL'}"
         for row, err in zip(row_list, errors)
     ]
     return lines, errors

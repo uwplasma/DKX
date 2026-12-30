@@ -18,6 +18,7 @@ from dkx.monoenergetic import (
     compare_cross_code_artifact,
     compare_sfincs_oracle_dstar,
     convert_e_star,
+    cross_code_gate_passed,
     format_cross_code_table,
 )
 
@@ -58,9 +59,10 @@ print(
     f"E_r={e_conv['e_r_kV_per_m']:.4f} kV/m, "
     f"dPhiHatdpsiHat={e_conv['dphi_hat_dpsi_hat']:.4f}"
 )
+passed, max_error = cross_code_gate_passed(errors, gate=GATE)
 print(
-    f"  largest relative error {max(errors):.2e} against the {GATE:.0%} gate: "
-    f"{'pass' if max(errors) <= GATE else 'FAIL'}"
+    f"  largest relative error {max_error:.2e} against the {GATE:.0%} gate: "
+    f"{'pass' if passed else 'FAIL'}"
 )
 print(
     "  D11* shift if the radial convention (psi_p / (B0 r_hat))^2 were left out: "
