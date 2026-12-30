@@ -26,7 +26,7 @@ MODE = "measure"  # "measure" or "plot"
 DEVICE_COUNTS = [1, 2, 4]  # devices per run; the largest sets the strong-scaling batch
 POINTS_PER_DEVICE = 16  # weak-scaling batch per device
 RECORD = Path("batched_scaling.json")  # written by "measure", read by "plot"
-FIGURE = Path("batched_scaling.webp")  # written by "plot"
+FIGURE = Path("batched_scaling.png")  # written by "plot"
 ROOT = Path(__file__).resolve().parents[2]
 DECK = ROOT / "examples/sfincs_examples/geometryScheme4_1species_PAS_withEr_DKESTrajectories/input.namelist"
 GRID = {"Ntheta": 17, "Nzeta": 41, "Nxi": 80, "Nx": 6}
@@ -122,5 +122,5 @@ else:
     r = rows[0]
     fig.suptitle(f"Batched $E_r$ scan, {r['unknowns']:,} unknowns per point, {r['device_kind']}", fontsize=10)
     fig.tight_layout()
-    fig.savefig(FIGURE, dpi=150, pil_kwargs={"lossless": True, "method": 6})
+    fig.savefig(FIGURE, dpi=150)
     print(f"wrote {FIGURE}")
