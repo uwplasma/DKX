@@ -846,9 +846,6 @@ def test_the_plasma_summary_covers_every_key_the_deck_needs(tmp_path):
 def test_the_caption_warns_that_the_two_currents_need_not_coincide():
     """DKX runs an assumed n/T split, not the equilibrium's own profiles.
 
-    On the precise-QA reference the same solver gives DKX/VMEC = 1.04-1.23 with
-    that equilibrium's own T0 = 5 keV profiles and 0.42 with this figure's
-    T0 = 2 keV closure: a factor of 2.7 from the temperature assumption alone.
     Without the caveat a reader reads that panel as a code disagreement.
     """
     from dkx.representative import figure_caption
