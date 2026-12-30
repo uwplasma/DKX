@@ -56,14 +56,14 @@ def test_the_readme_quotes_what_the_generator_plots() -> None:
     assert "0.9955" in readme and "9.0e-9" in readme and "SFINCS does not solve" in readme
     structured = module.REUSE_ROUTES["structured direct, 16,230 unknowns"][0]
     assert f"{structured[2]:.2f} s to {structured[3]:.2f} s" in readme
-    for name in ("sfincs_reference_limits.png", "factor_reuse.png"):
+    for name in ("sfincs_reference_limits.webp", "factor_reuse.png"):
         assert f"docs/_static/figures/readme/{name}" in readme
 
 
 def test_the_figures_regenerate_within_the_readme_budget(tmp_path: Path) -> None:
     pytest.importorskip("matplotlib")
     _generator().main(["--out-dir", str(tmp_path)])
-    for name in ("sfincs_reference_limits.png", "factor_reuse.png"):
+    for name in ("sfincs_reference_limits.webp", "factor_reuse.png"):
         size = (tmp_path / name).stat().st_size
         assert 1024 < size <= FIGURE_BUDGET_BYTES, (name, size)
         committed = REPO_ROOT / "docs" / "_static" / "figures" / "readme" / name
