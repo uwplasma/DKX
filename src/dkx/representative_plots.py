@@ -161,9 +161,9 @@ def figure_caption(plasma: dict | None, plasma_source: str = "",
     A reader cannot judge a transport number without the ``n``, ``T`` and grid
     behind it, and the split of pressure into ``n`` and ``T`` is an assumption
     rather than a measurement, so the caption says so.  Without that clause
-    the bootstrap panel can read as DKX disagreeing with VMEC, even though the
-    difference comes from evaluating the kinetic current with an assumed
-    ``n``/``T`` split rather than the equilibrium's own profiles.
+    the bootstrap panel can read as a direct solver comparison against VMEC,
+    even though the assumed ``n``, ``T`` split can change the kinetic current,
+    so this comparison cannot isolate solver differences.
     """
     from .representative import plasma_summary  # noqa: PLC0415
 
@@ -501,11 +501,10 @@ def _panel_radial_bootstrap(ax, profiles: list[dict[str, Any]]) -> bool:
     **The two curves are not expected to coincide, and the reason is stated on
     the figure.**  DKX runs the assumed ``n``/``T`` split from
     :func:`plasma_parameters`, not the profiles the equilibrium was actually
-    built with, and the bootstrap current scales roughly linearly with the
-    temperature.  Any large offset between the assumed-closure kinetic curve
-    and the equilibrium curve therefore reflects the profile closure rather
-    than a solver mismatch; only a comparison at matched profiles isolates
-    the physics difference.
+    built with, and the bootstrap current depends on the temperature profile.
+    Because the assumed ``n``, ``T`` split can change the kinetic current,
+    this comparison cannot isolate solver differences; matched profiles are
+    required to compare solvers directly.
     """
     pts = [p for p in profiles if "bootstrap" in p or "bootstrap_kA_m2" in p]
     if not pts:
