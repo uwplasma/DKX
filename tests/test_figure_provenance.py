@@ -40,8 +40,7 @@ def _referenced_figures() -> set[str]:
     )
     return {
         str(path.relative_to(REPO_ROOT))
-        for ext in ("*.png", "*.webp")
-        for path in (REPO_ROOT / "docs" / "_static" / "figures").rglob(ext)
+        for path in (REPO_ROOT / "docs" / "_static" / "figures").rglob("*.png")
         if path.name in text
     }
 
@@ -110,10 +109,9 @@ def _evidence_figures() -> set[str]:
     cited = set()
     for record in (REPO_ROOT / "docs" / "_static").glob("*.json"):
         text = record.read_text()
-        for ext in ("*.png", "*.webp"):
-            for path in (REPO_ROOT / "docs" / "_static" / "figures").rglob(ext):
-                if path.name in text:
-                    cited.add(str(path.relative_to(REPO_ROOT)))
+        for path in (REPO_ROOT / "docs" / "_static" / "figures").rglob("*.png"):
+            if path.name in text:
+                cited.add(str(path.relative_to(REPO_ROOT)))
     return cited
 
 
@@ -127,8 +125,7 @@ def test_no_figure_is_committed_without_a_consumer():
     """
     committed = {
         str(path.relative_to(REPO_ROOT))
-        for ext in ("*.png", "*.webp")
-        for path in (REPO_ROOT / "docs" / "_static" / "figures").rglob(ext)
+        for path in (REPO_ROOT / "docs" / "_static" / "figures").rglob("*.png")
     }
     orphaned = committed - _referenced_figures() - _evidence_figures()
     assert not orphaned, (

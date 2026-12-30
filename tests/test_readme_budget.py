@@ -99,5 +99,5 @@ def test_the_readme_does_not_hedge_on_the_front_page(hedge: str) -> None:
 def test_the_readme_shows_its_three_figures() -> None:
     """Hero, parity and cross-code. Each is pinned by the provenance contract."""
     text = _text()
-    for figure in ("w7x_showcase.png", "canonical_parity.png", "cross_code_validation.webp"):
+    for figure in ("w7x_showcase.png", "canonical_parity.png", "cross_code_validation.png"):
         assert figure in text, f"{figure} is committed but not shown"

@@ -96,7 +96,7 @@ Agreement with SFINCS is the right test only where SFINCS is right. Two
 measurements found places where it is not, and the numbers below are the
 record of both.
 
-```{figure} ../_static/figures/readme/sfincs_reference_limits.webp
+```{figure} ../_static/figures/readme/sfincs_reference_limits.png
 :alt: Left, the HSX bootstrap-current gap between released SFINCS and DKX and its removal with the sparsification cutoff at zero. Right, residuals reached on the HSX-like gap deck by each SFINCS route and by DKX's default route.
 :width: 92%
 
