@@ -75,7 +75,7 @@ for name, (value, _) in PARAMETERS.items():
         deck = text.replace(f"  {name} = {value}\n", f"  {name} = {value * factor!r}\n")
         ends.append(float(np.ravel(dkx.run(sfincs_input_from_raw(parse_sfincs_input_text(deck)), tol=1e-12)
                                    .moments["FSABjHatOverRootFSAB2"])[0]))
-        central.append((ends[0] - ends[1]) / (2 * STEP * value))
+    central.append((ends[0] - ends[1]) / (2 * STEP * value))
 central = np.array(central)
 
 print("time and peak memory against the number of harmonics")
