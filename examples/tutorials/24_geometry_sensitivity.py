@@ -33,7 +33,7 @@ from dkx.inputs import parse_sfincs_input_text, sfincs_input_from_raw
 # 2. Input parameters
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "examples" / "output" / Path(__file__).stem
-DECK = Path(__file__).with_suffix(".namelist")
+DECK = Path(__file__).with_name("24_geometry_sensitivity.namelist")
 SFINCS = json.loads((ROOT / "tests" / "fixtures" / "sfincs_rhsmode45.json").read_text())["5"]
 PARAMETERS = {  # name in the deck: (value in the deck, label)
     "boozer_bmnc(0,0)": (3.089, "$B_{00}$"), "boozer_bmnc(0,1)": (0.1434, "$B_{01}$"),
