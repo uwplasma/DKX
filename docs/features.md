@@ -14,7 +14,7 @@ in the same row.
 | Monoenergetic coefficients (`RHSMode = 3`) and databases over $(\nu', E^*)$ | `dkx monoenergetic-database`; `dkx.run_monoenergetic_database` | $D_{11}^*$, $D_{31}^*$, $D_{33}^*$ in the Beidler normalization, with variational $D_{11}$ bounds; YANCC within 1.7%, MONKES within 1e-4 on W7-X ({doc}`benchmarks/cross_code`); `examples/tutorials/09_monoenergetic.py` |
 | Parameter scans | `[scan]` table and `dkx scan`; `dkx scan-er`; `dkx.batched_er_scan`, `dkx.batched_surface_scan` | Cartesian or zipped axes, resumable ({doc}`user_guide/scans_and_parallelism`) |
 | Convergence study | `dkx converge`; `[convergence]` table | refines each axis and all jointly; {doc}`user_guide/convergence`, `examples/tutorials/13_convergence.py` |
-| Derivatives of fluxes and roots (in place of SFINCS `RHSMode = 4/5`) | `jax.grad` through `dkx.solve` and `dkx.er.ambipolar_er` | central differences to 4e-8 (tokamak) and 5e-9 (W7-X) for the fluxes; {doc}`numerics/differentiation` |
+| Derivatives of fluxes and roots (in place of SFINCS `RHSMode = 4/5`) | `jax.grad` through `dkx.solve` and `dkx.er.ambipolar_er` | central differences on small grids to 4e-8 (tokamak) and 5e-9 (W7-X) for the fluxes; {doc}`numerics/differentiation` |
 
 The native case executor implements the profile and ambipolar workflows. The
 `transport_matrix` and `monoenergetic` workflows are in the case format but run
