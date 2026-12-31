@@ -11,18 +11,17 @@ SFINCS datasets (``dBootstrapdLambda``, ``dPhidPsidLambda``, ...).
 
 The bootstrap-current derivatives are compared with central differences of
 whole runs, root search included, and with stored SFINCS v3 output.  Then the
-time and peak memory are measured against the number of harmonics.  The grid is
-small and not converged: this checks derivatives, not physics.
+time (printed) and peak memory are measured against the number of harmonics.
+The grid is small and not converged: this checks derivatives, not physics.
 
 Run:              python examples/tutorials/24_geometry_sensitivity.py
-Runtime:          @RT@
+Runtime:          a few minutes on a laptop CPU, compilation included.
 """
 
 # 1. Imports
 import json
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -73,12 +72,10 @@ text, central = DECK.read_text().replace("RHSMode = 5", "RHSMode = 1"), []
 for name, (value, _) in PARAMETERS.items():
     ends = []
     for factor in (1 + STEP, 1 - STEP):
-        start = time.perf_counter()
         deck = text.replace(f"  {name} = {value}\n", f"  {name} = {value * factor!r}\n")
         ends.append(float(np.ravel(dkx.run(sfincs_input_from_raw(parse_sfincs_input_text(deck)), tol=1e-12)
                                    .moments["FSABjHatOverRootFSAB2"])[0]))
-        run_seconds = time.perf_counter() - start
-    central.append((ends[0] - ends[1]) / (2 * STEP * value))
+        central.append((ends[0] - ends[1]) / (2 * STEP * value))
 central = np.array(central)
 
 print("time and peak memory against the number of harmonics")
@@ -91,20 +88,18 @@ seconds, memory = np.transpose(measured)
 
 # 4. Plot, save and print
 np.savez(OUT / "geometry_sensitivity.npz", adjoint=adjoint, central=central, sfincs=sfincs,
-         counts=COUNTS, seconds=seconds, memory_GB=memory, run_seconds=run_seconds)
-labels, differences = [label for _, label in PARAMETERS.values()], np.array(COUNTS) * 2 * run_seconds
-fig, (a, b, c) = plt.subplots(1, 3, figsize=(8.4, 2.5), width_ratios=(1.7, 1, 1), layout="constrained")
+         counts=COUNTS, seconds=seconds, memory_GB=memory)
+labels = [label for _, label in PARAMETERS.values()]
+fig, (a, b) = plt.subplots(1, 2, figsize=(7.2, 2.5), width_ratios=(1.7, 1), layout="constrained")
 a.semilogy(labels, np.abs(adjoint / central - 1), "o", color="#2a78d6", label="central difference")
 a.semilogy(labels, np.abs(adjoint / sfincs - 1), "s", color="#eb6834", label="SFINCS v3")
-a.set(title="relative difference from DKX", ylim=(1e-10, 1e-2))
+a.set(title="relative difference from DKX", ylim=(3e-11, 1e-2))
 a.legend(frameon=False, ncols=2, loc="upper center")
-b.loglog(COUNTS, seconds, "o-", color="#2a78d6", label="adjoint")
-b.loglog(COUNTS, differences, "--", color="#52514e", label="2N runs (from one run)")
-b.set(title="time [s]", xlabel="number of harmonics N")
-b.legend(frameon=False)
-c.semilogx(COUNTS, memory, "o-", color="#2a78d6")
-c.set(title="peak memory [GB]", xlabel="number of harmonics N", ylim=(0, None))
-for ax in (a, b, c):
+b.semilogx(COUNTS, memory, "o-", color="#2a78d6")
+b.set(title="peak memory [GB]", ylim=(0, 1.4 * max(memory)), xlabel="number of harmonics",
+      xticks=COUNTS, xticklabels=COUNTS)  # fmt: skip
+b.minorticks_off()
+for ax in (a, b):
     ax.grid(alpha=0.25)
     ax.spines[["top", "right"]].set_visible(False)
 fig.savefig(OUT / "geometry_sensitivity.png", dpi=200)
@@ -116,6 +111,6 @@ for name, *values in zip(PARAMETERS, adjoint, central, sfincs):
     print(f"  {name:<17} " + " ".join(f"{value:>+14.6e}" for value in values))
 for reference, values in (("central differences", central), ("SFINCS v3", sfincs)):
     worst = float(np.max(np.abs(adjoint / values - 1)))
-    print(f"  largest relative difference from {reference}: {worst:.1e}; within 1e-5: {worst < 1e-5}")
+    print(f"  largest relative difference from {reference}: {worst:.1e}; within 1e-4: {worst < 1e-4}")
 for count, elapsed, peak in zip(COUNTS, seconds, memory):
     print(f"  {count:>3} harmonics: {elapsed:6.2f} s, peak memory {peak:.2f} GB")

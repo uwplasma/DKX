@@ -39,9 +39,36 @@ $$
 
 ## Accuracy and cost
 
-@FIG@
+```{figure} ../_static/figures/tutorials/geometry_sensitivity.png
+:alt: Relative differences of the derivatives, and peak memory against the number of harmonics.
+:width: 100%
 
-@NUMBERS@
+Bootstrap-current derivatives at the ambipolar field, 7x9x8x4 grid, two species,
+full Fokker-Planck. Left: DKX against central differences of whole DKX runs and
+against SFINCS v3 (corrected $\iota$ term, see below). Right: peak memory of one call.
+Regenerate with `examples/tutorials/24_geometry_sensitivity.py`.
+```
+
+On this grid all outputs, for both modes and both species:
+
+| Compared with | Largest difference |
+| --- | --- |
+| central differences of whole runs, root search included (bootstrap current) | 4e-8 |
+| SFINCS v3, $\hat B$ harmonics, $\hat I$, $\hat G$ | 4e-6 of the largest derivative of that kind |
+| SFINCS v3, $\iota$ | 3e-3 to 7e-2, and 3e-7 after a one-line correction of SFINCS |
+
+SFINCS (commit 8df5453) divides one term of its $\iota$ derivative by
+$\hat G + \iota\hat I$ instead of its square (`populatedMatrixdLambda.F90`, line
+199), which matters when $\hat I$ is not zero. The stored reference uses the
+corrected line. The remaining 4e-6 is in the ion parallel flow, where differences of
+SFINCS forward runs reproduce the DKX derivative to 5e-8. A comparison on a
+converged grid has not been made.
+
+One call makes one kinetic solve and one transposed solve per output, plus one
+for the radial current with `ambipolar=True`, for any number of harmonics. Peak
+memory stays between 0.85 and 0.98 GB from 1 to 64 harmonics. Central differences
+need two runs per parameter. SFINCS also makes one adjoint solve per output, and
+the speed of the two codes was not compared.
 
 ## VMEC and VMEX equilibria
 
@@ -58,7 +85,8 @@ def current(p):
 gradient = jax.grad(current)({"B": bmnc, "iota": iota, "G": g_hat, "I": i_hat})
 ```
 
-@SNIP@
+On that tutorial's surface the $\iota$, $\hat G$ and $\hat I$ derivatives agree with
+central differences to 4e-10.
 `dkx.bootstrap.KineticBootstrapMismatch` continues the chain to the VMEX boundary.
 
 ## Limits

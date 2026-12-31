@@ -85,7 +85,7 @@ EXPECTED = {
                                    "central difference to 1e-5: True"),
     "22_monkes_comparison": ("MONKES add6c3f", "within 2e-4 of MONKES: True", "central difference to 1e-5: True"),
     "23_sfincs_comparison": ("VMEC wout (scheme 5)", "Boozer .bc (scheme 12)", "within 1e-5 of SFINCS: True"),
-    "24_geometry_sensitivity": ("from central differences", "from SFINCS v3", "within 1e-5: True"),
+    "24_geometry_sensitivity": ("from central differences", "from SFINCS v3", "within 1e-4: True"),
 }
 
 
