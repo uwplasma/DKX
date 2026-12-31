@@ -661,14 +661,16 @@ def run_profile(
     inp, source_path, input_name = _resolve_run_input(namelist_path)
     if solver is None:
         solver = SolverOptions(method=method, tol=_deck_tolerance(inp) if tol is None else tol)
-    if inp.general.rhs_mode != 1:
+    general = inp.general
+    if general.rhs_mode in (2, 3):
         raise NotImplementedError(
-            "run_profile supports RHSMode=1; use run_transport_matrix for RHSMode 2/3."
+            "run_profile supports RHSMode 1, 4 and 5; use run_transport_matrix for RHSMode 2/3."
         )
     raw = inp.raw
     if raw is None:
         raise ValueError("run_profile requires an input parsed from a namelist file.")
-
+    if general.rhs_mode > 3:  # the same kinetic equation, plus derivatives of its solution
+        raw = replace(raw, groups={**raw.groups, "general": {**raw.group("general"), "RHSMODE": 1}})
     build = _profiled_operator_build(raw)
     op, grids = build.operator, build.grids
     geom: FluxSurfaceGeometry = build.geometry
@@ -747,6 +749,11 @@ def run_profile(
     )  # fmt: skip
     moments["classicalParticleFlux_psiHat"] = np.asarray(pf, dtype=np.float64)
     moments["classicalHeatFlux_psiHat"] = np.asarray(hf, dtype=np.float64)
+
+    if general.rhs_mode > 3:
+        from dkx.sensitivity import deck_sensitivities  # noqa: PLC0415
+
+        moments.update(deck_sensitivities(inp, **solver.solve_kwargs()))
 
     _emit_lines(emit, _species_results_console_lines(op=op, moments=moments))
 
@@ -926,7 +933,7 @@ def run_from_namelist(
         rhs_mode = int(namelist_path.general.rhs_mode)
     else:
         rhs_mode = int(read_sfincs_input(namelist_path).group("general").get("RHSMODE", 1))
-    if rhs_mode == 1:
+    if rhs_mode not in (2, 3):
         return run_profile(
             namelist_path,
             method=method,
@@ -1067,7 +1074,7 @@ def run(
         case.general.rhs_mode if isinstance(case, SfincsInput)
         else read_sfincs_input(Path(case)).group("general").get("RHSMODE", 1)
     )
-    driver = run_profile if rhs_mode == 1 else run_transport_matrix
+    driver = run_profile if rhs_mode not in (2, 3) else run_transport_matrix
     return driver(case, method=method, tol=tol, emit=emit)
 
 

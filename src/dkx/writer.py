@@ -794,6 +794,7 @@ def _rhsmode1_iteration_fields(
     out["classicalHeatFlux_psiHat"] = np.asarray(hf, dtype=np.float64)[:, None]
 
     _add_radial_flux_variants(out, radial)
+    out.update({key: val for key, val in d.items() if key.endswith(("Lambda", "_sensitivity"))})
     out["elapsed time (s)"] = np.asarray([elapsed_seconds], dtype=np.float64)
     return out
 
@@ -1408,8 +1409,8 @@ def write_profile_output(
         The resolved output path.
     """
     path = Path(path)
-    if inp.general.rhs_mode != 1:
-        raise NotImplementedError("write_profile_output supports RHSMode=1 only.")
+    if inp.general.rhs_mode in (2, 3):
+        raise NotImplementedError("write_profile_output supports RHSMode 1, 4 and 5 only.")
     if path.exists() and not overwrite:
         raise FileExistsError(str(path.resolve()))
     state_vector = np.asarray(state_vector, dtype=np.float64).reshape((-1,))

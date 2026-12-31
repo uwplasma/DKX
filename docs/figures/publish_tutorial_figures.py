@@ -23,6 +23,7 @@ FIGURES = {
     "12_bootstrap_vs_redl/bootstrap.png": "bootstrap.png",
     "14_gradients/gradients.png": "gradients.png",
     "15_optimization/optimization.png": "optimization.png",
+    "24_geometry_sensitivity/geometry_sensitivity.png": "geometry_sensitivity.png",
 }
 out = ROOT / "docs" / "_static" / "figures" / "tutorials"
 out.mkdir(parents=True, exist_ok=True)

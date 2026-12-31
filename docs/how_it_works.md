@@ -217,7 +217,7 @@ subpackage.
 * - `validity`
   - Local-validity diagnostics: orbit width, $E\times B$ resonances, collisionality regime, $E_*$
 * - `sensitivity`
-  - JVP, VJP, adjoint and algebraic-error helpers
+  - Derivatives with respect to the Boozer field, JVP, VJP and algebraic-error helpers
 * - `bootstrap`
   - Kinetic bootstrap current as a VMEX optimization objective term
 * - `run`

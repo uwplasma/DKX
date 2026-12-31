@@ -286,13 +286,13 @@ def _cmd_solve_v3(args: argparse.Namespace) -> int:
     out_state = Path(args.out_state)
 
     # The canonical stack (dkx.run) owns every supported deck.  Invalid
-    # namelist values (RHSMode outside 1-3, out-of-range option values) surface
+    # namelist values (RHSMode outside 1-5, out-of-range option values) surface
     # as load-time validation errors.
     quiet = bool(getattr(args, "quiet", False))
     emit_line = None if quiet else (lambda line: _emit(line, level=0, args=args))
     try:
         with _canonical_namelist_path(nml=nml, input_path=Path(args.input), args=args) as namelist_path:
-            if rhs_mode == 1:
+            if rhs_mode not in (2, 3):
                 from .run import run_profile  # noqa: PLC0415
 
                 run = run_profile(
@@ -371,7 +371,7 @@ def _cmd_write_output(args: argparse.Namespace) -> int:
 
     # Default to upstream v3 behavior: full solve/write appropriate to RHSMode
     # (--geometry-only skips the solve), all on the canonical stack
-    # (dkx.run).  Invalid namelist values (RHSMode outside 1-3,
+    # (dkx.run).  Invalid namelist values (RHSMode outside 1-5,
     # out-of-range option values) surface as load-time validation errors.
     geometry_only = bool(getattr(args, "geometry_only", False))
     res_group = nml.group("resolutionParameters")
@@ -397,7 +397,7 @@ def _cmd_write_output(args: argparse.Namespace) -> int:
                     solver_trace_path=solver_trace_path,
                     emit=emit_line,
                 )
-            elif rhs_mode == 1:
+            elif rhs_mode not in (2, 3):
                 from .run import run_profile  # noqa: PLC0415
 
                 run = run_profile(

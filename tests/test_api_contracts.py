@@ -135,6 +135,7 @@ def test_flagship_capabilities_are_exported_from_top_level_package() -> None:
         "batched_solve": "dkx.batch",
         "monoenergetic_database": "dkx.monoenergetic",
         "ambipolar_er": "dkx.er",
+        "geometry_sensitivity": "dkx.sensitivity",
         "find_ambipolar_er": "dkx.er",
         "classical_impurity_flux": "dkx.impurity",
         "build_impurity_plasma": "dkx.impurity",

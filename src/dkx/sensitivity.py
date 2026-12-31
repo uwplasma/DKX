@@ -14,7 +14,7 @@ optimization or ambipolar Newton step.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
 
@@ -25,6 +25,7 @@ _configure_runtime()
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from .input_compat import (
     bool_config_values as _bool_values,
@@ -839,7 +840,148 @@ def implicit_linear_observable_derivative(
     )
 
 
+#: SFINCS dataset of each :func:`geometry_sensitivity` output (``writeHDF5Output.F90``).
+SENSITIVITY_DATASETS = {
+    "particleFlux_vm_rN": "dParticleFluxdLambda",
+    "heatFlux_vm_rN": "dHeatFluxdLambda",
+    "FSABVelocityUsingFSADensityOverRootFSAB2": "dParallelFlowdLambda",
+    "radialCurrent": "dRadialCurrentdLambda",
+    "totalHeatFlux": "dTotalHeatFluxdLambda",
+    "bootstrapCurrent": "dBootstrapdLambda",
+    "dPhiHatdpsiHat": "dPhidPsidLambda",
+}
+
+
+def geometry_sensitivity(
+    case: Any, modes: Any = ((0, 0),), *, outputs: tuple[str, ...] | None = None,
+    ambipolar: bool = False, **solver: Any,
+) -> dict[str, dict[str, jnp.ndarray]]:
+    r"""Derivatives of fluxes and flows with respect to the Boozer field (SFINCS ``RHSMode`` 4 and 5).
+
+    The parameters are the amplitudes of ``cos(m theta - n NPeriods zeta)`` in
+    ``BHat``, one per ``(m, n)`` of ``modes``, and ``IHat``, ``GHat`` and
+    ``iota``. The gradients of density, temperature and potential are fixed.
+    ``jax.jacrev`` goes through the implicit solve, so the cost is one
+    transposed solve per output, whatever the number of parameters.
+
+    Args:
+        case: SFINCS deck, a path or :class:`~dkx.inputs.SfincsInput`, on a
+            Boozer surface (not ``geometryScheme = 5``) without ``Phi1`` or
+            tangential magnetic drifts.
+        modes: ``(m, n)`` pairs, ``n`` without the field-period factor.
+        outputs: keys of :data:`SENSITIVITY_DATASETS`; ``None`` takes all.
+            The first three have one value per species.
+        ambipolar: hold the radial current instead of the potential gradient
+            (mode 5). ``Er`` of the deck must be the ambipolar field, from
+            :func:`dkx.find_ambipolar_er`. The key ``dPhiHatdpsiHat`` is added,
+            the derivative of the ambipolar potential gradient.
+        solver: options of :func:`dkx.solve.solve` (default ``tol`` 1e-10).
+
+    Returns:
+        ``result[output][parameter]`` with parameters ``BHat`` (last axis over
+        ``modes``), ``IHat``, ``GHat`` and ``iota``.
+    """
+    from .er import _raw_with_er  # noqa: PLC0415
+    from .inputs import SfincsInput, load_sfincs_input  # noqa: PLC0415
+    from .magnetic_geometry import _geometry_from_boozer_bhat  # noqa: PLC0415
+    from .operator_build import kinetic_operator_build_from_namelist  # noqa: PLC0415
+    from .run import profile_moments_from_operator  # noqa: PLC0415
+    from .solve import solve  # noqa: PLC0415
+    from .workflows.geometry_adapters import BOOZER_SURFACE_GEOMETRY_LEAVES  # noqa: PLC0415
+
+    raw = (case if isinstance(case, SfincsInput) else load_sfincs_input(case)).raw
+    raw = replace(raw, groups={**raw.groups, "general": {**raw.group("general"), "RHSMODE": 1}})
+    build = kinetic_operator_build_from_namelist(raw)
+    op, geometry = build.operator, build.geometry
+    if ambipolar and not op.with_exb:
+        # A deck at Er = 0 has no E x B terms; their derivative is not zero.
+        zero = jnp.zeros_like(op.dphi_hat_dpsi_hat)
+        op = replace(kinetic_operator_build_from_namelist(_raw_with_er(raw, 1.0)).operator,
+                     dphi_hat_dpsi_hat=zero, dphi_hat_dpsi_hat_kinetic=zero)  # fmt: skip
+    if op.include_phi1 or op.external_phi1_hat is not None or op.magnetic_drift_scheme:
+        raise NotImplementedError("geometry_sensitivity needs includePhi1 = .false. and magneticDriftScheme = 0")
+    if np.ptp(np.asarray(op.b_hat_sub_zeta)) or np.ptp(np.asarray(op.b_hat_sub_theta)):
+        raise NotImplementedError("geometry_sensitivity needs Boozer angles; geometryScheme = 5 uses VMEC's")
+    names = tuple(SENSITIVITY_DATASETS)[:6] if outputs is None else tuple(outputs)
+    if unknown := set(names) - set(tuple(SENSITIVITY_DATASETS)[:6]):
+        raise ValueError(f"unknown outputs {sorted(unknown)}; choose from {list(SENSITIVITY_DATASETS)[:6]}")
+    m, n = (jnp.asarray(k, dtype=jnp.float64)[:, None, None] for k in zip(*modes))
+    n = n * geometry.n_periods
+    angle = m * jnp.asarray(build.grids.theta)[None, :, None] - n * jnp.asarray(build.grids.zeta)[None, None, :]
+    cos, sin = jnp.cos(angle), jnp.sin(angle)
+    solver = {"tol": 1e-10, "emit": None, **solver, "differentiable": True, "tier1_keep_lowest": op.n_xi}
+    per_r_n, charge = build.radial.d_dr_n_to_d_dpsi_hat, jnp.asarray(op.z_s)
+
+    def observe(p):
+        b = p["BHat"]
+        field = _geometry_from_boozer_bhat(
+            n_periods=geometry.n_periods, b0_over_bbar=geometry.b0_over_bbar, iota=geometry.iota + p["iota"],
+            g_hat=geometry.g_hat + p["GHat"], i_hat=geometry.i_hat + p["IHat"],
+            b_hat=op.b_hat + jnp.tensordot(b, cos, 1),
+            db_hat_dtheta=op.db_hat_dtheta - jnp.tensordot(b, m * sin, 1),
+            db_hat_dzeta=op.db_hat_dzeta + jnp.tensordot(b, n * sin, 1),
+        )  # fmt: skip
+        moved = replace(
+            op, **{name: getattr(field, name) for name in BOOZER_SURFACE_GEOMETRY_LEAVES},
+            fsab_hat2=field.fsab_hat2(theta_weights=op.theta_weights, zeta_weights=op.zeta_weights),
+            dphi_hat_dpsi_hat=op.dphi_hat_dpsi_hat + p["dPhi"],
+            dphi_hat_dpsi_hat_kinetic=op.dphi_hat_dpsi_hat_kinetic + p["dPhi"],
+        )  # fmt: skip
+        x = solve(moved, moved.rhs(), **solver).x
+        table = profile_moments_from_operator(moved, x.reshape(-1))
+        gamma, heat = (table[f"{k}Flux_vm_psiHat"] * per_r_n for k in ("particle", "heat"))
+        flow = table["FSABVelocityUsingFSADensityOverRootFSAB2"]
+        values = dict(zip(SENSITIVITY_DATASETS, (gamma, heat, flow, charge @ gamma, heat.sum(), charge @ flow)))
+        return {name: values[name] for name in dict.fromkeys((*names, *["radialCurrent"] * ambipolar))}
+
+    at = dict(BHat=jnp.zeros(len(modes)), IHat=0.0, GHat=0.0, iota=0.0, dPhi=0.0)
+    jacobian = jax.jacrev(observe)(at)
+    slope = {name: row.pop("dPhi") for name, row in jacobian.items()}
+    if ambipolar:
+        dphi = {k: -v / slope["radialCurrent"] for k, v in jacobian["radialCurrent"].items()}
+        jacobian = {
+            name: {k: v + jnp.multiply.outer(slope[name], dphi[k]) for k, v in jacobian[name].items()}
+            for name in names
+        } | {"dPhiHatdpsiHat": dphi}
+    return jacobian
+
+
+def deck_sensitivities(inp: Any, **solver: Any) -> dict[str, np.ndarray]:
+    """The ``d...dLambda`` datasets that the ``&adjointOptions`` of an ``RHSMode`` 4 or 5 deck ask for.
+
+    Axes are SFINCS's, as ``h5py`` reads them: mode, parameter (``BHat``,
+    ``IHat``, ``GHat``, ``iota``), species where there is one, iteration. The
+    last three parameters fill the first mode only.
+    """
+    options = {str(k).upper(): v for k, v in inp.raw.group("adjointOptions").items()}
+
+    def get(name: str) -> int:
+        return int(np.max(options.get(name.upper(), 0)))
+
+    n_low, n_high = get("nMinAdjoint"), get("nMaxAdjoint")
+    modes = [
+        (m, n) for m in range(get("mMinAdjoint"), get("mMaxAdjoint") + 1)
+        for n in (*range(n_low, n_high + 1), *(-k for k in range(max(1, n_low), n_high + 1) if m))
+    ]  # fmt: skip
+    switches = ("ParticleFlux", "HeatFlux", "ParallelFlow", "RadialCurrent", "TotalHeatFlux", "Bootstrap")
+    outputs = tuple(o for o, k in zip(SENSITIVITY_DATASETS, switches) if get(f"adjoint{k}Option"))
+    if not modes or not outputs:
+        raise ValueError("RHSMode 4 and 5 need an adjoint...Option = .true. and a mode in &adjointOptions")
+    if inp.general.rhs_mode == 5 and "radialCurrent" in outputs:
+        raise ValueError("RHSMode = 5 holds the radial current; adjointRadialCurrentOption must be .false.")
+    table = geometry_sensitivity(inp, modes, outputs=outputs, ambipolar=inp.general.rhs_mode == 5, **solver)
+    datasets = {}
+    for output, row in table.items():
+        row = {name: np.asarray(value) for name, value in row.items()}
+        out = np.zeros((len(modes), 4, *row["iota"].shape))
+        out[:, 0] = np.moveaxis(row["BHat"], -1, 0)
+        out[0, 1:] = [row[name] for name in ("IHat", "GHat", "iota")]
+        datasets[SENSITIVITY_DATASETS[output]] = out[..., None]
+    return {**datasets, "ms_sensitivity": np.array([m for m, _ in modes]), "ns_sensitivity": np.array([n for _, n in modes])}
+
+
 __all__ = (
+    "SENSITIVITY_DATASETS",
     "FluxFn",
     "JvpVjpDotProductResult",
     "LinearObservableBuilder",
@@ -851,10 +993,12 @@ __all__ = (
     "StateObservableFn",
     "VectorSolver",
     "adjoint_dot_product_check",
+    "deck_sensitivities",
     "evaluate_linear_observable",
     "evaluate_matrix_free_linear_observable",
     "fortran_v3_adjoint_sensitivity_output_fields",
     "fortran_v3_adjoint_sensitivity_output_ranks",
+    "geometry_sensitivity",
     "implicit_linear_observable_derivative",
     "implicit_linear_observable_derivative_from_builder",
     "implicit_matrix_free_linear_observable_derivative",

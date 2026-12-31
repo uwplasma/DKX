@@ -1,8 +1,7 @@
 """DKX reverse-mode sensitivities against DKX central finite differences, with a step sweep.
 
-SFINCS's own RHSMode 4/5 adjoint differs from its finite-difference check by 0.05% to 66% on
-W7-X, so it cannot be the reference. DKX replaces the mode by ``jax.grad`` through the implicit
-solve; this script checks that derivative against central differences of the same DKX solve.
+This script checks ``jax.grad`` through the implicit solve against central differences of the
+same DKX solve. ``tests/test_adjoint_sensitivity.py`` compares it with SFINCS RHSMode 4/5.
 
 Two cases, both two-species (H+, e-) full linearized Fokker-Planck with a radial electric field:
 

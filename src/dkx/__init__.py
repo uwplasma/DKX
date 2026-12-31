@@ -67,6 +67,7 @@ _LAZY_EXPORTS = {
     "monoenergetic_database": ("dkx.monoenergetic", "monoenergetic_database"),
     "ambipolar_er": ("dkx.er", "ambipolar_er"),
     "find_ambipolar_er": ("dkx.er", "find_ambipolar_er"),
+    "geometry_sensitivity": ("dkx.sensitivity", "geometry_sensitivity"),
     "classical_impurity_flux": ("dkx.impurity", "classical_impurity_flux"),
     "build_impurity_plasma": ("dkx.impurity", "build_impurity_plasma"),
 }
@@ -171,6 +172,7 @@ __all__ = [
     "build_impurity_plasma",
     "classical_impurity_flux",
     "find_ambipolar_er",
+    "geometry_sensitivity",
     "initialize_distributed_runtime_from_env",
     "load_sfincs_input",
     "monoenergetic_database",

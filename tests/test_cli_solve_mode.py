@@ -179,10 +179,10 @@ def test_cmd_solve_v3_transport_mode_selects_which_rhs_column(monkeypatch, tmp_p
     np.testing.assert_array_equal(np.load(out_state), np.asarray([2.0, 2.0]))
 
 
-def test_cmd_solve_v3_rhsmode4_is_a_validation_error(tmp_path: Path, capsys) -> None:
-    """RHSMode=4 (the retired Fortran adjoint mode) is a clean namelist validation error."""
+def test_cmd_solve_v3_unknown_rhsmode_is_a_validation_error(tmp_path: Path, capsys) -> None:
+    """An unknown RHSMode is a clean namelist validation error."""
     input_path = tmp_path / "input.namelist"
-    input_path.write_text("&general\n  RHSMode = 4\n/\n", encoding="utf-8")
+    input_path.write_text("&general\n  RHSMode = 6\n/\n", encoding="utf-8")
 
     args = Namespace(
         input=str(input_path),
@@ -200,8 +200,7 @@ def test_cmd_solve_v3_rhsmode4_is_a_validation_error(tmp_path: Path, capsys) -> 
     )
     assert cli._cmd_solve_v3(args) == 2
     err = capsys.readouterr().err
-    assert "dkx solve-v3 failed: RHSMode must be 1, 2, or 3 (got 4)" in err
-    assert "jax.grad" in err
+    assert "dkx solve-v3 failed: RHSMode must be between 1 and 5 (got 6)" in err
     assert not (tmp_path / "state.npy").exists()
 
 

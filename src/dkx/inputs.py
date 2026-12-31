@@ -938,11 +938,8 @@ def _validate(inp: SfincsInput) -> SfincsInput:
     # --- Option ranges (validateInput.F90) ---
     if gen.rhs_mode < 1:
         raise ValueError("RHSMode must be at least 1.")
-    if gen.rhs_mode > 3:
-        raise ValueError(
-            f"RHSMode must be 1, 2, or 3 (got {gen.rhs_mode}). The Fortran adjoint modes "
-            "(RHSMode=4/5) are replaced by jax.grad differentiation of the dkx outputs."
-        )
+    if gen.rhs_mode > 5:
+        raise ValueError(f"RHSMode must be between 1 and 5 (got {gen.rhs_mode}).")
     if phys.collision_operator not in (0, 1, 3):
         raise ValueError(
             "collisionOperator must be 0 (full Fokker-Planck) or 1 (pitch-angle scattering), "

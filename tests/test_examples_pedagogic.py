@@ -48,6 +48,7 @@ SMOKE = {
     "12_bootstrap_vs_redl": "PARAMETERS.update(Ntheta=11, Nzeta=11, Nxi=16, Nx=4)",
     "14_gradients": "PARAMETERS.update(Nxi=12)\nSWEEP = SWEEP[::2]",
     "15_optimization": "N_STEPS = 2\nPARAMETERS.update(Nxi=10)",
+    "24_geometry_sensitivity": "COUNTS = COUNTS[:1]",
 }
 RUNNER = (  # runs a script as __main__ with its smoke assignments inserted before "# 3. Run"
     "import sys\n"
@@ -84,6 +85,7 @@ EXPECTED = {
                                    "central difference to 1e-5: True"),
     "22_monkes_comparison": ("MONKES add6c3f", "within 2e-4 of MONKES: True", "central difference to 1e-5: True"),
     "23_sfincs_comparison": ("VMEC wout (scheme 5)", "Boozer .bc (scheme 12)", "within 1e-5 of SFINCS: True"),
+    "24_geometry_sensitivity": ("from central differences", "from SFINCS v3", "within 1e-5: True"),
 }
 
 
