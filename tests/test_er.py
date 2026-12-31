@@ -941,3 +941,53 @@ def test_ncsx_full_fokker_planck_finite_er_matches_sfincs_and_yancc_reference() 
     sfincs = dict(zip(keys, (-0.321426029821575, 1.7071062941960306e-06, 7.328218085305913e-06)))
     for key, value in sfincs.items():
         assert got[key] == pytest.approx(value, rel=0.06), key
+
+
+# ---------------------------------------------------------------------------
+# ambipolarSolve = .true. in a deck
+# ---------------------------------------------------------------------------
+
+
+def _ambipolar_deck() -> str:
+    return _pas_deck(0.3).replace(
+        "&general\n", "&general\n  ambipolarSolve = .true.\n  Er_min = -3\n  Er_max = 1\n", 1)  # fmt: skip
+
+
+def test_deck_with_ambipolar_solve_is_solved_at_the_sfincs_root(tmp_path: Path) -> None:
+    """Reference: SFINCS v3 (commit 8df5453) on this deck, solverTolerance 1e-12, Er_search_tolerance_f 1e-15."""
+    import dkx
+    from dkx.io import read_sfincs_h5
+
+    path = _write(tmp_path, _ambipolar_deck())
+    out = read_sfincs_h5(dkx.run(path, out_path=tmp_path / "out.h5").output_path)
+    values = {name: np.ravel(out[name]) for name in ("Er", "FSABjHat", "particleFlux_vm_psiHat", "heatFlux_vm_psiHat")}
+    np.testing.assert_allclose(values["Er"], -0.40657840211430063, rtol=1e-5)
+    np.testing.assert_allclose(values["FSABjHat"], 4.132601894060561e-3, rtol=1e-5)
+    np.testing.assert_allclose(values["particleFlux_vm_psiHat"], [2.347331869683466e-09, 2.3473318806044446e-09], rtol=1e-5)
+    np.testing.assert_allclose(values["heatFlux_vm_psiHat"], [3.937103494021665e-08, 3.564458797499184e-09], rtol=1e-5)
+
+
+def test_er_scan_of_a_deck_with_ambipolar_solve_keeps_its_fields(tmp_path: Path) -> None:
+    from dkx.io import read_sfincs_h5
+    from dkx.workflows.scans import run_er_scan
+
+    scan = run_er_scan(input_namelist=_write(tmp_path, _ambipolar_deck()), out_dir=tmp_path / "scan", values=[-1.0, 0.5],
+                       compute_solution=True, compute_transport_matrix=False)  # fmt: skip
+    for value, out in zip(scan.values, scan.outputs, strict=True):
+        assert float(np.ravel(read_sfincs_h5(out)["Er"])[0]) == value
+
+
+@pytest.mark.parametrize("change", [("&general\n", "&general\n  RHSMode = 3\n"), ("includePhi1 = .false.", "includePhi1 = .true.")])
+def test_ambipolar_solve_is_refused_where_sfincs_refuses_it(tmp_path: Path, change: tuple[str, str]) -> None:
+    from dkx.inputs import load_sfincs_input
+
+    with pytest.raises(ValueError, match="ambipolarSolve"):
+        load_sfincs_input(_write(tmp_path, _ambipolar_deck().replace(*change, 1)))
+
+
+def test_ambipolar_solve_without_a_root_raises(tmp_path: Path) -> None:
+    import dkx
+
+    deck = _ambipolar_deck().replace("&general\n", "&general\n  NEr_ambipolarSolve = 1\n", 1)
+    with pytest.raises(RuntimeError, match="ambipolarSolve"):
+        dkx.run(_write(tmp_path, deck))

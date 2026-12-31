@@ -959,6 +959,8 @@ def _validate(inp: SfincsInput) -> SfincsInput:
             "quasineutralityOption must be 1 (full quasineutrality) or 2 (EUTERPE); "
             f"got {phys.quasineutrality_option}."
         )
+    if gen.ambipolar_solve and (gen.rhs_mode in (2, 3) or phys.include_phi1):
+        raise ValueError("ambipolarSolve = .true. needs RHSMode = 1, 4 or 5 and includePhi1 = .false..")
     if gen.rhs_mode == 2 and phys.include_phi1:
         raise ValueError("RHSMode = 2 is incompatible with includePhi1 = .true..")
     if gen.rhs_mode == 2 and spec.n_species > 1:

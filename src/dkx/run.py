@@ -671,6 +671,18 @@ def run_profile(
         raise ValueError("run_profile requires an input parsed from a namelist file.")
     if general.rhs_mode > 3:  # the same kinetic equation, plus derivatives of its solution
         raw = replace(raw, groups={**raw.groups, "general": {**raw.group("general"), "RHSMODE": 1}})
+    if inp.general.ambipolar_solve:
+        from dkx.er import _raw_with_er, find_ambipolar_er  # noqa: PLC0415
+
+        root = find_ambipolar_er(
+            raw, er_bracket=(inp.general.er_min, inp.general.er_max), max_iter=inp.general.n_er_ambipolar_solve,
+            field_tol=inp.general.er_search_tolerance_dx, solve_method=solver.method, tol=solver.tol, emit=emit,
+        )  # fmt: skip
+        if not root.converged:
+            raise RuntimeError(f"ambipolarSolve = .true. found no root of the radial current: {root.message}")
+        raw = _raw_with_er(raw, root.er)
+        inp = replace(inp, physics=replace(inp.physics, er=root.er), raw=raw)
+
     build = _profiled_operator_build(raw)
     op, grids = build.operator, build.grids
     geom: FluxSurfaceGeometry = build.geometry
