@@ -11,6 +11,10 @@ selects full Fokker-Planck) and spectral angle derivatives.
 
 Needs vmex and booz_xform_jax >= 0.4.
 
+For a CLI profile on a fixed two-period QA seed, see
+``../tutorials/04_vmec_geometry.toml``. Run tutorial 04 first to unpack the
+equilibrium. The boundary optimization here uses the VMEX Python API.
+
 Run:              python examples/advanced/QA_optimization_bootstrap_dkx.py
 Runtime:          about 14 minutes on four CPU threads, 4.5 GB peak.
 """

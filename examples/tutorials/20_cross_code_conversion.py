@@ -6,6 +6,10 @@ convention using :mod:`dkx.monoenergetic`, checks each coefficient against a
 2% gate, and shows the ``D11*`` shift caused by radial-coordinate differences
 and the ``EStar``-to-``E_r`` conversion.
 
+For a stellarator profile with pitch-angle scattering in Boozer coordinates,
+see ``05_boozer_geometry.toml``. The monoenergetic comparison here needs the
+SFINCS namelist below because the profile deck cannot express RHSMode 3.
+
 Run:              python examples/tutorials/20_cross_code_conversion.py
 Runtime:          about 5 s on a laptop CPU, compilation included.
 """
