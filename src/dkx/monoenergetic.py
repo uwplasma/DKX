@@ -138,10 +138,17 @@ from .solve import SolveResult, solve  # noqa: E402
 from .writer import operator_containers  # noqa: E402
 
 __all__ = [
+    "CrossCodeRow",
     "DATABASE_SCHEMA",
     "MonoenergeticDatabase",
     "ThermalTransportMatrices",
+    "compare_cross_code_artifact",
+    "compare_sfincs_oracle_dstar",
+    "convert_e_star",
+    "cross_code_gate_passed",
+    "dkes_to_beidler_dstar",
     "energy_convolution",
+    "format_cross_code_table",
     "load_database",
     "monoenergetic_database",
     "monoenergetic_database_from_operator",
@@ -1119,3 +1126,250 @@ def load_database(path: str | Path) -> MonoenergeticDatabase:
             r_hat=float(meta["r_hat"]),
             deck_text=str(decode_if_bytes(data["deck_text"][()])),
         )
+
+
+# =============================================================================
+# Cross-code Beidler D* conversion helpers (YANCC, MONKES, SFINCS)
+# =============================================================================
+
+
+class CrossCodeRow(NamedTuple):
+    """One coefficient row comparing DKX against a reference code in Beidler D* units."""
+
+    case: str
+    coefficient: str
+    dkx: float
+    reference: float
+    converted: float
+
+    @property
+    def relative_error(self) -> float:
+        import math  # noqa: PLC0415
+
+        dkx_val = float(self.dkx)
+        conv_val = float(self.converted)
+        if not (math.isfinite(dkx_val) and math.isfinite(conv_val)) or conv_val == 0.0:
+            return float("nan")
+        return abs(dkx_val - conv_val) / abs(conv_val)
+
+
+def dkes_to_beidler_dstar(
+    raw_dkes: dict[str, float],
+    *,
+    g_hat_T_m: float,
+    iota: float,
+    B0_T: float,
+    local_r_m: float,
+    nu_over_v_per_m: float,
+    raw_B0_T: float | None = None,
+    cross_orientation: float = 1.0,
+    psi_p_reference: float | None = None,
+) -> tuple[dict[str, float], float]:
+    """Convert raw DKES-normalized ``(D11, D31, D13, D33)`` into Beidler ``D*``.
+
+    Returns ``(converted_dstar, radial_shift)``, where ``radial_shift = |ratio^2 - 1|``
+    measures the ``D11*`` shift from the reference radial coordinate ``dpsi/dr``
+    relative to DKX's ``B0 * local_r_m``.
+    """
+    import math  # noqa: PLC0415
+
+    iota_abs = abs(float(iota))
+    b0 = float(B0_T)
+    raw_b0 = b0 if raw_B0_T is None else float(raw_B0_T)
+    r = float(local_r_m)
+    r_major = abs(float(g_hat_T_m)) / b0
+    eps_t = r / r_major
+    ratio = 1.0 if psi_p_reference is None else float(psi_p_reference) / (b0 * r)
+    spitzer = (
+        float(raw_dkes["D33_spitzer"])
+        if "D33_spitzer" in raw_dkes
+        else 2.0 / (3.0 * float(nu_over_v_per_m)) * float(raw_dkes["fsab_B2"]) / raw_b0**2
+    )
+    cross = (
+        float(cross_orientation)
+        * (raw_b0 / b0)
+        * 1.5
+        * iota_abs
+        * eps_t
+        * b0
+        / (_FT_LARGE_ASPECT * math.sqrt(eps_t))
+    )
+    converted = {
+        "D11*": float(raw_dkes["D11"]) * 8.0 * r_major * b0**2 * iota_abs / math.pi * ratio**2,
+        "D31*": float(raw_dkes["D31"]) * cross * ratio,
+        "D13*": float(raw_dkes["D13"]) * cross * ratio,
+        "D33*": float(raw_dkes["D33"]) / spitzer,
+    }
+    return converted, abs(ratio**2 - 1.0)
+
+
+def compare_cross_code_artifact(
+    artifact_path: str | Path,
+) -> tuple[list[CrossCodeRow], dict[str, float]]:
+    """Convert sealed YANCC/MONKES cases from ``artifact_path`` into Beidler ``D*`` rows."""
+    payload = json.loads(Path(artifact_path).read_text(encoding="utf-8"))
+    rows: list[CrossCodeRow] = []
+    radial_effect: dict[str, float] = {}
+    for case in payload["cases"]:
+        norm, raw = case["normalization"], case["reference"]["raw_dkes"]
+        converted, shift = dkes_to_beidler_dstar(
+            raw,
+            g_hat_T_m=norm["g_hat_T_m"],
+            iota=norm["iota"],
+            B0_T=norm["B0_T"],
+            local_r_m=norm["local_r_m"],
+            nu_over_v_per_m=case["equations"]["nu_over_v_per_m"],
+            raw_B0_T=norm["raw_B0_T"],
+            cross_orientation=norm["cross_orientation"],
+            psi_p_reference=norm.get("psi_p_reference"),
+        )
+        short_id = case["id"].split("_")[0]
+        radial_effect[short_id] = shift
+        label = f"{case['reference']['code']} {short_id}"
+        for key, value in converted.items():
+            rows.append(
+                CrossCodeRow(
+                    case=label,
+                    coefficient=key,
+                    dkx=float(case["dkx"]["beidler"][key.replace("*", "_star")]),
+                    reference=float(raw[key[:-1]]),
+                    converted=float(value),
+                )
+            )
+    return rows, radial_effect
+
+
+def compare_sfincs_oracle_dstar(
+    run: Any,
+    oracle_path: str | Path,
+    *,
+    label: str = "SFINCS tiny",
+) -> tuple[list[CrossCodeRow], dict[str, float]]:
+    """Compare a live RHSMode=3 DKX run against a recorded Fortran SFINCS HDF5 oracle."""
+    import io  # noqa: PLC0415
+    import lzma  # noqa: PLC0415
+    import math  # noqa: PLC0415
+
+    import h5py  # noqa: PLC0415
+
+    path = Path(oracle_path)
+    raw_bytes = lzma.decompress(path.read_bytes()) if path.suffix == ".xz" else path.read_bytes()
+    with h5py.File(io.BytesIO(raw_bytes), "r") as f:
+        sfincs = np.asarray(f["transportMatrix"][()], dtype=np.float64).T
+        c = {
+            k: float(f[k][()])
+            for k in (
+                "GHat",
+                "IHat",
+                "iota",
+                "B0OverBBar",
+                "Delta",
+                "alpha",
+                "FSABHat2",
+                "psiHat",
+                "nuPrime",
+            )
+        }
+    x0 = 1.0
+    w0 = float(np.asarray(run.operator.x_weights)[0])
+    erf_x0 = math.erf(x0)
+    nu_d = (
+        0.75
+        * math.sqrt(math.pi)
+        * (erf_x0 - (erf_x0 - 2.0 * x0 / math.sqrt(math.pi) * math.exp(-(x0**2))) / (2.0 * x0**2))
+        / x0**3
+    )
+    r_hat = math.sqrt(2.0 * c["psiHat"] / c["B0OverBBar"])
+    common = dict(
+        nu_prime=c["nuPrime"],
+        delta=c["Delta"],
+        g_hat=c["GHat"],
+        i_hat=c["IHat"],
+        iota=c["iota"],
+        b0_over_bbar=c["B0OverBBar"],
+        fsab_hat2=c["FSABHat2"],
+        r_hat=r_hat,
+        x0=x0,
+        w0=w0,
+        nu_d_hat_x0=nu_d,
+    )
+    dkx_pt = monoenergetic_dstar_from_transport_matrix(run.transport_matrix, **common)
+    ref_pt = monoenergetic_dstar_from_transport_matrix(sfincs, **common)
+    mapping = (
+        ("D11*", (0, 0), float(dkx_pt.d11_star), float(ref_pt.d11_star)),
+        ("D13*", (0, 1), float(dkx_pt.d13_star), float(ref_pt.d13_star)),
+        ("D31*", (1, 0), float(dkx_pt.d31_star), float(ref_pt.d31_star)),
+        ("D33*", (1, 1), float(dkx_pt.d33_star), float(ref_pt.d33_star)),
+    )
+    rows = [
+        CrossCodeRow(
+            case=label,
+            coefficient=key,
+            dkx=dkx_val,
+            reference=float(sfincs[i, j]),
+            converted=ref_val,
+        )
+        for key, (i, j), dkx_val, ref_val in mapping
+    ]
+    c["r_hat"] = r_hat
+    return rows, c
+
+
+def convert_e_star(e_star: float, constants: dict[str, float]) -> dict[str, float]:
+    """Convert DKX/SFINCS ``EStar`` to YANCC ``E_r/(v B0)``, physical ``E_r [kV/m]``, and ``dPhiHatdpsiHat``."""
+    import math  # noqa: PLC0415
+
+    from .units import V_BAR  # noqa: PLC0415
+
+    b0 = float(constants["B0OverBBar"])
+    r_hat = float(
+        constants.get("r_hat", math.sqrt(2.0 * float(constants["psiHat"]) / b0))
+    )
+    eps_t = r_hat / (abs(float(constants["GHat"])) / b0)
+    iota_abs = abs(float(constants["iota"]))
+    v_e = float(e_star) * iota_abs * eps_t
+    return {
+        "v_e": v_e,
+        "e_r_kV_per_m": v_e * V_BAR * b0 / 1.0e3,
+        "dphi_hat_dpsi_hat": (
+            2.0
+            * float(e_star)
+            * iota_abs
+            * b0
+            / (float(constants["alpha"]) * float(constants["Delta"]) * float(constants["GHat"]))
+        ),
+    }
+
+
+def cross_code_gate_passed(
+    errors: Iterable[float],
+    *,
+    gate: float = 0.02,
+) -> tuple[bool, float]:
+    """Return ``(passed, max_error)``, requiring every error to be finite and ``<= gate``."""
+    import math  # noqa: PLC0415
+
+    err_list = [float(e) for e in errors]
+    if not err_list or any(not math.isfinite(e) for e in err_list):
+        return False, float("nan")
+    max_error = max(err_list)
+    return max_error <= gate, max_error
+
+
+def format_cross_code_table(
+    rows: Iterable[CrossCodeRow],
+    *,
+    gate: float = 0.02,
+) -> tuple[list[str], list[float]]:
+    """Format cross-code ``D*`` rows and return ``(lines, relative_errors)``."""
+    import math  # noqa: PLC0415
+
+    row_list = list(rows)
+    errors = [row.relative_error for row in row_list]
+    lines = [
+        f"{row.case:<14} {row.coefficient:<5} {row.dkx:>13.6e} "
+        f"{row.reference:>13.6e} {row.converted:>13.6e} {err:>9.2e}  "
+        f"{'ok' if (math.isfinite(err) and err <= gate) else 'FAIL'}"
+        for row, err in zip(row_list, errors)
+    ]
+    return lines, errors

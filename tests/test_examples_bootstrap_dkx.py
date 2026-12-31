@@ -137,6 +137,7 @@ def test_dkx_and_redl_agree_in_sign_in_the_near_axisymmetric_limit(tmp_path) -> 
                         f"INPUT_FILE = Path({str(seed.parent)!r})")
     head = head.replace("NS = 25", "NS = 15").replace("PICARD_ITERATIONS = 8", "PICARD_ITERATIONS = 3")
     tail = """
+from vmex.core.bootstrap import j_dot_B_redl, redl_geometry_from_state
 row = KineticBootstrapMismatch(profiles, KINETIC_SURFACES, mismatch=False, resolution=KINETIC_RESOLUTION,
                                spectral_angles=True, minor_radius=minor_radius)
 s, _, j_dkx = row.current_profiles(equilibrium.state, equilibrium.runtime)
@@ -187,3 +188,245 @@ def test_bootstrap_plot_preserves_profile_units_and_finite_rms(tmp_path, monkeyp
         assert out.is_file()
     finally:
         close("all")
+
+
+def test_bootstrap_workflow_helpers_cover_calibration_plotting_and_fd(tmp_path) -> None:
+    from dataclasses import dataclass
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from dkx.bootstrap import (
+        AmbipolarBootstrapSummary,
+        calibrate_lbd_equilibrium,
+        check_bootstrap_jacobian_fd,
+        edge_weighted_stability_profile,
+        evaluate_ambipolar_bootstrap,
+        plot_ambipolar_bootstrap_summary,
+        plot_bootstrap_optimization_summary,
+    )
+
+    weights = edge_weighted_stability_profile(11, min_s=0.2, weight=1e-6, edge_factor=10.0)
+    assert weights.shape == (8,)
+    assert weights[0] == pytest.approx(1e-6 * (1.0 + 9.0 * 0.2**4))
+    assert weights[-1] > weights[0]
+
+    @dataclass(frozen=True)
+    class FakeInput:
+        delt: float = 0.0
+        pmass_type: str = ""
+        am: np.ndarray = None
+        pres_scale: float = 0.0
+        ncurr: int = 0
+        pcurr_type: str = ""
+        ac: np.ndarray = None
+        curtor: float = 1.0
+
+    def fake_solve(inp):
+        return SimpleNamespace(wout=SimpleNamespace(betatotal=0.05))
+
+    cal_inp, n0, t0 = calibrate_lbd_equilibrium(
+        FakeInput(), 0.025, elementary_charge=1.602176634e-19, solve=fake_solve, emit=None
+    )
+    assert cal_inp.curtor == 0.0
+    assert cal_inp.pres_scale == pytest.approx(2.0 * 1.602176634e-19 * n0 * t0)
+
+    # evaluate_ambipolar_bootstrap + plot_ambipolar_bootstrap_summary
+    eq = SimpleNamespace(state="st", runtime="rt")
+    zero_er = SimpleNamespace(
+        surfaces=np.array([0.3, 0.6]),
+        current_profiles=lambda s, r: (np.array([0.3, 0.6]), np.zeros(2), np.array([1.0e6, 2.0e6])),
+    )
+    ambipolar = SimpleNamespace(
+        surfaces=np.array([0.3, 0.6]),
+        unconverged=0,
+        roots=lambda s, r: (np.array([-1.5, -1.2]), np.array([-2.0e-5, -1.5e-5]), np.zeros(2)),
+        current_profiles=lambda s, r, roots=None: (
+            np.array([0.3, 0.6]),
+            np.zeros(2),
+            np.array([1.1e6, 2.1e6]),
+        ),
+    )
+    logs: list[str] = []
+    summary = evaluate_ambipolar_bootstrap(
+        eq,
+        zero_er,
+        ambipolar,
+        profiles=None,
+        redl_eval=lambda _eq, s, _p: np.array([0.9e6, 1.8e6]),
+        emit=logs.append,
+    )
+    assert isinstance(summary, AmbipolarBootstrapSummary)
+    assert any("ambipolar E_r = -1.50 kV/m" in line for line in logs)
+    fig_path, csv_path = plot_ambipolar_bootstrap_summary(
+        tmp_path / "amb.png", tmp_path / "amb.csv", summary, emit=None
+    )
+    assert fig_path.stat().st_size > 0 and csv_path.stat().st_size > 0
+
+    # check_bootstrap_jacobian_fd on a linear residual
+    jac_matrix = np.array([[2.0, -3.0], [0.5, 4.0]])
+    problem = SimpleNamespace(
+        dof_names=("RBC(0,1)", "ZBS(-1,1)"),
+        x0=np.array([0.1, -0.2]),
+        residual=lambda x: jac_matrix @ x,
+        residual_jac=lambda _x: jac_matrix,
+    )
+    fd_errors = check_bootstrap_jacobian_fd(
+        problem, ("RBC(0,1)", "ZBS(-1,1)"), step=1e-5, tolerance=1e-6, emit=None
+    )
+    assert all(err < 1e-8 for err in fd_errors.values())
+
+    # plot_bootstrap_optimization_summary
+    bootstrap = SimpleNamespace(
+        current_profiles=lambda _eq: (np.array([0.25, 0.75]), np.array([1e6, 2e6]), np.array([1.1e6, 1.9e6]))
+    )
+    kinetic = SimpleNamespace(
+        surfaces=np.array([0.25, 0.75]),
+        current_profiles=lambda s, r: (np.array([0.25, 0.75]), np.array([1e6, 2e6]), np.array([1.05e6, 1.95e6])),
+    )
+    monitor = SimpleNamespace(records=[SimpleNamespace(cost=0.5), SimpleNamespace(cost=0.1)])
+    opt_logs: list[str] = []
+    out_fig = plot_bootstrap_optimization_summary(
+        tmp_path / "opt.png",
+        eq,
+        eq,
+        bootstrap,
+        kinetic,
+        monitor=monitor,
+        initial_cost=1.0,
+        bootstrap_model="dkx",
+        collision_operator=1,
+        emit=opt_logs.append,
+    )
+    assert out_fig.stat().st_size > 0
+    assert any("<j.B> [MA T/m^2], seed" in line for line in opt_logs)
+    assert any("<j.B> [MA T/m^2], final" in line for line in opt_logs)
+
+
+def test_cross_code_conversion_helpers_cover_artifact_and_estar(tmp_path) -> None:
+    from dkx.monoenergetic import (
+        CrossCodeRow,
+        compare_cross_code_artifact,
+        convert_e_star,
+        dkes_to_beidler_dstar,
+        format_cross_code_table,
+    )
+
+    converted, shift = dkes_to_beidler_dstar(
+        {"D11": 1.0e-3, "D31": 2.0e-3, "D13": -2.0e-3, "D33": 0.5, "fsab_B2": 1.0},
+        g_hat_T_m=2.0,
+        iota=0.5,
+        B0_T=1.0,
+        local_r_m=0.2,
+        nu_over_v_per_m=1.0,
+        psi_p_reference=0.22,
+    )
+    assert set(converted) == {"D11*", "D31*", "D13*", "D33*"}
+    assert shift == pytest.approx(abs((0.22 / 0.2) ** 2 - 1.0))
+
+    artifact = REPO_ROOT / "validation" / "independent_cross_code_v1.json"
+    rows, radial_effect = compare_cross_code_artifact(artifact)
+    assert rows and all(isinstance(r, CrossCodeRow) for r in rows)
+    lines, errors = format_cross_code_table(rows, gate=0.02)
+    assert len(lines) == len(rows)
+    assert max(errors) <= 0.02
+    assert "dshape" in radial_effect
+
+    conv = convert_e_star(
+        0.1,
+        {
+            "B0OverBBar": 1.0,
+            "psiHat": 0.02,
+            "GHat": 2.0,
+            "iota": 0.5,
+            "alpha": 1.0,
+            "Delta": 4.5694e-3,
+        },
+    )
+    assert conv["v_e"] > 0.0 and conv["e_r_kV_per_m"] > 0.0 and conv["dphi_hat_dpsi_hat"] > 0.0
+
+
+def test_evaluate_ambipolar_bootstrap_rejects_grid_mismatch_and_non_finite() -> None:
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from dkx.bootstrap import evaluate_ambipolar_bootstrap
+
+    eq = SimpleNamespace(state="st", runtime="rt")
+
+    # Same-length radial grid mismatch: [0.25] vs [0.75]
+    zero_er = SimpleNamespace(
+        surfaces=np.array([0.25]),
+        current_profiles=lambda s, r: (np.array([0.25]), np.zeros(1), np.array([1.0e6])),
+    )
+    ambipolar = SimpleNamespace(
+        surfaces=np.array([0.75]),
+        unconverged=0,
+        roots=lambda s, r: (np.array([-1.5]), np.array([-2.0e-5]), np.zeros(1)),
+        current_profiles=lambda s, r, roots=None: (
+            np.array([0.75]),
+            np.zeros(1),
+            np.array([1.1e6]),
+        ),
+    )
+    with pytest.raises(ValueError, match="radial grids do not match"):
+        evaluate_ambipolar_bootstrap(
+            eq,
+            zero_er,
+            ambipolar,
+            profiles=None,
+            redl_eval=lambda _eq, s, _p: np.array([0.9e6]),
+            emit=None,
+        )
+
+    # Non-finite current output must raise ValueError
+    zero_er_nan = SimpleNamespace(
+        surfaces=np.array([0.25]),
+        current_profiles=lambda s, r: (np.array([0.25]), np.zeros(1), np.array([np.nan])),
+    )
+    ambipolar_ok = SimpleNamespace(
+        surfaces=np.array([0.25]),
+        unconverged=0,
+        roots=lambda s, r: (np.array([-1.5]), np.array([-2.0e-5]), np.zeros(1)),
+        current_profiles=lambda s, r, roots=None: (
+            np.array([0.25]),
+            np.zeros(1),
+            np.array([1.1e6]),
+        ),
+    )
+    with pytest.raises(ValueError, match="non-finite"):
+        evaluate_ambipolar_bootstrap(
+            eq,
+            zero_er_nan,
+            ambipolar_ok,
+            profiles=None,
+            redl_eval=lambda _eq, s, _p: np.array([0.9e6]),
+            emit=None,
+        )
+
+
+def test_cross_code_gate_fails_on_nan_and_zero_reference_denominator() -> None:
+    import numpy as np
+
+    from dkx.monoenergetic import (
+        CrossCodeRow,
+        cross_code_gate_passed,
+        format_cross_code_table,
+    )
+
+    passed, max_err = cross_code_gate_passed([0.01, np.nan], gate=0.02)
+    assert passed is False
+    assert np.isnan(max_err)
+
+    rows = [
+        CrossCodeRow(case="caseA", coefficient="D11*", dkx=1.01, reference=1.0, converted=1.0),
+        CrossCodeRow(case="caseB", coefficient="D31*", dkx=0.5, reference=0.0, converted=0.0),
+    ]
+    lines, errors = format_cross_code_table(rows, gate=0.02)
+    assert lines[0].endswith("ok")
+    assert lines[1].endswith("FAIL")
+    assert np.isnan(errors[1])
+    gate_ok, worst = cross_code_gate_passed(errors, gate=0.02)
+    assert gate_ok is False
+    assert np.isnan(worst)

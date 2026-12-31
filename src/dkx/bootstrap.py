@@ -41,8 +41,11 @@ import numpy as np
 
 from dkx.units import PARALLEL_CURRENT
 
-__all__ = ["DEFAULT_COLLISION_OPERATOR", "DEFAULT_ER_BRACKET", "DEFAULT_RESOLUTION",
-           "KineticBootstrapCurrent", "KineticBootstrapMismatch",
+__all__ = ["AmbipolarBootstrapSummary", "DEFAULT_COLLISION_OPERATOR", "DEFAULT_ER_BRACKET",
+           "DEFAULT_RESOLUTION", "KineticBootstrapCurrent", "KineticBootstrapMismatch",
+           "calibrate_lbd_equilibrium", "check_bootstrap_jacobian_fd",
+           "edge_weighted_stability_profile", "evaluate_ambipolar_bootstrap",
+           "plot_ambipolar_bootstrap_summary", "plot_bootstrap_optimization_summary",
            "plot_kinetic_bootstrap_current"]  # fmt: skip
 
 #: Grid for one bootstrap-current solve with spectral angles. On two precise-QA surfaces and a QH one it
@@ -1108,3 +1111,328 @@ def plot_kinetic_bootstrap_current(
     figure.savefig(path, dpi=int(dpi))
     plt.close(figure)
     return path.resolve()
+
+
+class AmbipolarBootstrapSummary(NamedTuple):
+    """Per-surface ambipolar root, slope, and bootstrap current comparison."""
+
+    s: np.ndarray
+    er: np.ndarray
+    root_slope: np.ndarray
+    j_zero: np.ndarray
+    j_ambipolar: np.ndarray
+    j_redl: np.ndarray
+    roots: tuple[np.ndarray, np.ndarray, np.ndarray]
+
+
+def edge_weighted_stability_profile(
+    ns: int,
+    *,
+    min_s: float = 0.2,
+    weight: float = 1.0e-6,
+    edge_factor: float = 10.0,
+) -> np.ndarray:
+    """Interior Mercier/Glasser weight profile: zero below ``min_s``, rising toward the edge."""
+    s = np.linspace(0.0, 1.0, int(ns))[2:-1]
+    return np.where(s >= min_s, weight * (1.0 + (edge_factor - 1.0) * s**4), 0.0)
+
+
+def calibrate_lbd_equilibrium(
+    inp: Any,
+    target_beta: float,
+    *,
+    elementary_charge: float | None = None,
+    solve: Any = None,
+    emit: Any = print,
+) -> tuple[Any, float, float]:
+    """Attach Landreman-Buller-Drevlak ``(1 - s)(1 - s^5)`` profiles and calibrate to ``target_beta``.
+
+    Returns ``(calibrated_input, n0, T0)`` ready for ``KineticProfiles`` and
+    ``self_consistent_bootstrap``.
+    """
+    if elementary_charge is None:
+        from vmex.core.bootstrap import ELEMENTARY_CHARGE  # noqa: PLC0415
+
+        elementary_charge = float(ELEMENTARY_CHARGE)
+    if solve is None:
+        from vmex import optimize as opt  # noqa: PLC0415
+
+        solve = opt.solve_equilibrium
+
+    n0 = 3.0e20 * (target_beta / 0.05) ** (1.0 / 3.0)
+    t0 = 15.0e3 * (target_beta / 0.05) ** (2.0 / 3.0)
+    am = np.zeros(21)
+    am[[0, 1, 5, 6]] = [1.0, -1.0, -1.0, 1.0]
+    ac = np.zeros(21)
+    ac[0] = 1.0
+    staged = replace(
+        inp,
+        delt=0.5,
+        pmass_type="power_series",
+        am=am,
+        pres_scale=2.0 * elementary_charge * n0 * t0,
+        ncurr=1,
+        pcurr_type="power_series",
+        ac=ac,
+        curtor=0.0,
+    )
+    if emit is not None:
+        emit(f"VMEX seed: compiling and solving on {jax.devices()[0]}")
+    seed = solve(staged)
+    if emit is not None:
+        emit("VMEX seed: solve complete")
+    scale = float(target_beta) / float(seed.wout.betatotal)
+    n0 *= scale ** (1.0 / 3.0)
+    t0 *= scale ** (2.0 / 3.0)
+    return replace(staged, pres_scale=staged.pres_scale * scale), float(n0), float(t0)
+
+
+def plot_bootstrap_optimization_summary(
+    path: str | Path,
+    seed_equilibrium: Any,
+    final_equilibrium: Any,
+    bootstrap: Any,
+    kinetic: Any,
+    *,
+    monitor: Any,
+    initial_cost: float,
+    bootstrap_model: str,
+    collision_operator: int = 0,
+    kinetic_surfaces: Sequence[float] | None = None,
+    dpi: int = 120,
+    emit: Any = print,
+) -> Path:
+    """Plot seed vs final ``<j.B>`` (VMEX, Redl, DKX) and objective history, and print summary."""
+    import matplotlib  # noqa: PLC0415
+
+    matplotlib.use("Agg", force=True)
+    import matplotlib.pyplot as plt  # noqa: PLC0415
+
+    figure, (left, right) = plt.subplots(1, 2, figsize=(10.5, 3.8), constrained_layout=True)
+    dkx_label = "DKX (PAS)" if collision_operator == 1 else "DKX"
+    surfaces_desc = list(kinetic_surfaces) if kinetic_surfaces is not None else list(kinetic.surfaces)
+    for eq, style, label in ((seed_equilibrium, ":", "seed"), (final_equilibrium, "-", "final")):
+        s, j_vmex, j_redl = (np.asarray(v) for v in bootstrap.current_profiles(eq))
+        if emit is not None:
+            emit(f"DKX {label} profile: implicit solve with auto routing at surfaces {surfaces_desc}")
+        s_k, _, j_dkx = (np.asarray(v) for v in kinetic.current_profiles(eq.state, eq.runtime))
+        j_vmex, j_redl, j_dkx = j_vmex / 1.0e6, j_redl / 1.0e6, j_dkx / 1.0e6
+        left.plot(s, j_vmex, "k" + style, label=f"VMEX, {label}")
+        left.plot(s, j_redl, "C0" + style, label=f"Redl, {label}")
+        left.plot(s_k, j_dkx, "C3o" + style, label=f"{dkx_label}, {label}")
+        if emit is not None:
+            emit(
+                f"<j.B> [MA T/m^2], {label}, at s = {np.round(s_k, 3).tolist()}: "
+                f"DKX {np.round(j_dkx, 4).tolist()}, "
+                f"Redl {np.round(np.interp(s_k, s, j_redl), 4).tolist()}, "
+                f"VMEX {np.round(np.interp(s_k, s, j_vmex), 4).tolist()}"
+            )
+    left.set(
+        xlabel=r"$s$",
+        ylabel=r"$\langle j\cdot B\rangle$ [MA T/m$^2$]",
+        title=f"bootstrap current, optimized against {bootstrap_model}",
+    )
+    left.legend(frameon=False, fontsize=8)
+    right.semilogy([initial_cost] + [record.cost for record in monitor.records], "o-")
+    right.set(xlabel="accepted iteration", ylabel=r"$\frac{1}{2}|r|^2$", title="objective")
+    out = Path(path)
+    figure.savefig(out, dpi=int(dpi))
+    plt.close(figure)
+    if emit is not None:
+        emit(f"Wrote {out}")
+    return out
+
+
+def evaluate_ambipolar_bootstrap(
+    equilibrium: Any,
+    zero_er: Any,
+    ambipolar: Any,
+    profiles: Any,
+    *,
+    min_root_slope: float = 1.0e-7,
+    redl_eval: Any = None,
+    emit: Any = print,
+) -> AmbipolarBootstrapSummary:
+    """Find ambipolar roots, evaluate ``E_r = 0`` and ambipolar ``<j.B>``, and compare with Redl."""
+    import time  # noqa: PLC0415
+
+    surfaces = tuple(float(v) for v in ambipolar.surfaces)
+    if emit is not None:
+        emit(f"DKX: compiling and searching for ambipolar roots at s={surfaces} with auto routing")
+    clock = time.perf_counter()
+    roots = ambipolar.roots(equilibrium.state, equilibrium.runtime)
+    er, root_slope = np.asarray(roots[0], dtype=float), np.asarray(roots[1], dtype=float)
+    if emit is not None:
+        emit(f"ambipolar roots: {time.perf_counter() - clock:.0f} s (compilation and execution)")
+    if ambipolar.unconverged != 0:
+        raise AssertionError("the root search did not converge on every surface")
+    if er.ndim != 1 or root_slope.ndim != 1 or er.shape != root_slope.shape:
+        raise ValueError(
+            f"ambipolar roots must be matching 1-D arrays, got E_r {er.shape} and slope {root_slope.shape}"
+        )
+    if not (np.all(np.isfinite(er)) and np.all(np.isfinite(root_slope))):
+        raise ValueError(
+            f"non-finite ambipolar root output: E_r = {er} kV/m, dJ_r/dE_r = {root_slope}"
+        )
+    if not np.all(np.abs(root_slope) > min_root_slope):
+        raise AssertionError(
+            f"no reliable ambipolar root: E_r = {er} kV/m, dJ_r/dE_r = {root_slope}"
+        )
+    if emit is not None:
+        for surface, field_val in zip(surfaces, er):
+            emit(f"Ambipolar search at s={surface:g}: E_r = {field_val:+.2f} kV/m")
+        emit("DKX E_r = 0 row: compiling and solving")
+    clock = time.perf_counter()
+    s_zero, _, j_zero = zero_er.current_profiles(equilibrium.state, equilibrium.runtime)
+    jax.block_until_ready(j_zero)
+    if emit is not None:
+        emit(f"E_r = 0 row: {time.perf_counter() - clock:.0f} s (compilation and execution)")
+        emit("DKX ambipolar row: compiling and solving")
+    clock = time.perf_counter()
+    s_amb, _, j_amb = ambipolar.current_profiles(equilibrium.state, equilibrium.runtime, roots)
+    jax.block_until_ready(j_amb)
+    if emit is not None:
+        emit(f"ambipolar row: {time.perf_counter() - clock:.0f} s (compilation and execution)")
+        emit("DKX ambipolar row: starting the warm solve")
+    clock = time.perf_counter()
+    jax.block_until_ready(ambipolar.current_profiles(equilibrium.state, equilibrium.runtime, roots))
+    if emit is not None:
+        emit(f"ambipolar row: {time.perf_counter() - clock:.1f} s (warm)")
+    s_arr = np.asarray(s_zero, dtype=float)
+    s_amb_arr = np.asarray(s_amb, dtype=float)
+    if s_arr.ndim != 1 or s_amb_arr.ndim != 1 or s_arr.shape != s_amb_arr.shape:
+        raise ValueError(
+            f"radial grids must be matching 1-D arrays, got zero_er {s_arr.shape} and ambipolar {s_amb_arr.shape}"
+        )
+    if not (np.all(np.isfinite(s_arr)) and np.all(np.isfinite(s_amb_arr))):
+        raise ValueError(
+            f"non-finite radial grid values: zero_er s={s_arr.tolist()}, ambipolar s={s_amb_arr.tolist()}"
+        )
+    if not np.allclose(s_arr, s_amb_arr, rtol=1.0e-12, atol=1.0e-12):
+        raise ValueError(
+            f"zero_er and ambipolar radial grids do not match: {s_arr.tolist()} vs {s_amb_arr.tolist()}"
+        )
+    if redl_eval is None:
+        from vmex.core.bootstrap import j_dot_B_redl, redl_geometry_from_state  # noqa: PLC0415
+
+        geometry = redl_geometry_from_state(equilibrium.state, equilibrium.runtime, surfaces=s_arr)
+        j_redl = j_dot_B_redl(profiles, geometry, 0)[0]
+    else:
+        j_redl = redl_eval(equilibrium, s_arr, profiles)
+    j_zero_arr, j_amb_arr, j_redl_arr = (
+        np.asarray(v, dtype=float) for v in (j_zero, j_amb, j_redl)
+    )
+    for name, arr in (
+        ("er", er),
+        ("root_slope", root_slope),
+        ("j_zero", j_zero_arr),
+        ("j_ambipolar", j_amb_arr),
+        ("j_redl", j_redl_arr),
+    ):
+        if arr.ndim != 1 or arr.shape != s_arr.shape:
+            raise ValueError(f"{name} shape {arr.shape} does not match radial grid shape {s_arr.shape}")
+        if not np.all(np.isfinite(arr)):
+            raise ValueError(f"{name} contains non-finite values: {arr.tolist()}")
+    if emit is not None:
+        for row in zip(
+            s_arr, er, root_slope, j_zero_arr / 1.0e6, j_amb_arr / 1.0e6, j_redl_arr / 1.0e6
+        ):
+            emit(
+                f"s = {row[0]:.3f}: ambipolar E_r = {row[1]:+.2f} kV/m "
+                f"(dJ_r/dE_r = {row[2]:+.1e}); "
+                f"<j.B> [MA T/m^2] E_r = 0: {row[3]:+.4f}, ambipolar: {row[4]:+.4f}, "
+                f"Redl (tokamak formula, not valid at this shaping): {row[5]:+.4f}"
+            )
+    return AmbipolarBootstrapSummary(
+        s=s_arr,
+        er=er,
+        root_slope=root_slope,
+        j_zero=j_zero_arr,
+        j_ambipolar=j_amb_arr,
+        j_redl=j_redl_arr,
+        roots=roots,
+    )
+
+
+def check_bootstrap_jacobian_fd(
+    problem: Any,
+    dofs: Sequence[str],
+    *,
+    step: float = 2.0e-5,
+    tolerance: float = 0.05,
+    emit: Any = print,
+) -> dict[str, float]:
+    """Compare ``problem.residual_jac`` columns against central finite differences."""
+    import time  # noqa: PLC0415
+
+    names = list(problem.dof_names)
+    if emit is not None:
+        emit("DKX implicit Jacobian: compiling and evaluating")
+    clock = time.perf_counter()
+    jacobian = np.asarray(problem.residual_jac(problem.x0))
+    if emit is not None:
+        emit(f"Jacobian row: {time.perf_counter() - clock:.0f} s (compilation and execution)")
+    errors: dict[str, float] = {}
+    for name in dofs:
+        k = names.index(name)
+        delta = np.zeros_like(problem.x0)
+        delta[k] = step
+        if emit is not None:
+            emit(f"{name}: starting two finite-difference solves")
+        central = (
+            np.asarray(problem.residual(problem.x0 + delta))
+            - np.asarray(problem.residual(problem.x0 - delta))
+        ) / (2.0 * step)
+        error = float(np.linalg.norm(jacobian[:, k] - central) / np.linalg.norm(central))
+        errors[name] = error
+        if emit is not None:
+            emit(
+                f"d<j.B>/d{name}: implicit {jacobian[:, k].tolist()}, "
+                f"finite differences {central.tolist()} A T/m^2 per m, relative error {error:.1%}"
+            )
+        if not error < tolerance:
+            raise AssertionError(f"{name}: the implicit Jacobian disagrees with differences")
+    return errors
+
+
+def plot_ambipolar_bootstrap_summary(
+    figure_path: str | Path,
+    csv_path: str | Path,
+    summary: AmbipolarBootstrapSummary,
+    *,
+    dpi: int = 120,
+    emit: Any = print,
+) -> tuple[Path, Path]:
+    """Write the two-panel ambipolar bootstrap figure and CSV table."""
+    import matplotlib  # noqa: PLC0415
+
+    matplotlib.use("Agg", force=True)
+    import matplotlib.pyplot as plt  # noqa: PLC0415
+
+    fig_out, csv_out = Path(figure_path), Path(csv_path)
+    figure, (left, right) = plt.subplots(1, 2, figsize=(9, 3.6), constrained_layout=True)
+    left.plot(summary.s, summary.j_zero / 1.0e6, "o:", label=r"DKX, $E_r = 0$")
+    left.plot(summary.s, summary.j_ambipolar / 1.0e6, "o-", label=r"DKX, ambipolar $E_r$")
+    left.plot(summary.s, summary.j_redl / 1.0e6, "k--", label="Redl (tokamak formula, not valid here)")
+    left.set(
+        xlabel=r"$s$",
+        ylabel=r"$\langle j\cdot B\rangle$ [MA T/m$^2$]",
+        title="bootstrap current",
+    )
+    left.legend(frameon=False, fontsize=8)
+    right.plot(summary.s, summary.er, "o-")
+    right.set(xlabel=r"$s$", ylabel=r"ambipolar $E_r$ [kV/m]", title="ion root")
+    figure.savefig(fig_out, dpi=int(dpi))
+    plt.close(figure)
+    np.savetxt(
+        csv_out,
+        np.column_stack(
+            [summary.s, summary.er, summary.j_zero, summary.j_ambipolar, summary.j_redl]
+        ),
+        delimiter=",",
+        header="s,Er_kV_per_m,jB_Er0,jB_ambipolar,jB_redl",
+        comments="",
+    )
+    if emit is not None:
+        emit(f"Wrote {fig_out}\nWrote {csv_out}")
+    return fig_out, csv_out
