@@ -264,7 +264,7 @@ Batched `E_r` scans use every GPU: on a 4× A100-80GB node, 64 points run 3.2× 
 
 The [tutorial track](docs/tutorials/index.md) has eight pages, Python and CLI, from the first run
 to gradients. Scripts:
-[`examples/tutorials/01_first_run.py`](examples/tutorials) to `23_sfincs_comparison.py`.
+[`examples/tutorials/01_first_run.py`](examples/tutorials) to `24_geometry_sensitivity.py`.
 
 ## Documentation, development and citation
 

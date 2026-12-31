@@ -118,9 +118,8 @@ surface matches DKX's $D_{11}$ per unit $\psi^2$ to 4e-4 (`tests/test_physics_li
 On an axisymmetric DSHAPE wout DKX and YANCC agree to 0.09%. The W7-X sealed case in
 `independent_cross_code` compares against MONKES `add6c3f` at the same $27 \times 55 \times 140$
 grid and agrees to 8.7e-5 under a 0.1% gate; MONKES before `a430aec` read $\iota$, $B_\theta$
-and $B_\zeta$ off the wrong radial grid of the Boozer file and sits 1.8% low in $D_{11}^*$. `RHSMode = 4/5` runs in SFINCS, but its
-adjoint output differs from its own finite-difference check by 0.05% to 66% on W7-X at
-9x25x24x4, so there is no Fortran oracle; DKX has no `RHSMode` 4/5 solver.
+and $B_\zeta$ off the wrong radial grid of the Boozer file and sits 1.8% low in $D_{11}^*$. `RHSMode = 4/5` was not part of this
+comparison. {doc}`../numerics/geometry_sensitivities` compares it on a small grid.
 
 ## Figures of the scaffold, proxy and deferred entries
 

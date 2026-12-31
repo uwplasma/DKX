@@ -57,6 +57,7 @@ check convergence before quoting a number.
 | booz_xform_jax geometry | [21_booz_xform_jax_geometry.py](tutorials/21_booz_xform_jax_geometry.py) | a Boozer spectrum made in memory, `jax.grad` with respect to `B_mn` (needs `booz_xform_jax`) | 16 s (M3 Max) |
 | MONKES, live | [22_monkes_comparison.py](tutorials/22_monkes_comparison.py) | W7-X EIM from a DKES input: `D11*`, `D31*`, `D33*` against MONKES, `jax.grad` of `D11*` | 27 s CPU (M4) |
 | SFINCS, live | [23_sfincs_comparison.py](tutorials/23_sfincs_comparison.py) | a VMEC `wout` deck and a Boozer `.bc` deck against the Fortran SFINCS v3 output | 16 s CPU (M4) |
+| field derivatives | [24_geometry_sensitivity.py](tutorials/24_geometry_sensitivity.py) | SFINCS RHSMode 4 and 5: derivatives with respect to `B_mn`, `I`, `G`, `iota` against central differences and SFINCS | a few minutes |
 
 Unless the row names another machine, times are wall clock on the shared 36-core Linux office node with a load
 average of 90 to 150 from other jobs, compilation included, so they are upper

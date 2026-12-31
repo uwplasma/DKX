@@ -116,6 +116,10 @@
       "generator": "examples/tutorials/01_first_run.py",
       "publish": "docs/figures/publish_tutorial_figures.py"
     },
+    "docs/_static/figures/tutorials/geometry_sensitivity.png": {
+      "generator": "examples/tutorials/24_geometry_sensitivity.py",
+      "publish": "docs/figures/publish_tutorial_figures.py"
+    },
     "docs/_static/figures/tutorials/gradients.png": {
       "generator": "examples/tutorials/14_gradients.py",
       "publish": "docs/figures/publish_tutorial_figures.py"

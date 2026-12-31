@@ -938,11 +938,8 @@ def _validate(inp: SfincsInput) -> SfincsInput:
     # --- Option ranges (validateInput.F90) ---
     if gen.rhs_mode < 1:
         raise ValueError("RHSMode must be at least 1.")
-    if gen.rhs_mode > 3:
-        raise ValueError(
-            f"RHSMode must be 1, 2, or 3 (got {gen.rhs_mode}). The Fortran adjoint modes "
-            "(RHSMode=4/5) are replaced by jax.grad differentiation of the dkx outputs."
-        )
+    if gen.rhs_mode > 5:
+        raise ValueError(f"RHSMode must be between 1 and 5 (got {gen.rhs_mode}).")
     if phys.collision_operator not in (0, 1, 3):
         raise ValueError(
             "collisionOperator must be 0 (full Fokker-Planck) or 1 (pitch-angle scattering), "
@@ -962,6 +959,8 @@ def _validate(inp: SfincsInput) -> SfincsInput:
             "quasineutralityOption must be 1 (full quasineutrality) or 2 (EUTERPE); "
             f"got {phys.quasineutrality_option}."
         )
+    if gen.ambipolar_solve and (gen.rhs_mode in (2, 3) or phys.include_phi1):
+        raise ValueError("ambipolarSolve = .true. needs RHSMode = 1, 4 or 5 and includePhi1 = .false..")
     if gen.rhs_mode == 2 and phys.include_phi1:
         raise ValueError("RHSMode = 2 is incompatible with includePhi1 = .true..")
     if gen.rhs_mode == 2 and spec.n_species > 1:

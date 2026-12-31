@@ -45,8 +45,7 @@ Fortran-readable text (non-default fields only unless `include_defaults=True`);
 re-parsing reproduces every typed field, the `export_f` group, the untyped keys
 in `raw`, and the rank-2 `boozer_bmnc(m,n)` spectra.
 
-Validation replicates `validateInput.F90`: `RHSMode` must be 1, 2 or 3 (the
-Fortran adjoint modes 4 and 5 are replaced by `jax.grad`), `collisionOperator`
+Validation replicates `validateInput.F90`: `RHSMode` must be 1 to 5, `collisionOperator`
 must be 0, 1 or 3, and `RHSMode = 3` applies the Fortran overrides
 (pitch-angle scattering, one species, no $\Phi_1$, no $E_r$ term in $\dot\xi$,
 one speed node at $x = 1$), each recorded as a warning.
@@ -82,11 +81,11 @@ quantities to SI.
 
 | name | default | meaning |
 |---|---|---|
-| `RHSMode` | `1` | 1 profile solve, 2 transport matrix ($3\times3$), 3 monoenergetic ($2\times2$) |
-| `ambipolarSolve` | `.false.` | solve for the ambipolar $E_r$ |
-| `ambipolarSolveOption` | `2` | root finder (2 = Brent) |
-| `NEr_ambipolarSolve` | `20` | number of $E_r$ samples |
-| `Er_search_tolerance_dx` / `Er_search_tolerance_f` | `1e-8` / `1e-10` | root tolerances in $E_r$ and in radial current |
+| `RHSMode` | `1` | 1 profile solve, 2 transport matrix ($3\times3$), 3 monoenergetic ($2\times2$), 4 and 5 derivatives with respect to the field ({doc}`../numerics/geometry_sensitivities`) |
+| `ambipolarSolve` | `.false.` | find the $E_r$ with zero radial current between `Er_min` and `Er_max`, and write the solution there. Needs `RHSMode` 1, 4 or 5 without $\Phi_1$. An $E_r$ scan ignores it |
+| `ambipolarSolveOption` | `2` | accepted and not applied: DKX always uses Brent's method (2) |
+| `NEr_ambipolarSolve` | `20` | largest number of $E_r$ iterations |
+| `Er_search_tolerance_dx` / `Er_search_tolerance_f` | `1e-8` / `1e-10` | root tolerance in $E_r$; the second is accepted and not applied, since DKX stops at $10^{-6}$ of the largest radial current of the search |
 | `Er_min` / `Er_max` | `-100` / `100` | $E_r$ search bracket |
 | `outputFilename` | `"sfincsOutput.h5"` | accepted and not applied: DKX writes `sfincsOutput.h5` beside the deck, or the path given with `--out` |
 | `solveSystem` | `.true.` | accepted and not applied: DKX solves and writes the full output either way |
@@ -244,6 +243,18 @@ does not converge within 6000 iterations once four links are cut
 ({doc}`../numerics/krylov_and_preconditioners`).
 ```
 
+## `&adjointOptions`
+
+Read with `RHSMode` 4 and 5 ({doc}`../numerics/geometry_sensitivities`).
+
+| name | default | meaning |
+|---|---|---|
+| `adjointParticleFluxOption`, `adjointHeatFluxOption`, `adjointParallelFlowOption` | `.false.` | differentiate this output. SFINCS selects species, DKX writes all of them when any is `.true.` |
+| `adjointRadialCurrentOption` | `.false.` | the radial current, `RHSMode = 4` only |
+| `adjointTotalHeatFluxOption`, `adjointBootstrapOption` | `.false.` | total heat flux, bootstrap current |
+| `mMinAdjoint`, `mMaxAdjoint`, `nMinAdjoint`, `nMaxAdjoint` | `0` | range of the harmonics |
+| `discreteAdjointOption`, `debugAdjoint`, `deltaLambda` | | accepted and not applied: DKX uses the exact derivative of its discrete system |
+
 ## Unsupported inputs
 
 A deck that asks for physics DKX does not solve is refused with the key, its
@@ -257,7 +268,6 @@ run with the key ignored:
 | `withNBIspec` | `.true.` with `includePhi1` and not `readExternalPhi1` | the beam charge density is not included in quasineutrality |
 | `EParallelHatSpec_bcdatFile` | non-empty | a spatially varying inductive drive; DKX applies `EParallelHatSpec` as a flux-surface constant |
 | `force0RadialCurrentInEquilibrium` | `.false.` | DKX assembles only the current-free form |
-| `RHSMode` | 4, 5 | adjoint modes; use `jax.grad` ({doc}`../numerics/differentiation`) |
 
 Other gaps against SFINCS Fortran v3:
 

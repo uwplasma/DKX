@@ -59,7 +59,7 @@ print(run.moments["FSABjHat"])
 |---|---|
 | `load_sfincs_input(path, validate=True)` | read and validate a deck into `SfincsInput` |
 | `SfincsInput` | typed deck; `from_params(**names)`, `to_namelist()`, `write(path)`, `.raw` |
-| `run_profile(deck, ...)` | `RHSMode = 1`; returns `ProfileRun` (`state_vector`, `moments`, `solve_result`, `operator`, `input`, `output_path`) |
+| `run_profile(deck, ...)` | `RHSMode = 1`, 4 and 5; returns `ProfileRun` (`state_vector`, `moments`, `solve_result`, `operator`, `input`, `output_path`) |
 | `run_transport_matrix(deck, ...)` | `RHSMode = 2/3`; returns `TransportRun` (`transport_matrix`, `state_vectors`, `moments`, ...) |
 | `run_from_namelist(deck, out_path=...)` | run a deck and write its output file, dispatching on `RHSMode` |
 | `write_output(deck, path, **kwargs)` | the Python form of `dkx write-output`; accepts `equilibrium_file=` or `wout_path=` |
@@ -67,6 +67,7 @@ print(run.moments["FSABjHat"])
 | `read_output(path)` | read `.h5`, `.nc` or `.npz` output into a dict |
 | `run_monoenergetic_database(deck, nu_prime_grid, e_star_grid)`, `monoenergetic_database(...)` | monoenergetic coefficient database |
 | `find_ambipolar_er(deck, er_bracket=...)`, `run_ambipolar_brent(deck, er_min=..., er_max=...)` | ambipolar $E_r$ for a deck (Brent) |
+| `geometry_sensitivity(deck, modes, ambipolar=...)` | derivatives of fluxes and flows with respect to `B_mn`, `I`, `G`, `iota` ({doc}`../numerics/geometry_sensitivities`) |
 | `ambipolar_er(deck_or_operator)` | differentiable ambipolar $E_r$ as a JAX scalar |
 | `build_impurity_plasma`, `classical_impurity_flux` | impurity and classical-flux helpers ({doc}`../physics/phi1_and_impurities`) |
 | `plot(source, out)` | panel figure from a run or an output file |

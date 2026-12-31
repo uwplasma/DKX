@@ -184,10 +184,9 @@ def test_rhsmode3_forcing_matches_validateinput() -> None:
 
 
 def test_out_of_range_option_values_are_validation_errors() -> None:
-    """RHSMode 4/5 and out-of-range option values raise ValueError at load, not legacy routes."""
-    for rhs_mode in (4, 5):
-        with pytest.raises(ValueError, match=r"jax\.grad"):
-            sfincs_input_from_raw(parse_sfincs_input_text(f"&general\n  RHSMode = {rhs_mode}\n/\n"))
+    """Out-of-range option values raise ValueError at load, not legacy routes."""
+    with pytest.raises(ValueError, match="RHSMode must be between 1 and 5"):
+        sfincs_input_from_raw(parse_sfincs_input_text("&general\n  RHSMode = 6\n/\n"))
     with pytest.raises(ValueError, match="collisionOperator must be 0 .* or 1"):
         sfincs_input_from_raw(
             parse_sfincs_input_text("&physicsParameters\n  collisionOperator = 2\n/\n")

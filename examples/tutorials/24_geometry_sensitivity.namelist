@@ -1,0 +1,62 @@
+! W7-X-like field from three Boozer harmonics, hydrogen and electrons, full Fokker-Planck collisions.
+&general
+  RHSMode = 5
+  ambipolarSolve = .true.
+  Er_min = -10
+  Er_max = 10
+  Er_search_tolerance_f = 1d-14
+  Er_search_tolerance_dx = 1d-11
+  NEr_ambipolarSolve = 40
+/
+&geometryParameters
+  geometryScheme = 13
+  inputRadialCoordinate = 3
+  rN_wish = 0.5
+  Nperiods = 5
+  iota = 0.87
+  GHat = -17.885
+  IHat = -0.3
+  boozer_bmnc(0,0) = 3.089
+  boozer_bmnc(0,1) = 0.1434
+  boozer_bmnc(1,1) = -0.0599
+  boozer_bmnc(1,0) = -0.0675
+  psiAHat = -0.384935
+  aHat = 0.5109
+/
+&speciesParameters
+  Zs = 1 -1
+  mHats = 1 5.45509d-4
+  nHats = 1 1
+  THats = 1 1.5
+  dNHatdrHats = -0.5 -0.5
+  dTHatdrHats = -2 -3
+/
+&physicsParameters
+  Delta = 4.5694d-3
+  alpha = 1
+  nu_n = 0.0083
+  Er = -1
+/
+&resolutionParameters
+  Ntheta = 7
+  Nzeta = 9
+  Nxi = 8
+  Nx = 4
+  solverTolerance = 1d-12
+/
+&otherNumericalParameters
+/
+&preconditionerOptions
+/
+&export_f
+/
+&adjointOptions
+  adjointParticleFluxOption = .true. .true.
+  adjointHeatFluxOption = .true. .true.
+  adjointParallelFlowOption = .true. .true.
+  adjointTotalHeatFluxOption = .true.
+  adjointBootstrapOption = .true.
+  adjointRadialCurrentOption = .false.
+  mMaxAdjoint = 1
+  nMaxAdjoint = 1
+/

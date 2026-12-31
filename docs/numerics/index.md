@@ -15,6 +15,7 @@ which solver runs it, and how derivatives are taken through it.
 | {doc}`krylov_and_preconditioners` | GCROT/FGMRES, the memory-aware restart, the coarse preconditioner family and why there is no multigrid preconditioner |
 | {doc}`factor_reuse` | Returning and passing back factorizations; transposed solves; neighbouring operators |
 | {doc}`differentiation` | Implicit-function-theorem adjoints, what is differentiable, measured gradient accuracy and cost |
+| {doc}`geometry_sensitivities` | Derivatives with respect to the Boozer field, the SFINCS adjoint modes 4 and 5 |
 | {doc}`compilation_and_parallelism` | Compile time against steady state, batched solves, multiple devices, CPU threads, where the GPU helps |
 
 Timing tables for whole cases live in {doc}`../benchmarks/performance`; the
@@ -29,5 +30,6 @@ solver_routes
 krylov_and_preconditioners
 factor_reuse
 differentiation
+geometry_sensitivities
 compilation_and_parallelism
 ```

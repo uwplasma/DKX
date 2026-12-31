@@ -65,7 +65,7 @@ errors raised by `inputs.load_sfincs_input`. There is no legacy fallback.
 | `ambipolar.py` | Scanplot-compatible ambipolar post-processing (`solve_ambipolar_from_scan_dir`, `radial_current_from_output`) over precomputed scan directories; in-process ambipolar solves live in `er.py`. |
 | `auto_grid.py` | Automatic `[resolution]` for `auto = true`: reads the Boozer spectrum of `\|B\|` (dominant helicity, connection length, mode content) and the collisionality of every species, and returns the rung of a ladder of joint grids that the measured references ask for (`field_shapes`, `choose_grid`). |
 | `batch.py` | Batched-solve API for two axes, an `E_r` scan on one geometry (`batched_er_scan`) and a batch of flux surfaces sharing discretization (`batched_surface_scan`), via `jax.vmap` over the varying `KineticOperator` leaves (`batched_solve`). Reuses `solve.py`/the operator read-only, stays differentiable and jit-safe, and auto-chunks with `jax.lax.map` to a memory-budgeted batch size from the structured direct footprint model (`solve.tier1_peak_memory_bytes`) and the device/host memory. |
-| `sensitivity.py` | JVP/VJP, adjoint, and implicit differentiation helpers. |
+| `sensitivity.py` | Derivatives with respect to the Boozer field (SFINCS `RHSMode` 4 and 5) and adjoint helpers. |
 | `plotting.py` | Output plotting used by the CLI and examples. |
 | `representative.py` | The `dkx wout_*.nc` representative run and the `dkx --plot` publication panels, for DKX and Fortran SFINCS output alike; the figure panels are in `representative_plots.py`. |
 | `units.py` | The SFINCS reference set and the Hat-to-SI conversions; every dimensional number DKX reports goes through here. |
