@@ -9,7 +9,6 @@ from dkx.config import CaseValidationError
 from dkx.input_compat import (
     _analytic_geometry,
     _resolve_equilibrium_file_from_namelist,
-    bool_config_values,
     canonical_equilibrium_override,
     config_bool,
     config_float,
@@ -43,7 +42,6 @@ def test_shared_config_lookup_handles_namelists_and_nested_mappings() -> None:
     assert lookup_config_value(nml, ("general",), "RHSMode", 1) == 1
     assert lookup_config_value(nested, ("general",), "RHSMode") == 4
     assert first_config_value([3, 4], default=0) == 3
-    assert bool_config_values([1, 0, True]) == (True, False, True)
     assert config_int(nested, ("general",), "RHSMode") == 4
     assert config_bool(nested, ("physicsParameters",), "includePhi1", True) is False
     assert config_float(nested, ("physicsParameters",), "EParallelHat") == 1.25
@@ -58,8 +56,6 @@ def test_config_lookup_covers_top_level_case_insensitive_and_empty_values() -> N
     assert config_bool(flat, ("unused",), "includePhi1", default=True) is True
     assert config_float(flat, ("unused",), "EParallelHat") == 0.75
     assert first_config_value([], default="fallback") == "fallback"
-    assert bool_config_values(None) == ()
-    assert bool_config_values(0) == (False,)
 
 
 def test_infer_input_radial_coordinate_for_gradients_legacy_multispecies_psin() -> None:

@@ -2511,9 +2511,9 @@ def test_tier1_adjoint_window_is_reverse_mode_only() -> None:
     """The bounded path is a custom_vjp, so forward mode raises through it.
 
     Not a defect to fix --- JAX cannot push a JVP through a ``custom_vjp`` ---
-    but a restriction a caller has to know, because
-    :func:`dkx.sensitivity.jvp_flux` is forward mode. A study mixing the two
-    must leave ``tier1_adjoint_window`` unset on its forward-mode calls.
+    but a restriction a caller has to know: a study
+    mixing forward and reverse mode must leave ``tier1_adjoint_window`` unset on
+    its forward-mode calls.
     Pinned here so the docstring cannot drift from the behaviour, and so we
     notice if JAX ever grows a fallback.
     """

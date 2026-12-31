@@ -642,9 +642,8 @@ def solve(
             and JAX cannot push forward-mode autodiff through one, so
             ``jax.jacfwd`` and ``jax.jvp`` over a solve that sets this option
             raise ``TypeError: can't apply forward-mode autodiff (jvp) to a
-            custom_vjp function`` rather than falling back.  That matters here
-            because :func:`dkx.sensitivity.jvp_flux` is forward mode: a
-            sensitivity study that mixes the two must leave
+            custom_vjp function`` rather than falling back.  A study that
+            mixes both modes must leave
             ``tier1_adjoint_window=None`` on the forward-mode calls.  Choosing
             the window is therefore a per-call-site decision, not a global
             switch.  See :func:`_solve_tier1_truncated`.

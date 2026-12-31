@@ -27,11 +27,11 @@ def test_parse_input_namelist_quick_example() -> None:
 def test_parse_sfincs_input_text_preserves_embedded_fixture_source_label() -> None:
     nml = parse_sfincs_input_text(
         "&physicsParameters\n  RHSMode = 1\n/\n",
-        source_path="tests/fixtures/fortran_v3_reference_fixture.json:case.namelist",
+        source_path="case.namelist",
     )
 
     assert nml.group("physicsParameters")["RHSMODE"] == 1
-    assert str(nml.source_path) == "tests/fixtures/fortran_v3_reference_fixture.json:case.namelist"
+    assert str(nml.source_path) == "case.namelist"
     assert "RHSMode" in nml.source_text
 
 

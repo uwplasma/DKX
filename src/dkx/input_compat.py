@@ -67,16 +67,6 @@ def first_config_value(value: Any, default: Any = None) -> Any:
     return value
 
 
-def bool_config_values(value: Any) -> tuple[bool, ...]:
-    """Return a tuple of booleans from scalar or vector namelist values."""
-
-    if value is None:
-        return ()
-    if isinstance(value, (list, tuple)):
-        return tuple(bool(item) for item in value)
-    return (bool(value),)
-
-
 def config_bool(config: Any, groups: tuple[str, ...], key: str, default: bool = False) -> bool:
     return bool(first_config_value(lookup_config_value(config, groups, key, default), default))
 

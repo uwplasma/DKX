@@ -14,7 +14,7 @@ in the same row.
 | Monoenergetic coefficients (`RHSMode = 3`) and databases over $(\nu', E^*)$ | `dkx monoenergetic-database`; `dkx.run_monoenergetic_database` | $D_{11}^*$, $D_{31}^*$, $D_{33}^*$ in the Beidler normalization, with variational $D_{11}$ bounds; YANCC within 1.7%, MONKES within 1e-4 on W7-X ({doc}`benchmarks/cross_code`); `examples/tutorials/09_monoenergetic.py` |
 | Parameter scans | `[scan]` table and `dkx scan`; `dkx scan-er`; `dkx.batched_er_scan`, `dkx.batched_surface_scan` | Cartesian or zipped axes, resumable ({doc}`user_guide/scans_and_parallelism`) |
 | Convergence study | `dkx converge`; `[convergence]` table | refines each axis and all jointly; {doc}`user_guide/convergence`, `examples/tutorials/13_convergence.py` |
-| Adjoint sensitivities (SFINCS `RHSMode = 4/5`) | `dkx.sensitivity` | input validation, output field names and ranks, and compact Fortran replay fixtures; production-grid parity is not claimed |
+| Derivatives of fluxes and roots (in place of SFINCS `RHSMode = 4/5`) | `jax.grad` through `dkx.solve` and `dkx.er.ambipolar_er` | central differences on small grids to 4e-8 (tokamak) and 5e-9 (W7-X) for the fluxes; {doc}`numerics/differentiation` |
 
 The native case executor implements the profile and ambipolar workflows. The
 `transport_matrix` and `monoenergetic` workflows are in the case format but run
@@ -114,8 +114,8 @@ production check is incomplete).
 | `RHSMode = 2/3` transport and monoenergetic matrices | `solver.F90`, `diagnostics.F90` | `dkx.run.run_transport_matrix` | implemented, with checks |
 | Ambipolar option 2 (Brent) | `ambipolarSolver.F90` | `dkx.er.find_ambipolar_er`, with bracket expansion, warm starts and root classification | implemented |
 | Ambipolar options 1 and 3 (Newton with adjoint `dRadialCurrentdEr`) | `ambipolarSolver.F90`, `adjointDiagnostics.F90` | replaced by the differentiable `dkx.er.ambipolar_er` (Brent root, exact implicit derivative) | implemented; Fortran-style replay on small decks only |
-| `RHSMode = 4` fixed-$E_r$ sensitivities | `populateAdjointRHS.F90`, `adjointDiagnostics.F90` | `dkx.sensitivity` | partial: derivative spine, JVP/VJP and compact Fortran replay fixtures; production grids are release benchmarks |
-| `RHSMode = 5` ambipolar sensitivities | `ambipolarSolver.F90`, `adjointDiagnostics.F90` | `dkx.sensitivity` | partial: compact constant-current fixture; production parity not claimed |
+| `RHSMode = 4` fixed-$E_r$ sensitivities | `populateAdjointRHS.F90`, `adjointDiagnostics.F90` | `jax.grad` through `dkx.solve` | replaced; the Fortran `RHSMode` is not run |
+| `RHSMode = 5` ambipolar sensitivities | `ambipolarSolver.F90`, `adjointDiagnostics.F90` | `jax.grad` through `dkx.er.ambipolar_er` | replaced; the Fortran `RHSMode` is not run |
 | Collision operators (PAS, full FP) | `populateMatrix.F90` | `dkx.collisions` | implemented |
 | Magnetic and electric drift branches | `populateMatrix.F90`, `geometry.F90` | `dkx.drift_kinetic` | implemented, with checks |
 | Geometry schemes and radial coordinates | `geometry.F90`, `radialCoordinates.F90` | `dkx.magnetic_geometry` | implemented, with checks |
