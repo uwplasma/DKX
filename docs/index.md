@@ -126,5 +126,4 @@ design_decisions
 
 api
 references
-contributing
 ```

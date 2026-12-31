@@ -68,7 +68,7 @@ Optional Boozer transforms: `pip install -e ".[booz]"`.
 ```python
 import dkx
 
-case = dkx.Case.from_mapping({           # analytic tokamak, teaching grid: seconds, not converged
+case = dkx.Case.from_mapping({           # analytic tokamak, teaching grid: runs in seconds
     "name": "tokamak", "run": {"workflow": "profile", "progress": False},
     "geometry": {"format": "analytic", "file": "tokamak", "surfaces": [0.16, 0.25, 0.36]},
     "species": [{"name": "deuterium", "charge": 1, "mass_amu": 2.014,
@@ -264,14 +264,14 @@ Batched `E_r` scans use every GPU: on a 4× A100-80GB node, 64 points run 3.2× 
 
 The [tutorial track](docs/tutorials/index.md) has eight pages, Python and CLI, from the first run
 to gradients. Scripts:
-[`examples/tutorials/01_first_run.py`](examples/tutorials) to `19_plotting.py`.
+[`examples/tutorials/01_first_run.py`](examples/tutorials) to `23_sfincs_comparison.py`.
 
 ## Documentation, development and citation
 
 [Install](docs/getting_started/installation.md) · [User guide](docs/user_guide/index.md) ·
 [Tutorials](docs/tutorials/index.md) · [Physics](docs/physics/index.md) · [Numerics](docs/numerics/index.md) ·
 [Benchmarks](docs/benchmarks/index.md) · [Design decisions](docs/design_decisions.md) ·
-[API](docs/api.md) · [Contributing](docs/contributing.md)
+[API](docs/api.md)
 
 Reusable solver algorithms live in [SOLVAX](https://github.com/uwplasma/SOLVAX).
 
@@ -285,4 +285,4 @@ Reusable solver algorithms live in [SOLVAX](https://github.com/uwplasma/SOLVAX).
 ```
 
 Please also cite SFINCS (Landreman, Smith, Mollén & Helander, Phys. Plasmas 21, 042503, 2014)
-when you use its decks or model. Metadata: [CITATION.cff](CITATION.cff). [LICENSE](LICENSE)
+when you use its decks or model. [LICENSE](LICENSE)

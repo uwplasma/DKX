@@ -254,16 +254,6 @@ def test_rejected_benchmark_history_fragments_are_not_in_public_docs_tree() -> N
             assert fragment not in text, f"{fragment!r} appears in {path}"
 
 
-def test_testing_docs_coverage_gate_matches_ci_workflow() -> None:
-    workflow = CI_WORKFLOW.read_text(encoding="utf-8")
-    match = re.search(r"coverage report --fail-under=(\d+)", workflow)
-    assert match is not None
-    fail_under = match.group(1)
-
-    contributing = (DOCS_ROOT / "contributing.md").read_text(encoding="utf-8")
-    assert f"CI fail-under gate is ``{fail_under}%``" in contributing
-
-
 def test_yancc_speed_ratios_are_computed_from_the_recorded_runs() -> None:
     """The DKX/YANCC warm and cold ratios quoted in prose follow the table's own JSON.
 
