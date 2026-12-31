@@ -7,7 +7,7 @@ boundary -> VMEX -> booz_xform_jax -> DKX end to end.  ``BOOTSTRAP_MODEL``
 selects ``"dkx"``, ``"redl"``, or ``"both"``.  The profiles follow the
 Landreman-Buller-Drevlak forms ``ne = n0 (1 - s^5)`` and ``Te = Ti = T0 (1 - s)``
 at ``E_r = 0``, with pitch-angle scattering by default (``COLLISION_OPERATOR = 0``
-selects full Fokker-Planck) and spectral angle derivatives.
+selects full Fokker-Planck) and finite-difference angle derivatives.
 
 Needs vmex and booz_xform_jax >= 0.4.
 
@@ -88,6 +88,7 @@ picard = self_consistent_bootstrap(
     degree=N_CURRENT_SPLINE[0] - 1, s_eval=SURFACES, verbose=True,
 )
 inp, equilibrium = picard.input, picard.equilibrium
+print("Redl seed: current-profile solve complete")
 seed_equilibrium = equilibrium
 
 ### Set up the objective ######################################################
@@ -104,7 +105,7 @@ stability_weights = edge_weighted_stability_profile(
 )
 bootstrap = RedlBootstrapMismatch(profiles, helicity_n=0, surfaces=SURFACES, n_lambda=REDL_N_LAMBDA)
 kinetic = KineticBootstrapMismatch(profiles, surfaces=KINETIC_SURFACES,
-                                   resolution=KINETIC_RESOLUTION,
+                                   resolution=KINETIC_RESOLUTION, spectral_angles=False,
                                    collision_operator=COLLISION_OPERATOR)
 bootstrap_terms = {
     "redl": [(bootstrap, 0.0, BOOTSTRAP_WEIGHT)],
@@ -143,6 +144,8 @@ for max_mode, max_nfev, n_spline in zip(MAX_MODES, MAX_NFEV, N_CURRENT_SPLINE):
         inp, objective_function_terms, max_mode=max_mode, current_dofs=n_spline - 1,
         vary_major_radius=VARY_MAJOR_RADIUS, use_ess=True, restart_from=equilibrium, progress=True,
     )
+    print(f"DOFs: {problem.dof_names}")
+    print(f"Compiling and evaluating the {BOOTSTRAP_MODEL} objective and Jacobian")
     monitor.problem = problem
     step = PARAMETER_STEP * problem.scales
     step[-n_spline:] = CURRENT_PARAMETER_STEP
@@ -151,6 +154,7 @@ for max_mode, max_nfev, n_spline in zip(MAX_MODES, MAX_NFEV, N_CURRENT_SPLINE):
         bounds=(problem.x0 - MAX_PARAMETER_CHANGE * step, problem.x0 + MAX_PARAMETER_CHANGE * step),
         max_nfev=max_nfev, ftol=1e-6, xtol=1e-10, verbose=2, callback=monitor,
     )
+    print(f"Mode {max_mode}: optimization stage complete")
     costs += [0.5 * float(np.sum(problem.residual(problem.x0) ** 2)), float(result.cost)]
     inp = problem.input_from_x(result.x)
     equilibrium = problem.equilibrium_from_x(result.x)
@@ -167,6 +171,7 @@ print(f"VMEX verification: compiling and solving at {FINAL_NS} radial surfaces")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution, verbose=True, raise_on_max_iterations=True,
 )
+print("VMEX verification: solve complete")
 report("final", final_equilibrium)
 print(
     f"objective 0.5*|r|^2 per stage (start, end): {np.round(costs, 5).tolist()}; "

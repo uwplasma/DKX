@@ -138,10 +138,17 @@ from .solve import SolveResult, solve  # noqa: E402
 from .writer import operator_containers  # noqa: E402
 
 __all__ = [
+    "CrossCodeRow",
     "DATABASE_SCHEMA",
     "MonoenergeticDatabase",
     "ThermalTransportMatrices",
+    "compare_cross_code_artifact",
+    "compare_sfincs_oracle_dstar",
+    "convert_e_star",
+    "cross_code_gate_passed",
+    "dkes_to_beidler_dstar",
     "energy_convolution",
+    "format_cross_code_table",
     "load_database",
     "monoenergetic_database",
     "monoenergetic_database_from_operator",
@@ -1198,25 +1205,13 @@ def dkes_to_beidler_dstar(
 
 def compare_cross_code_artifact(
     artifact_path: str | Path,
-    *,
-    dshape_radial: dict[str, float] | None = None,
 ) -> tuple[list[CrossCodeRow], dict[str, float]]:
     """Convert sealed YANCC/MONKES cases from ``artifact_path`` into Beidler ``D*`` rows."""
-    import math  # noqa: PLC0415
-
     payload = json.loads(Path(artifact_path).read_text(encoding="utf-8"))
     rows: list[CrossCodeRow] = []
     radial_effect: dict[str, float] = {}
     for case in payload["cases"]:
         norm, raw = case["normalization"], case["reference"]["raw_dkes"]
-        psi_p = norm.get("psi_p_reference")
-        if case["id"].startswith("dshape") and psi_p is None and dshape_radial is not None:
-            psi_p = (
-                float(dshape_radial["phi_edge"])
-                * float(case["surface"]["rho"])
-                / math.pi
-                / float(dshape_radial["a_minor"])
-            )
         converted, shift = dkes_to_beidler_dstar(
             raw,
             g_hat_T_m=norm["g_hat_T_m"],
@@ -1226,7 +1221,7 @@ def compare_cross_code_artifact(
             nu_over_v_per_m=case["equations"]["nu_over_v_per_m"],
             raw_B0_T=norm["raw_B0_T"],
             cross_orientation=norm["cross_orientation"],
-            psi_p_reference=psi_p,
+            psi_p_reference=norm.get("psi_p_reference"),
         )
         short_id = case["id"].split("_")[0]
         radial_effect[short_id] = shift

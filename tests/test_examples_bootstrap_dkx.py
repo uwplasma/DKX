@@ -325,9 +325,7 @@ def test_cross_code_conversion_helpers_cover_artifact_and_estar(tmp_path) -> Non
     assert shift == pytest.approx(abs((0.22 / 0.2) ** 2 - 1.0))
 
     artifact = REPO_ROOT / "validation" / "independent_cross_code_v1.json"
-    rows, radial_effect = compare_cross_code_artifact(
-        artifact, dshape_radial={"phi_edge": 1.0, "a_minor": 1.198365553577037}
-    )
+    rows, radial_effect = compare_cross_code_artifact(artifact)
     assert rows and all(isinstance(r, CrossCodeRow) for r in rows)
     lines, errors = format_cross_code_table(rows, gate=0.02)
     assert len(lines) == len(rows)
