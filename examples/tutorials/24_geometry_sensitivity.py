@@ -47,11 +47,10 @@ COUNTS = [1, 4, 16, 64]  # numbers of harmonics timed
 MEASURE = """
 import resource, sys, time
 import dkx
-deck, er, count = sys.argv[1:]
-case = dkx.run(deck, RHSMode=1, ambipolarSolve=False, Er=float(er)).input
+case = dkx.run({deck!r}, RHSMode=1, ambipolarSolve=False, Er={er}).input
 for _ in range(2):  # the second call is reported: compiled code is reused
     start = time.perf_counter()
-    dkx.geometry_sensitivity(case, [(m, 1) for m in range(int(count))], outputs=("bootstrapCurrent",), ambipolar=True)
+    dkx.geometry_sensitivity(case, [(m, 1) for m in range({count})], outputs=("bootstrapCurrent",), ambipolar=True)
     seconds = time.perf_counter() - start
 peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1e9 if sys.platform == "darwin" else 1e6)
 print(seconds, peak)
@@ -82,8 +81,8 @@ central = np.array(central)
 print("time and peak memory against the number of harmonics")
 measured = []
 for count in COUNTS:  # a new process each time, because peak memory never goes down within one
-    output = subprocess.run([sys.executable, "-c", MEASURE, str(DECK), str(run.input.physics.er), str(count)],
-                            capture_output=True, text=True, check=True).stdout
+    code = MEASURE.format(deck=str(DECK), er=float(run.input.physics.er), count=count)
+    output = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     measured.append([float(word) for word in output.split()[-2:]])
 seconds, memory = np.transpose(measured)
 
