@@ -83,10 +83,10 @@ quantities to SI.
 | name | default | meaning |
 |---|---|---|
 | `RHSMode` | `1` | 1 profile solve, 2 transport matrix ($3\times3$), 3 monoenergetic ($2\times2$) |
-| `ambipolarSolve` | `.false.` | solve for the ambipolar $E_r$ |
-| `ambipolarSolveOption` | `2` | root finder (2 = Brent) |
-| `NEr_ambipolarSolve` | `20` | number of $E_r$ samples |
-| `Er_search_tolerance_dx` / `Er_search_tolerance_f` | `1e-8` / `1e-10` | root tolerances in $E_r$ and in radial current |
+| `ambipolarSolve` | `.false.` | find the $E_r$ with zero radial current between `Er_min` and `Er_max`, and write the solution there. Needs `RHSMode = 1` without $\Phi_1$. An $E_r$ scan ignores it |
+| `ambipolarSolveOption` | `2` | accepted and not applied: DKX always uses Brent's method (2) |
+| `NEr_ambipolarSolve` | `20` | largest number of $E_r$ iterations |
+| `Er_search_tolerance_dx` / `Er_search_tolerance_f` | `1e-8` / `1e-10` | root tolerance in $E_r$; the second is accepted and not applied, since DKX stops at $10^{-6}$ of the largest radial current of the search |
 | `Er_min` / `Er_max` | `-100` / `100` | $E_r$ search bracket |
 | `outputFilename` | `"sfincsOutput.h5"` | accepted and not applied: DKX writes `sfincsOutput.h5` beside the deck, or the path given with `--out` |
 | `solveSystem` | `.true.` | accepted and not applied: DKX solves and writes the full output either way |

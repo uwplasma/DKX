@@ -440,7 +440,8 @@ def run_er_scan(
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    template_txt = input_namelist.read_text()
+    # The scan sets the field of every point, so the deck's own root search is switched off.
+    template_txt = re.sub(r"(?im)^([ \t]*ambipolarSolve[ \t]*=).*$", r"\1 .false.", input_namelist.read_text())
 
     nml0 = read_sfincs_input(input_namelist)
     var = _er_scan_var_name(nml=nml0)
