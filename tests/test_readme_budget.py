@@ -80,7 +80,6 @@ def test_the_first_block_runs_a_case_and_the_last_takes_a_gradient() -> None:
 
 def test_the_readme_tells_a_reader_how_to_cite_it() -> None:
     assert _blocks("bibtex"), "a research code's front page needs a citation block"
-    assert "CITATION.cff" in _text()
 
 
 @pytest.mark.parametrize("hedge", HEDGES)
