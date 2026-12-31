@@ -8,6 +8,7 @@ number of harmonics.  With ``ambipolar=True`` (RHSMode 5) E_r follows the root
 of the radial current when the field changes.  Without it (RHSMode 4) E_r is
 fixed.  ``dkx.run`` on the deck beside this file writes the same numbers in the
 SFINCS datasets (``dBootstrapdLambda``, ``dPhidPsidLambda``, ...).
+A TOML case has no such modes.  Its ambipolar search is in ``08_ambipolar_er_w7x.toml``.
 
 The bootstrap-current derivatives are compared with central differences of
 whole runs, root search included, and with stored SFINCS v3 output.  Then the
